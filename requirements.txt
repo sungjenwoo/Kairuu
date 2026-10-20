@@ -1,0 +1,23 @@
+# kairu-spike-voice — every package is free and from PyPI. No API keys, no accounts.
+
+# audio in/out
+numpy
+sounddevice
+
+# M1 speak: Windows built-in voice (baseline) and Piper (local neural voice)
+# The plan named pyttsx3; its save_to_file wrote empty audio here, so speak.py calls the
+# same Windows voice through comtypes, the library pyttsx3 itself uses on Windows.
+comtypes
+piper-tts
+
+# M2 listen: local speech-to-text on the CPU
+faster-whisper
+
+# M3 research: free web search, page text, local model via Ollama
+ddgs
+httpx
+trafilatura
+ollama
+
+# tests
+pytest
