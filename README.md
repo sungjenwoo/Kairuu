@@ -24,18 +24,14 @@ The answers go in `REPORT.md` after M5, from 20 or more real turns.
 | A request for the top 2 result pages | Yes | Those websites see a normal page request from your PC, with no question in it |
 | Page text, the answer | Never | Ollama on 127.0.0.1 only; cloud models and remote hosts are refused in code |
 
-## Before your first full turn: install Ollama (you do this)
+## Ollama and the models (done 21 Oct 2026)
 
-1. Install Ollama for Windows from **ollama.com** only, and start it.
-2. Pull **one** answer model. Two suggestions fit your 7.7 GB of RAM:
-   - `llama3.2:3b`: about 2.0 GB, the default in `spike/settings.py`
-   - `gemma3:4b`: about 3.3 GB, often better answers but slower and tighter on memory
-   ```
-   ollama pull llama3.2:3b
-   ```
-   Try the other later with `--model gemma3:4b`. The spike never pulls a model itself.
+Ollama 0.40.6 is installed per-user from the official release (checksum and signature verified), and both answer models are pulled:
 
-The Whisper `base.en` model (141 MB) and the Piper voice `en_US-lessac-medium` (61 MB) are already in `models/`.
+- `llama3.2:3b` (2.0 GB): the default in `spike/settings.py`
+- `gemma3:4b` (3.4 GB): use it with `--model gemma3:4b`
+
+Ollama must be running (its tray icon) before M3 or M4. The spike never pulls a model itself. The Whisper `base.en` model (141 MB) and the Piper voice `en_US-lessac-medium` (61 MB) are in `models/`.
 
 ## Run it
 
@@ -69,9 +65,13 @@ These come from tests run while building, not from your real turns:
 | Piper: text to first audio | 0.17 s | |
 | Windows voice: text to first audio | 0.18 s | |
 | Esc to silence (simulated key press) | 0.12 s | about 0.5 s |
-| Search plus reading 2 pages | 2.3 to 3.1 s | |
-| Local model writing the answer | not measured yet: needs Ollama | |
+| Search plus reading 2 pages | median 2.8 s (2.1 to 3.9 s) | |
+| Local model, llama3.2:3b (5 questions, warm) | median 30.9 s, worst 42.7 s | |
+| Local model, gemma3:4b (same evidence) | median 43.8 s, worst 66.4 s | |
+| Loading a model the first time in a session | 14.3 s (llama3.2:3b) | |
 | Transcript accuracy on your voice | not measured yet: needs you | 8 of 10 |
+
+So time to first audio is about 35 s with llama3.2:3b, against the 12 s research target. The model is the slowest stage, and **reading** the evidence is 70 to 76 % of its time: it reads about 50 to 60 tokens a second and writes about 5 to 6. A prompt with 2 pages is about 2,000 tokens, about 34 s just to read. When no page could be read (snippets only) it was 550 to 830 tokens and 14 to 22 s with llama3.2:3b. Ollama runs on the CPU only ("100% CPU"); the Iris Xe graphics are not used.
 
 One early warning: base.en heard the synthetic voice's "Hyderabad" as "height or a bod". Place names may need `small.en`.
 
@@ -84,6 +84,7 @@ One early warning: base.en heard the synthetic voice's "Hyderabad" as "height or
 - **A short "Let me check." is spoken while researching.** The plan's 12-second research target is "acceptable only if it says it is checking". It is not counted as first audio.
 - **The log has a few extra fields:** `input`, `approval_wait_seconds`, `interrupted`, `esc_to_silence_seconds`, `rating`. Audio is refused by the log writer.
 - **An empty search is retried once.** DuckDuckGo sometimes throttles a request, and ddgs reports that as "no results".
+- **Numbers stay as digits.** The plan asked the model to write numbers "to be read aloud". llama3.2:3b then turned 8,848.86 into "eight thousand eight hundred eighty-eight point eighty-six", a wrong answer. Piper reads digits correctly (Whisper heard "8,848.86" back exactly), so the prompt now says to copy numbers as digits, and to start with the answer itself (gemma3:4b had opened with "Okay, here's an answer…").
 - **Fetching the 2 pages is listed as data leaving the PC.** The plan's diagram counts only the query; the page requests carry no question, but they do reveal your IP address to those sites.
 
 ## Layout

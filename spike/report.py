@@ -116,7 +116,8 @@ def build(turns: list[dict]) -> str:
         *egress_rows(turns),
         "",
         "This comes from what the spike's own code recorded sending; it is not a network capture. "
-        "One-time downloads (packages, the Whisper model, the Piper voice, the Ollama model) are not turns and are not listed.",
+        "One-time downloads (packages, the Whisper model, the Piper voice, the Ollama models) are not turns and are not listed, "
+        "and neither is the Ollama app's own update check with ollama.com, which carries no question.",
         "",
         "## Models used",
         "",
