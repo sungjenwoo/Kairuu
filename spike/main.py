@@ -1,10 +1,12 @@
 """M4 — The full loop: talk, wait, hear the answer. Every turn is measured.
 
-  listen (push-to-talk, on this PC) -> research (approved search, local model) -> speak (on this PC)
+  listen (push-to-talk, on this PC) -> dialogue (sums, lookups, lessons, approved
+  search and local model) -> speak (on this PC)
 
 Press Enter to talk, or type a question instead. Esc stops the answer while
 it is being spoken. Say or type "quit" to end. Each turn adds one line to
-logs/turns.jsonl. Nothing is remembered between turns or sessions.
+logs/turns.jsonl. Only the last topic is kept between turns, in memory, for
+"tell me more", "why?" and lessons (T3); nothing is kept between sessions.
 
 Run:  python -m spike.main
       python -m spike.main --backend windows --model gemma3:4b --rate
@@ -14,7 +16,7 @@ import argparse
 import time
 from datetime import datetime
 
-from spike import listen, research, settings, speak, turnlog
+from spike import dialogue, listen, research, settings, speak, turnlog
 
 QUIT_WORDS = {"quit", "exit"}
 SAY_NOT_HEARD = "I didn't catch that. Please try again."
@@ -30,7 +32,7 @@ def seconds(value: float | None) -> float | None:
     return None if value is None else round(value, 3)
 
 
-def take_turn(args, cue) -> bool:
+def take_turn(args, cue, session: dialogue.Session) -> bool:
     """Run one turn. Returns False when you ask to quit."""
     line = input('\n[Enter] talk  |  or type a question  |  "quit" to end: ').strip()
     turn = {"timestamp": datetime.now().astimezone().isoformat(timespec="seconds"), "tts_backend": args.backend}
@@ -53,12 +55,7 @@ def take_turn(args, cue) -> bool:
     turn["transcript"] = question
 
     if question:
-        reply = research.answer(
-            question,
-            model=args.model,
-            confirm=not args.no_confirm,
-            on_search_start=lambda: (print("  ... researching"), speak.play_nowait(*cue)),
-        )
+        reply = dialogue.respond(question, session, on_wait=lambda: (print("  ... working"), speak.play_nowait(*cue)))
     else:
         reply = research.Answer(spoken_text=SAY_NOT_HEARD, model=args.model, error="nothing_heard")
 
@@ -73,6 +70,7 @@ def take_turn(args, cue) -> bool:
     waited = reply.approval_seconds  # your y/n time is not the spike's latency
     first_audio = None if speech.first_audio_at is None else speech.first_audio_at - stopped - waited
     turn.update(
+        kind=reply.kind,
         search_query_sent=reply.query_sent,
         model=reply.model,
         search_seconds=seconds(reply.search_seconds),
@@ -85,7 +83,7 @@ def take_turn(args, cue) -> bool:
         interrupted=speech.interrupted,
         esc_to_silence_seconds=seconds(speech.esc_to_silence),
     )
-    if args.rate and reply.query_sent:
+    if args.rate and (reply.query_sent or reply.kind in ("computed", "more", "why", "simpler")):
         verdict = input("  Rate it: [r]ight, [w]rong, [o]ut of date, Enter to skip: ").strip().lower()
         turn["rating"] = RATINGS.get(verdict[:1])
     turnlog.write(turn)
@@ -112,7 +110,8 @@ def main() -> None:
         print("  warning:", problem)
     print(f"Ready. Listening with {args.stt_model}, thinking with {args.model}, speaking with {args.backend}.")
 
-    while take_turn(args, cue):
+    session = dialogue.Session(model=args.model, confirm=not args.no_confirm)
+    while take_turn(args, cue, session):
         pass
     print("Bye. Turns are in", turnlog.TURNS_FILE)
 

@@ -5,8 +5,8 @@ import pytest
 from spike import research
 
 RESULTS = [
-    {"title": "Page one", "href": "https://one.example/a", "body": "Snippet one."},
-    {"title": "Page two", "href": "https://two.example/b", "body": "Snippet two."},
+    {"title": "Page one", "href": "https://one.example/a", "body": "Snippet one: it is 42."},
+    {"title": "Page two", "href": "https://two.example/b", "body": "Snippet two: 42."},
 ]
 
 
@@ -28,11 +28,6 @@ def test_remote_ollama_is_refused(host):
 def test_cloud_models_are_refused(model):
     with pytest.raises(ValueError, match="D5"):
         research.check_local("http://127.0.0.1:11434", model)
-
-
-def test_the_query_is_just_the_question_tidied():
-    assert research.make_query("  who   won the\nmatch  ") == "who won the match"
-    assert len(research.make_query("x" * 500)) == 200
 
 
 # ---------------------------------------------------------------- asking first
@@ -112,12 +107,13 @@ def test_no_results_is_said_plainly(monkeypatch):
 def test_a_full_answer_keeps_sources_out_of_speech(monkeypatch):
     monkeypatch.setattr(research, "search", lambda query: RESULTS)
     monkeypatch.setattr(research, "read_pages", lambda results: {"https://one.example/a": "Full page text."})
-    monkeypatch.setattr(research, "write_answer", lambda messages, model: "**It is 42** [1]. See https://one.example/a")
+    monkeypatch.setattr(research, "write_answer", lambda messages, model: "**It is 42** [1], see https://one.example/a")
 
     reply = research.answer("what is it", confirm=False)
 
-    assert reply.spoken_text == "It is 42. See"
+    assert reply.spoken_text == "It is 42, see"
     assert reply.sources == ["https://one.example/a", "https://two.example/b"]
+    assert reply.evidence.pages == {"https://one.example/a": "Full page text."}
     assert reply.pages_used == ["https://one.example/a"]
     assert "http" not in reply.spoken_text
 
@@ -146,3 +142,65 @@ def test_to_speech_keeps_three_sentences_at_most():
 
 def test_to_speech_drops_hidden_reasoning():
     assert research.to_speech("<think>\nlet me think\n</think>\nIt is sunny.") == "It is sunny."
+
+
+# ---------------------------------------------------------------- T3: ranking, the two-source check, thinking off
+
+
+def test_the_answer_reads_ranked_results_and_is_checked_against_two_sources(monkeypatch):
+    results = [
+        {"title": "Forum", "href": "https://www.reddit.com/r/x", "body": "Spain won 1-0."},
+        {"title": "Blog", "href": "https://blog.example/final", "body": "Spain won the final."},
+        {"title": "Wikipedia", "href": "https://en.wikipedia.org/wiki/Final", "body": "Spain beat Argentina in the final."},
+    ]
+    seen = {}
+
+    def fake_write(messages, model):
+        seen["prompt"] = messages[1]["content"]
+        return "Spain won the final. Argentina scored 3 penalties."
+
+    monkeypatch.setattr(research, "search", lambda query: results)
+    monkeypatch.setattr(research, "read_pages", lambda results: {})
+    monkeypatch.setattr(research, "write_answer", fake_write)
+
+    reply = research.answer("who won the final", confirm=False)
+
+    assert seen["prompt"].index("wikipedia.org") < seen["prompt"].index("blog.example") < seen["prompt"].index("reddit.com")
+    assert reply.query_sent.endswith(str(research.date.today().year))  # a results question gets this year
+    assert reply.spoken_text == "Spain won the final."  # the penalty is in no result, so it is dropped
+
+
+def test_ask_model_turns_thinking_off_and_passes_a_schema(monkeypatch):
+    import ollama
+
+    calls = {}
+
+    class FakeClient:
+        def __init__(self, host):
+            calls["host"] = host
+
+        def chat(self, **kwargs):
+            calls.update(kwargs)
+            return type("Response", (), {"message": type("Message", (), {"content": "{}"})()})()
+
+    monkeypatch.setattr(ollama, "Client", FakeClient)
+    research.ask_model([{"role": "user", "content": "q"}], "qwen3:4b-instruct", max_tokens=80, schema={"type": "object"})
+
+    assert calls["host"] == "http://127.0.0.1:11434"
+    assert calls["think"] is False
+    assert calls["format"] == {"type": "object"}
+    assert calls["options"]["num_predict"] == 80
+
+
+def test_page_text_is_kept_long_for_follow_ups_but_the_first_answer_reads_less():
+    long_page = {"https://one.example/a": "x" * research.settings.FOLLOWUP_PAGE_CHARS}
+    _, user = research.build_messages("q?", RESULTS, long_page)
+
+    assert "x" * research.settings.PAGE_CHARS in user["content"]
+    assert "x" * (research.settings.PAGE_CHARS + 1) not in user["content"]
+
+
+def test_to_speech_does_not_split_initials():
+    assert research.to_speech("J.K. Rowling wrote it. It sold well. Very well. Really.") == (
+        "J.K. Rowling wrote it. It sold well. Very well."
+    )

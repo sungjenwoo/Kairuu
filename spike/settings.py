@@ -22,7 +22,37 @@ SAMPLE_RATE = 16_000  # Whisper expects 16 kHz mono
 
 # M3 research
 OLLAMA_HOST = "http://127.0.0.1:11434"  # this PC only; research.py refuses anything else (D5)
-LLM_MODEL = os.environ.get("SPIKE_LLM_MODEL", "llama3.2:3b")
-SEARCH_RESULTS = 5
+LLM_MODEL = os.environ.get("SPIKE_LLM_MODEL", "llama3.2:3b")  # change only after the T3 quality run is agreed
+LLM_THINKING = False  # thinking off (qwen3 and others): faster, and the answers are short
+SEARCH_RESULTS = 8  # fetched, then ranked (T3); the best RESULTS_FOR_MODEL go to the model
+RESULTS_FOR_MODEL = 5
 PAGES_TO_READ = 2
 PAGE_CHARS = int(os.environ.get("SPIKE_PAGE_CHARS", "3000"))  # fewer characters = faster model, less evidence
+
+# T3 "tell me more" and "why?" read this much of each of the top 2 pages (kept in memory, not fetched again)
+FOLLOWUP_PAGE_CHARS = int(os.environ.get("SPIKE_FOLLOWUP_PAGE_CHARS", "4000"))
+
+# T3 source ranking (spike/ranking.py). A site matches when the host is the entry or ends in "." + entry,
+# so "gov.in" covers pmindia.gov.in and "wikipedia.org" covers en.wikipedia.org.
+RECENT_DAYS = 365  # for current questions, pages dated within this many days go up and older ones go down
+OFFICIAL_SITES = (
+    "gov", "gov.in", "nic.in", "gov.uk", "gov.au", "gc.ca", "europa.eu", "int",
+    "edu", "edu.in", "ac.in", "ac.uk",
+)
+REFERENCE_SITES = ("wikipedia.org", "britannica.com")
+NEWS_SITES = (
+    "reuters.com", "apnews.com", "bbc.com", "bbc.co.uk", "theguardian.com", "nytimes.com",
+    "washingtonpost.com", "wsj.com", "bloomberg.com", "ft.com", "economist.com", "npr.org",
+    "aljazeera.com", "cnn.com", "cnbc.com", "abcnews.go.com", "cbsnews.com", "nbcnews.com",
+    "thehindu.com", "indianexpress.com", "hindustantimes.com", "timesofindia.indiatimes.com",
+    "economictimes.indiatimes.com", "ndtv.com", "livemint.com", "business-standard.com",
+    "deccanherald.com", "news18.com", "espn.com", "espncricinfo.com",
+)
+LOW_QUALITY_SITES = (  # forums, question sites and content farms: pushed to the bottom
+    "reddit.com", "quora.com", "answers.com", "answers.yahoo.com", "ask.com", "reference.com",
+    "ehow.com", "brainly.com", "brainly.in", "chegg.com", "coursehero.com", "scribd.com",
+    "pinterest.com", "facebook.com", "instagram.com", "x.com", "twitter.com", "tiktok.com",
+    "youtube.com",
+)
+LOW_QUALITY_HOST_STARTS = ("forum.", "forums.", "community.", "answers.")
+LOW_QUALITY_PATHS = ("/forum", "/forums/", "/threads/", "/community/", "/questions/")

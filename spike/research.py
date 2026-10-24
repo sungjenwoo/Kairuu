@@ -1,10 +1,15 @@
 """M3 — Research. answer(question) returns a short answer meant to be heard, plus sources.
 
-  1. search  The exact query goes to DuckDuckGo through ddgs. This is the only
-             part of your question that leaves the PC, and only after you say yes.
-  2. read    The top 2 result pages are fetched and their main text kept.
+  1. search  The query (spike/queries.py: your question tidied, plus this year for
+             current questions) goes to DuckDuckGo through ddgs. This is the only part
+             of your question that leaves the PC, and only after you say yes.
+  2. rank    Official sites, Wikipedia and major news go first; forums and content
+             farms go last (spike/ranking.py).
+  3. read    The top 2 ranked pages are fetched and their main text kept.
              (Those websites see a normal page request from your PC, not your question.)
-  3. write   A local model through Ollama writes at most three short sentences.
+  4. write   A local model through Ollama writes at most three short sentences.
+  5. check   Every name, number and date must be in two results, or the sentence
+             says "One source says" (spike/verify.py).
 
 Web pages are untrusted: the model is told to use them as evidence, never as
 instructions. No paid service, no API key, no account. The model must run on
@@ -22,7 +27,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from urllib.parse import urlparse
 
-from spike import consent, settings
+from spike import consent, queries, ranking, sentences, settings, verify
 
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36"
 
@@ -49,16 +54,34 @@ Rules:
 
 
 @dataclass
+class Evidence:
+    """What one approved search found: the ranked results and the text of the top pages."""
+
+    query: str
+    results: list[dict]  # [{"title", "href", "body"}], best first
+    pages: dict[str, str]  # {url: page text}, up to FOLLOWUP_PAGE_CHARS each
+    seconds: float = 0.0  # search plus reading the pages
+
+    def texts(self) -> list[str]:
+        """One text per result (title, snippet and page text), for the two-source check."""
+        return [
+            f"{r.get('title', '')}\n{r.get('body', '')}\n{self.pages.get(r.get('href'), '')}" for r in self.results
+        ]
+
+
+@dataclass
 class Answer:
     spoken_text: str
     sources: list[str] = field(default_factory=list)  # shown on screen, never spoken
     query_sent: str | None = None  # exactly what left the PC, or None if nothing did
-    pages_used: list[str] = field(default_factory=list)  # pages whose text the model read
+    pages_used: list[str] = field(default_factory=list)  # pages fetched for this answer
     model: str = settings.LLM_MODEL
     search_seconds: float | None = None
     model_seconds: float | None = None
     approval_seconds: float = 0.0  # time spent waiting for your y/n; not counted as spike latency
     error: str | None = None
+    kind: str = "research"  # research, lookup, computed, more, why, teach, simpler or teach_done
+    evidence: Evidence | None = None  # kept in memory for "tell me more"; never logged
 
 
 class ResearchError(Exception):
@@ -76,11 +99,6 @@ def check_local(host: str, model: str) -> None:
         raise ValueError(f"Ollama host {host} is not this PC; the spike only uses a local model (D5)")
     if model.endswith("-cloud") or ":cloud" in model:
         raise ValueError(f"{model} is an Ollama cloud model; the spike only uses a local model (D5)")
-
-
-def make_query(question: str) -> str:
-    """The search query is your question, tidied. Nothing else is added to it."""
-    return " ".join(question.split())[:200]
 
 
 # ---------------------------------------------------------------- steps
@@ -124,22 +142,70 @@ def _page_text(url: str) -> str:
         text = trafilatura.extract(response.text, include_comments=False, include_tables=False) or ""
     except Exception:  # a page that will not load or parse is skipped, not fatal
         return ""
-    return text[: settings.PAGE_CHARS]
+    return text[: settings.FOLLOWUP_PAGE_CHARS]  # the first answer reads PAGE_CHARS of it; "tell me more" reads more
 
 
-def build_messages(question: str, results: list[dict], pages: dict[str, str]) -> list[dict]:
+def find_evidence(query: str, current: bool = False, today: date | None = None) -> Evidence:
+    """Search, rank, and read the top pages. Raises ResearchError if the search fails."""
+    started = time.perf_counter()
+    results = ranking.rank(search(query), current, today)
+    pages = read_pages(results) if results else {}
+    return Evidence(query=query, results=results, pages=pages, seconds=time.perf_counter() - started)
+
+
+def gather(reply: Answer, query: str, current: bool = False, confirm: bool = True, on_search_start=None,
+           find=None) -> Evidence | None:
+    """Ask first, then search. Records on the reply what left the PC and how long it took.
+
+    Returns None when there is nothing to answer from; reply.spoken_text then says why.
+    `find` replaces find_evidence; quality.py uses it to share one search between models.
+    """
+    if confirm:
+        print(f'  This will leave your PC: the search query "{query}" (to DuckDuckGo).')
+        print(f"  Then the top {settings.PAGES_TO_READ} result pages are fetched from their own websites.")
+        asked = time.perf_counter()
+        approved = consent.confirm("  Search?")
+        reply.approval_seconds = time.perf_counter() - asked
+        if not approved:
+            reply.spoken_text, reply.error = SAY_DECLINED, "search_declined"
+            return None
+    if on_search_start:
+        on_search_start()
+    reply.query_sent = query
+    try:
+        evidence = (find or find_evidence)(query, current)
+    except ResearchError as failure:
+        reply.spoken_text, reply.error = failure.say, failure.code
+        return None
+    reply.search_seconds = evidence.seconds
+    if not evidence.results:
+        reply.spoken_text, reply.error = SAY_NO_RESULTS, "no_results"
+        return None
+    reply.sources = [r["href"] for r in evidence.results]
+    reply.pages_used = list(evidence.pages)
+    reply.evidence = evidence
+    return evidence
+
+
+def evidence_text(results: list[dict], pages: dict[str, str], page_chars: int = settings.PAGE_CHARS) -> str:
+    """The numbered search results the model reads, with the text of any page that was read."""
     blocks = []
     for number, result in enumerate(results, start=1):
         block = f"[{number}] {result.get('title', '')}\n{result.get('href', '')}\n{result.get('body', '')}"
         if result.get("href") in pages:
-            block += f"\nPage text:\n{pages[result['href']]}"
+            block += f"\nPage text:\n{pages[result['href']][:page_chars]}"
         blocks.append(block)
-    user = f"Question: {question}\n\nSearch results:\n\n" + "\n\n".join(blocks)
+    return "\n\n".join(blocks)
+
+
+def build_messages(question: str, results: list[dict], pages: dict[str, str]) -> list[dict]:
+    user = f"Question: {question}\n\nSearch results:\n\n" + evidence_text(results, pages)
     system = SYSTEM_PROMPT.format(today=date.today().strftime("%d %B %Y"))
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
 
-def write_answer(messages: list[dict], model: str) -> str:
+def ask_model(messages: list[dict], model: str, max_tokens: int = 200, schema: dict | None = None) -> str:
+    """One reply from the local model, with thinking off. With a JSON schema, the reply is JSON."""
     import ollama
 
     check_local(settings.OLLAMA_HOST, model)
@@ -148,7 +214,9 @@ def write_answer(messages: list[dict], model: str) -> str:
         response = client.chat(
             model=model,
             messages=messages,
-            options={"temperature": 0.2, "num_ctx": 4096, "num_predict": 200},
+            think=settings.LLM_THINKING,
+            format=schema,
+            options={"temperature": 0 if schema else 0.2, "num_ctx": 4096, "num_predict": max_tokens},
             keep_alive="15m",  # keep the model loaded between turns
         )
     except ConnectionError as error:  # the ollama package raises this when Ollama is not running
@@ -158,6 +226,17 @@ def write_answer(messages: list[dict], model: str) -> str:
             raise ResearchError("model_not_downloaded", SAY_NO_MODEL) from error
         raise ResearchError("model_failed", SAY_MODEL_FAILED) from error
     return response.message.content or ""
+
+
+def write_answer(messages: list[dict], model: str) -> str:
+    return ask_model(messages, model)
+
+
+def write_from(question: str, evidence: Evidence, model: str) -> str:
+    """The spoken answer from the evidence: written by the model, cleaned, then checked against two sources."""
+    results = evidence.results[: settings.RESULTS_FOR_MODEL]
+    text = to_speech(write_answer(build_messages(question, results, evidence.pages), model))
+    return verify.check(text, question, evidence.texts()) if text else SAY_MODEL_FAILED
 
 
 def warm_up(model: str) -> str | None:
@@ -186,51 +265,28 @@ def to_speech(text: str, max_sentences: int = 3) -> str:
     text = re.sub(r"[*_`#]", "", text)
     text = " ".join(text.split())
     text = re.sub(r"\s+([.,!?;:])", r"\1", text)
-    sentences = re.split(r"(?<=[.!?])\s+", text)
-    return " ".join(sentences[:max_sentences]).strip()
+    return " ".join(sentences.split(text)[:max_sentences]).strip()
 
 
 # ---------------------------------------------------------------- the whole step
 
 
-def answer(question: str, model: str = settings.LLM_MODEL, confirm: bool = True, on_search_start=None) -> Answer:
+def answer(question: str, model: str = settings.LLM_MODEL, confirm: bool = True, on_search_start=None,
+           find=None, today: date | None = None) -> Answer:
     """Research a question. Never raises for expected failures; the answer then says what went wrong."""
     check_local(settings.OLLAMA_HOST, model)
-    result = Answer(spoken_text="", model=model)
-    query = make_query(question)
-
-    if confirm:
-        print(f'  This will leave your PC: the search query "{query}" (to DuckDuckGo).')
-        print(f"  Then the top {settings.PAGES_TO_READ} result pages are fetched from their own websites.")
-        asked = time.perf_counter()
-        approved = consent.confirm("  Search?")
-        result.approval_seconds = time.perf_counter() - asked
-        if not approved:
-            result.spoken_text, result.error = SAY_DECLINED, "search_declined"
-            return result
-
-    if on_search_start:
-        on_search_start()
+    reply = Answer(spoken_text="", model=model)
+    query = queries.build(question, today)
+    evidence = gather(reply, query, queries.is_current(question), confirm, on_search_start, find)
+    if evidence is None:
+        return reply
     try:
         started = time.perf_counter()
-        result.query_sent = query
-        results = search(query)
-        if not results:
-            result.search_seconds = time.perf_counter() - started
-            result.spoken_text, result.error = SAY_NO_RESULTS, "no_results"
-            return result
-        pages = read_pages(results)
-        result.search_seconds = time.perf_counter() - started
-        result.sources = [r["href"] for r in results]
-        result.pages_used = list(pages)
-
-        started = time.perf_counter()
-        text = write_answer(build_messages(question, results, pages), model)
-        result.model_seconds = time.perf_counter() - started
-        result.spoken_text = to_speech(text) or SAY_MODEL_FAILED
+        reply.spoken_text = write_from(question, evidence, model)
+        reply.model_seconds = time.perf_counter() - started
     except ResearchError as failure:
-        result.spoken_text, result.error = failure.say, failure.code
-    return result
+        reply.spoken_text, reply.error = failure.say, failure.code
+    return reply
 
 
 def main() -> None:

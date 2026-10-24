@@ -73,7 +73,7 @@ def egress_rows(turns: list[dict]) -> list[str]:
     return [
         "| What left the PC | Where to | Times | Detail |",
         "|---|---|---|---|",
-        f"| The search query (your question, tidied) | html.duckduckgo.com | {len(queries)} | after your y/n unless --no-confirm |",
+        f"| The search query (your question tidied, plus the year for current questions) | html.duckduckgo.com | {len(queries)} | after your y/n unless --no-confirm |",
         f"| A normal page request (no question in it) | {len(domains)} websites | {len(pages)} | {', '.join(domains) or '-'} |",
         "| Audio | nowhere | 0 | transcribed on the PC from memory, never saved |",
         "| The answer and page text given to the model | nowhere | 0 | Ollama on 127.0.0.1 only; cloud models are refused |",
@@ -85,6 +85,7 @@ def build(turns: list[dict]) -> str:
     voice = [t for t in turns if t.get("input") == "voice"]
     ratings = Counter(t.get("rating") for t in turns if t.get("rating"))
     errors = Counter(t.get("error") for t in turns if t.get("error"))
+    kinds = Counter(t.get("kind") for t in turns if t.get("kind"))
     interrupted = sum(bool(t.get("interrupted")) for t in turns)
 
     lines = [
@@ -108,6 +109,9 @@ def build(turns: list[dict]) -> str:
         "Your ratings: " + (", ".join(f"{name} {count}" for name, count in ratings.items()) or "none recorded (use --rate)"),
         "",
         "Errors: " + (", ".join(f"{name} {count}" for name, count in errors.items()) or "none"),
+        "",
+        "Kinds of turn: " + (", ".join(f"{name} {count}" for name, count in kinds.items()) or "not recorded")
+        + ". Sums, \"tell me more\", \"why?\" and \"say it more simply\" send nothing off the PC.",
         "",
         f"Stopped with Esc: {interrupted} turns.",
         "",

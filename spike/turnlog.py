@@ -22,6 +22,7 @@ FIELDS = (
     "interrupted",            # you pressed Esc while it was speaking
     "esc_to_silence_seconds", # from noticing Esc to the sound stopping
     "rating",                 # your verdict with --rate: right, wrong or out of date
+    "kind",                   # T3: research, lookup, computed, more, why, teach, simpler or teach_done
 )
 
 
