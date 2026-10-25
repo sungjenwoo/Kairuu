@@ -1,0 +1,9 @@
+__pycache__/
+.pytest_cache/
+*.egg-info/
+.venv/
+.venv-guardian/
+guardian-check-report.txt
+
+# Kairu Guardian: guardian.db (audit log, Safe Mode, PIN hash) and audit.anchor stay on this PC
+data/

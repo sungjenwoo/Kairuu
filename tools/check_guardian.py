@@ -1,0 +1,113 @@
+"""One command to install Kairu's Guardian core and run all its tests, with a short pass/fail summary.
+
+On Windows (PowerShell or Command Prompt), in the project folder:
+    py -3.12 tools\\check_guardian.py
+On Linux:
+    python3.12 tools/check_guardian.py
+
+It makes a private Python environment in .venv-guardian (first run only), installs Kairu and its
+three packages from PyPI into it (PyYAML, argon2-cffi, pytest), runs every Guardian test, and
+prints the summary. The full test output goes to guardian-check-report.txt.
+
+During the run, one test presses Ctrl+Alt+K for you (Windows only). Do not type until it finishes.
+"""
+
+import platform
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import xml.etree.ElementTree as ElementTree
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+VENV = ROOT / ".venv-guardian"
+REPORT = ROOT / "guardian-check-report.txt"
+HOTKEY_TEST = "test_pressing_ctrl_alt_k_on_windows_halts_everything_within_1_second"
+
+
+def venv_python() -> Path:
+    return VENV / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+
+
+def step(text: str) -> None:
+    print(f"  {text} ...", end=" ", flush=True)
+
+
+def run(args, **kwargs) -> subprocess.CompletedProcess:
+    return subprocess.run([str(a) for a in args], cwd=ROOT, capture_output=True, text=True, **kwargs)
+
+
+def main() -> int:
+    print("Kairu Guardian check")
+    print(f"  Python {platform.python_version()} on {platform.system()} {platform.release()} ({platform.version()})")
+    if sys.version_info[:2] != (3, 12):
+        print("  FAILED: this needs Python 3.12. On Windows, install it from python.org, then run: py -3.12 tools\\check_guardian.py")
+        return 1
+
+    if not venv_python().exists():
+        step("Making the private environment .venv-guardian")
+        made = run([sys.executable, "-m", "venv", VENV])
+        if made.returncode:
+            print("FAILED\n" + made.stderr)
+            return 1
+        print("done")
+    step("Installing Kairu, PyYAML, argon2-cffi and pytest")
+    installed = run([venv_python(), "-m", "pip", "install", "--disable-pip-version-check", "-q", "-e", ".[test]"])
+    if installed.returncode:
+        print("FAILED\n" + installed.stdout + installed.stderr)
+        return 1
+    print("done")
+
+    if sys.platform == "win32":
+        print("  The Ctrl+Alt+K test will press the keys for you: please do not type until this finishes.")
+    step("Running all Guardian tests (about a minute)")
+    results = Path(tempfile.mkdtemp()) / "results.xml"
+    started = time.monotonic()
+    tests = run([venv_python(), "-m", "pytest", "tests_kairu", "-v", "-rs", "-p", "no:cacheprovider",
+                 f"--junitxml={results}", "-o", "junit_logging=system-out"])
+    print(f"done in {time.monotonic() - started:.0f} s")
+    REPORT.write_text(f"{platform.platform()}\n\n{tests.stdout}\n{tests.stderr}", encoding="utf-8")
+    return summarize(results, tests.returncode)
+
+
+def summarize(results: Path, exit_code: int) -> int:
+    if not results.exists():
+        print(f"\n  Result: FAILED, the tests could not run. See {REPORT.name}.")
+        return 1
+    passed, failed, skipped, timings, hotkey = [], [], [], [], "not run"
+    for case in ElementTree.parse(results).getroot().iter("testcase"):
+        name = case.get("name")
+        problem = case.find("failure") if case.find("failure") is not None else case.find("error")
+        if problem is not None:
+            failed.append((name, (problem.get("message") or "").splitlines()[0][:150]))
+            outcome = "FAILED"
+        elif case.find("skipped") is not None:
+            skipped.append((name, case.find("skipped").get("message", "")))
+            outcome = "skipped"
+        else:
+            passed.append(name)
+            outcome = "passed"
+        if name == HOTKEY_TEST:
+            hotkey = outcome
+        output = case.findtext("system-out") or ""
+        timings += [line.strip() for line in output.splitlines() if re.search(r"(halted|gone) in|halted \d", line)]
+
+    ok = exit_code == 0 and not failed
+    print(f"\n  Result: {'PASSED' if ok else 'FAILED'}   {len(passed)} passed, {len(failed)} failed, {len(skipped)} skipped")
+    print(f"  Real Ctrl+Alt+K test: {hotkey}")
+    if timings:
+        print("  Stop timings:")
+        for line in timings:
+            print(f"    {line}")
+    for name, why in failed:
+        print(f"  FAILED  {name}: {why}")
+    for name, why in skipped:
+        print(f"  skipped {name}: {why}")
+    print(f"  Full output: {REPORT}")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

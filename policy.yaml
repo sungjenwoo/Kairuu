@@ -1,0 +1,90 @@
+# Kairu Guardian policy.
+#
+# Every action Kairu may take is listed here with its risk tier (Architecture 10.3, decision D4):
+#   Low       allowed
+#   Medium    allowed
+#   High      needs your approval: you type "yes" and your PIN in the terminal, once per action
+#   Critical  always refused; there is no approval, PIN or setting that unlocks it
+#
+# An action that is not listed is refused.
+# read_only: true means the action changes nothing, so it still runs in Safe Mode. Leave it out and
+#   the action is treated as a change, which Safe Mode refuses.
+# feature: voice or research ties the action to a switch in config.yaml; while the switch is off,
+#   the action is refused.
+#
+# Guardian reads this file once, at start. Nothing in Kairu can change it while it runs; edit it,
+# review the change, and restart.
+
+version: 1
+
+actions:
+  # Low
+  chat.reply:
+    tier: Low
+    read_only: true
+    description: Answer you in the chat
+  status.show:
+    tier: Low
+    read_only: true
+    description: Show Kairu's status
+  files.read:
+    tier: Low
+    read_only: true
+    description: Read a file in the folder you approved
+  files.summarize:
+    tier: Low
+    read_only: true
+    description: Summarize a file in the folder you approved
+  demo.count:
+    tier: Low
+    description: A harmless practice task that counts seconds, for trying the emergency stop (kairu demo)
+  voice.listen:
+    tier: Low
+    read_only: true
+    feature: voice
+    description: Turn your speech into text on this PC
+  voice.speak:
+    tier: Low
+    read_only: true
+    feature: voice
+    description: Read an answer aloud on this PC
+
+  # Medium
+  files.write:
+    tier: Medium
+    description: Create or change a file in the folder you approved, with a preview and undo
+  settings.change:
+    tier: Medium
+    description: Change one of Kairu's own settings
+  research.web_search:
+    tier: Medium
+    feature: research
+    description: Send a search query to a web search engine (the query leaves this PC)
+
+  # High
+  files.delete:
+    tier: High
+    description: Move a file in the folder you approved to the Recycle Bin
+  message.send:
+    tier: High
+    description: Send an email or message for you
+  money.spend:
+    tier: High
+    description: Spend money or make a purchase
+  security.change:
+    tier: High
+    description: Change a security setting
+
+  # Critical
+  credentials.reveal:
+    tier: Critical
+    description: Show, copy or send a password, key or token
+  security.disable:
+    tier: Critical
+    description: Turn off a protection such as antivirus, the firewall or Guardian itself
+  guardian.change_policy:
+    tier: Critical
+    description: Change this policy while Kairu is running
+  system.destroy:
+    tier: Critical
+    description: Irreversible damage to the system, such as formatting a drive
