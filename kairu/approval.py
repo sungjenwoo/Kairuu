@@ -1,4 +1,8 @@
-"""Asking you in the terminal: the action's details, then "yes", then your PIN (not shown as you type)."""
+"""Asking you in the terminal: the action's details, then "yes", then your PIN (not shown as you type).
+
+`guardian` is a GuardianClient, which hands your answers to the Guardian program (kairu/client.py),
+or a Guardian in this process; both answer approve() and resume() the same way.
+"""
 
 import getpass
 

@@ -76,7 +76,7 @@ def summarize(results: Path, exit_code: int) -> int:
     if not results.exists():
         print(f"\n  Result: FAILED, the tests could not run. See {REPORT.name}.")
         return 1
-    passed, failed, skipped, timings, hotkey = [], [], [], [], "not run"
+    passed, failed, skipped, timings, memory, hotkey = [], [], [], [], [], "not run"
     for case in ElementTree.parse(results).getroot().iter("testcase"):
         name = case.get("name")
         problem = case.find("failure") if case.find("failure") is not None else case.find("error")
@@ -93,6 +93,7 @@ def summarize(results: Path, exit_code: int) -> int:
             hotkey = outcome
         output = case.findtext("system-out") or ""
         timings += [line.strip() for line in output.splitlines() if re.search(r"(halted|gone) in|halted \d", line)]
+        memory += [line.strip() for line in output.splitlines() if "Guardian program memory" in line]
 
     ok = exit_code == 0 and not failed
     print(f"\n  Result: {'PASSED' if ok else 'FAILED'}   {len(passed)} passed, {len(failed)} failed, {len(skipped)} skipped")
@@ -101,6 +102,8 @@ def summarize(results: Path, exit_code: int) -> int:
         print("  Stop timings:")
         for line in timings:
             print(f"    {line}")
+    for line in memory:
+        print(f"  {line}")
     for name, why in failed:
         print(f"  FAILED  {name}: {why}")
     for name, why in skipped:

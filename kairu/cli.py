@@ -1,15 +1,22 @@
 """The kairu command.
 
-  kairu status                     Safe Mode, PIN, policy, switches, audit log
+  kairu guardian run               start Guardian: its own program, in the background, with no window
+  kairu guardian quit              end the Guardian program; Kairu then refuses every request
+  kairu status                     Guardian running or not; Safe Mode, PIN, policy, switches, audit log
   kairu stop                       emergency stop: halt every running action, then Safe Mode
-  kairu resume                     leave Safe Mode ("yes" and your PIN)
-  kairu pin set                    set or change your PIN
+  kairu resume                     leave Safe Mode ("yes" and your PIN), through Guardian
+  kairu pin set                    set or change your PIN, through Guardian
   kairu request ACTION [key=value] ask Guardian about one action; High tier asks for "yes" and the PIN
   kairu audit verify               check the audit log's hash chain and compare it with the anchor
   kairu audit reanchor             accept the audit log as it is now, after a problem ("yes" and your PIN)
   kairu audit show [-n 20]         the newest audit rows
   kairu demo [--seconds 60]        run a harmless counting action, to try the stop and Ctrl+Alt+K
   kairu hotkey                     hold Ctrl+Alt+K (Windows) until you press Ctrl+C
+
+Requests, approvals, resume, the PIN and re-anchoring go to the Guardian program over its private
+channel (kairu/client.py); if it is not running, they are refused. `kairu stop` needs only the
+database, so it works without Guardian. Actions still start in this process (`kairu demo`) until
+they move into Guardian.
 
 Without installing, use `python -m kairu ...` in this folder.
 """
@@ -48,7 +55,10 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="kairu", description="Kairu Guardian core.")
     parser.add_argument("--config", help="config.yaml to use (default: the one in the project folder, or $KAIRU_CONFIG)")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("status", help="show Safe Mode, PIN, policy, switches and the audit log")
+    guardian = commands.add_parser("guardian", help="the Guardian program").add_subparsers(dest="guardian_command", required=True)
+    guardian.add_parser("run", help="start Guardian in the background, with no window")
+    guardian.add_parser("quit", help="end the Guardian program; Kairu then refuses every request")
+    commands.add_parser("status", help="show whether Guardian runs, Safe Mode, PIN, policy, switches and the audit log")
     commands.add_parser("stop", help="emergency stop: halt every running action, then Safe Mode")
     commands.add_parser("resume", help='leave Safe Mode ("yes" and your PIN)')
     pin = commands.add_parser("pin", help="your Kairu PIN").add_subparsers(dest="pin_command", required=True)
@@ -85,51 +95,103 @@ def _stop(args) -> int:
     return 0
 
 
-def _status(args, cfg) -> int:
-    from kairu import audit, pin, safemode
-    from kairu.guardian import Guardian
-    guardian = Guardian(cfg)
-    store = guardian.store
-    on_off = lambda enabled, name: "on" if enabled else f"off ({name}.enabled: false)"
-    mode = f"Safe Mode ({safemode.reason(store)})" if safemode.is_safe(store) else "normal"
-    policy = (f"{cfg.policy_path.name}, {len(guardian.policy.rules)} actions" if guardian.policy
-              else f"NOT READ, so every action is denied: {guardian.policy_error}")
-    verdict = audit.verify(store)
-    chain = (f"{verdict.rows} rows, chain intact, anchor agrees" if verdict.ok
-             else f"PROBLEM ({audit.LABELS.get(verdict.kind, verdict.kind)}): {verdict.problem}")
-    print("Kairu Guardian")
-    print(f"  mode:      {mode}")
-    print(f"  PIN:       {'set' if pin.is_set(store) else 'not set (run `kairu pin set`)'}")
-    print(f"  policy:    {policy}")
-    print(f"  voice:     {on_off(cfg.voice_enabled, 'voice')}")
-    print(f"  research:  {on_off(cfg.research_enabled, 'research')}")
-    print(f"  audit log: {chain}")
-    print(f"  data:      {store.path}")
+def _guardian(args, cfg) -> int:
+    from kairu import channel, client
+    if args.guardian_command == "run":
+        try:
+            state, started = client.start_guardian(cfg, args.config or kairu_config.config_path())
+        except channel.ChannelError as error:
+            print(f"Guardian was not started: {error}.")
+            return 1
+        print(f"Guardian is {'running' if started else 'already running'} (process {state['pid']}), in the background "
+              "with no window. Kairu asks it for every decision; `kairu guardian quit` ends it.")
+        return 0
+    try:
+        client.quit_guardian(cfg)
+    except channel.NotRunning:
+        print("Guardian is not running.")
+        return 0
+    except channel.ChannelError as error:
+        print(f"Guardian was not asked to quit: {error}.")
+        return 1
+    print("Guardian has quit. Kairu refuses every request until you run `kairu guardian run`.")
     return 0
 
 
+def _status(args, cfg) -> int:
+    from kairu import audit, channel
+    from kairu.client import GuardianClient, unavailable
+    try:
+        state = GuardianClient(cfg).status()
+        running = f"running (process {state['pid']}); every decision is made there"
+    except channel.ChannelError as error:
+        state = _state_on_disk(cfg)
+        running = f"{unavailable(error)}. What follows is read from the files"
+    on_off = lambda enabled, name: "on" if enabled else f"off ({name}.enabled: false)"
+    mode = f"Safe Mode ({state['safe_reason']})" if state["mode"] == "safe" else "normal"
+    policy = state["policy"]
+    policy = (f"{policy['file']}, {policy['actions']} actions" if "actions" in policy
+              else f"NOT READ, so every action is denied: {policy['error']}")
+    verdict = state["audit"]
+    chain = (f"{verdict['rows']} rows, chain intact, anchor agrees" if verdict["ok"]
+             else f"PROBLEM ({audit.LABELS.get(verdict['kind'], verdict['kind'])}): {verdict['problem']}")
+    print("Kairu Guardian")
+    print(f"  Guardian:  {running}")
+    print(f"  mode:      {mode}")
+    print(f"  PIN:       {'set' if state['pin_set'] else 'not set (run `kairu pin set`)'}")
+    print(f"  policy:    {policy}")
+    print(f"  voice:     {on_off(state['voice'], 'voice')}")
+    print(f"  research:  {on_off(state['research'], 'research')}")
+    print(f"  audit log: {chain}")
+    print(f"  data:      {state['data']}")
+    return 0
+
+
+def _state_on_disk(cfg) -> dict:
+    """What the files say, for `kairu status` while Guardian is not running. Reads only."""
+    from kairu import policy
+    from kairu.guardian_program import describe
+    try:
+        rules, error = policy.load(cfg.policy_path), ""
+    except policy.PolicyError as problem:
+        rules, error = None, str(problem)
+    return describe(_store(cfg), cfg, rules, error)
+
+
 def _resume(args, cfg) -> int:
-    from kairu import approval, safemode
-    from kairu.guardian import Guardian
-    guardian = Guardian(cfg)
-    if not safemode.is_safe(guardian.store):
+    from kairu import approval, channel
+    from kairu.client import GuardianClient, unavailable
+    guardian = GuardianClient(cfg)
+    try:
+        state = guardian.status()
+    except channel.ChannelError as error:
+        print(f"Not resumed: {unavailable(error)}.")
+        return 1
+    if state["mode"] != "safe":
         print("Kairu is not in Safe Mode.")
         return 0
-    print(f"Kairu is in Safe Mode: {safemode.reason(guardian.store)}.")
+    print(f"Kairu is in Safe Mode: {state['safe_reason']}.")
     return 0 if approval.ask_resume(guardian) else 1
 
 
 def _pin(args, cfg) -> int:
-    from kairu import pin
-    store = _store(cfg)
-    current = getpass.getpass("Current PIN: ") if pin.is_set(store) else None
+    from kairu import channel, pin
+    from kairu.client import GuardianClient, unavailable
+    from kairu.guardian import Refused
+    guardian = GuardianClient(cfg)
+    try:
+        state = guardian.status()  # before you type anything: is Guardian there to take it?
+    except channel.ChannelError as error:
+        print(f"Not changed: {unavailable(error)}.")
+        return 1
+    current = getpass.getpass("Current PIN: ") if state["pin_set"] else None
     new = getpass.getpass(f"New PIN (at least {pin.MIN_LENGTH} characters): ")
     if getpass.getpass("New PIN again: ") != new:
         print("The two PINs are different; nothing was changed.")
         return 1
     try:
-        pin.set_pin(store, new, current)
-    except pin.PinError as error:
+        guardian.set_pin(new, current)
+    except Refused as error:
         print(f"Not changed: {error}")
         return 1
     print("PIN saved (only its Argon2id hash is stored).")
@@ -138,9 +200,10 @@ def _pin(args, cfg) -> int:
 
 def _request(args, cfg) -> int:
     from kairu import approval
-    from kairu.guardian import Action, Guardian, Verdict
+    from kairu.client import GuardianClient
+    from kairu.guardian import Action, Verdict
     details = dict(item.split("=", 1) if "=" in item else (item, "") for item in args.details)
-    guardian = Guardian(cfg)
+    guardian = GuardianClient(cfg)
     decision = guardian.check(Action(args.action, details))
     print(f"Guardian: {decision.verdict} ({decision.reason})")
     if decision.verdict is Verdict.NEEDS_APPROVAL and approval.ask(guardian, decision) is None:
@@ -166,17 +229,19 @@ def _audit(args, cfg) -> int:
             print(f"Audit log PROBLEM: {audit.LABELS.get(verdict.kind, verdict.kind)}. {verdict.problem}.")
         return 1
     if args.audit_command == "reanchor":
-        return _reanchor(store)
+        return _reanchor(store, cfg)
     for row in audit.tail(store, args.n):
         print(f"{row['id']:>5}  {row['ts']}  {row['kind']:<14} {row['action'] or '':<22} {row['decision'] or '':<15} "
               f"{row['details']}")
     return 0
 
 
-def _reanchor(store) -> int:
-    from kairu import audit, pin
+def _reanchor(store, cfg) -> int:
+    from kairu import audit, channel
     from kairu.approval import read_answer
-    verdict = audit.verify(store)
+    from kairu.client import GuardianClient, unavailable
+    from kairu.guardian import Refused
+    verdict = audit.verify(store)  # what you are asked to accept; Guardian checks it again itself
     if verdict.ok:
         print("The audit log and its anchor already agree; nothing to do.")
         return 0
@@ -191,11 +256,17 @@ def _reanchor(store) -> int:
     if answer.strip().lower() != "yes":
         print('Not re-anchored: you did not type "yes".')
         return 1
-    ok, why = pin.check(store, read_answer(getpass.getpass, "Your Kairu PIN: "))
-    if not ok:
-        print(f"Not re-anchored: {why}")
+    guardian = GuardianClient(cfg)
+    try:
+        guardian.status()  # before you type the PIN: is Guardian there to take it?
+    except channel.ChannelError as error:
+        print(f"Not re-anchored: {unavailable(error)}.")
         return 1
-    audit.reanchor(store, verdict)
+    try:
+        guardian.reanchor(answer, read_answer(getpass.getpass, "Your Kairu PIN: "))
+    except Refused as error:
+        print(f"Not re-anchored: {error}")
+        return 1
     print("Re-anchored: the anchor now matches the audit log.")
     return 0
 
@@ -256,5 +327,5 @@ def _hotkey(args, cfg) -> int:
     return 0
 
 
-COMMANDS = {"status": _status, "resume": _resume, "pin": _pin, "request": _request, "audit": _audit,
-            "demo": _demo, "hotkey": _hotkey}
+COMMANDS = {"guardian": _guardian, "status": _status, "resume": _resume, "pin": _pin, "request": _request,
+            "audit": _audit, "demo": _demo, "hotkey": _hotkey}

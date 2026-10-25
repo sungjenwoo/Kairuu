@@ -1,0 +1,184 @@
+"""How Kairu asks the Guardian program, over the private channel (kairu/channel.py).
+
+GuardianClient answers check, approve, authorize and resume like Guardian itself, so the terminal
+prompt (kairu/approval.py) works with it unchanged. Every answer comes from the Guardian program.
+When it is not running, cannot be reached, is not really Guardian, or answers with something that
+cannot be read, the request is refused.
+
+start_guardian() is `kairu guardian run`: it starts the Guardian program in the background, with no window.
+"""
+
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from kairu import channel
+from kairu.config import ROOT
+from kairu.guardian import Action, Approval, Decision, Refused, Verdict
+from kairu.policy import Tier
+
+START_SECONDS = 20  # how long `kairu guardian run` waits for Guardian to answer
+LOG_NAME = "guardian.log"  # in the data folder: what the Guardian program printed, from its latest start
+
+
+def unavailable(error: channel.ChannelError) -> str:
+    if isinstance(error, channel.NotRunning):
+        return "Guardian is not running, so Kairu refuses every request. Start it with `kairu guardian run`"
+    return str(error)
+
+
+class GuardianClient:
+    def __init__(self, cfg):
+        self.config = cfg
+        self.data_dir = Path(cfg.data_dir).resolve()
+
+    def ask(self, message: dict) -> dict:
+        """Guardian's answer. Raises channel.ChannelError (NotRunning, NotGuardian, ...) when there is none."""
+        return channel.request(self.data_dir, message)
+
+    def check(self, action: Action | str) -> Decision:
+        action = Action(action) if isinstance(action, str) else action
+        return self._decision(action, {"op": "check", "action": action.name, "details": dict(action.details)})
+
+    def authorize(self, action: Action | str, approval: Approval | None = None) -> Decision:
+        action = Action(action) if isinstance(action, str) else action
+        return self._decision(action, {"op": "authorize", "action": action.name, "details": dict(action.details),
+                                       "approval": approval.token if approval else None})
+
+    def approve(self, request_id: str, confirmation: str, pin: str) -> Approval:
+        """Raises Refused unless Guardian approved."""
+        reply = self._ok({"op": "approve", "request_id": request_id or "", "confirmation": confirmation, "pin": pin})
+        token, action, expires = reply.get("approval"), reply.get("action"), reply.get("expires_at")
+        if not (isinstance(token, str) and isinstance(action, str) and type(expires) in (int, float)):
+            raise Refused("Guardian's answer could not be read")
+        return Approval(token, action, float(expires))
+
+    def resume(self, confirmation: str, pin: str) -> None:
+        self._ok({"op": "resume", "confirmation": confirmation, "pin": pin})
+
+    def set_pin(self, new_pin: str, current_pin: str | None = None) -> None:
+        self._ok({"op": "set_pin", "new_pin": new_pin, "current_pin": current_pin})
+
+    def reanchor(self, confirmation: str, pin: str) -> str:
+        return str(self._ok({"op": "reanchor", "confirmation": confirmation, "pin": pin}).get("note", ""))
+
+    def status(self) -> dict:
+        """Guardian's own view (kairu.guardian_program.describe, with its pid and channel). Raises ChannelError."""
+        reply = self.ask({"op": "status"})
+        if (reply.get("verdict") != "ok" or type(reply.get("pid")) is not int or not isinstance(reply.get("policy"), dict)
+                or not isinstance(reply.get("audit"), dict)):
+            raise channel.ChannelError("Guardian's answer could not be read")
+        return reply
+
+    def quit(self) -> None:
+        """Raises ChannelError if Guardian was not asked."""
+        if self.ask({"op": "quit"}).get("verdict") != "ok":
+            raise channel.ChannelError("Guardian did not agree to quit")
+
+    def _ok(self, message: dict) -> dict:
+        try:
+            reply = self.ask(message)
+        except channel.ChannelError as error:
+            raise Refused(unavailable(error)) from None
+        if reply.get("verdict") != "ok":
+            raise Refused(reply["reason"] if isinstance(reply.get("reason"), str) else "Guardian refused")
+        return reply
+
+    def _decision(self, action: Action, message: dict) -> Decision:
+        try:
+            reply = self.ask(message)
+        except channel.ChannelError as error:
+            return Decision(Verdict.DENY, action, None, unavailable(error))
+        try:
+            verdict = Verdict(reply["verdict"])
+            tier = None if reply.get("tier") is None else Tier(reply["tier"])
+            reason, description, request_id = reply.get("reason"), reply.get("description", ""), reply.get("request_id")
+            if not isinstance(reason, str) or not isinstance(description, str):
+                raise ValueError
+            if verdict is Verdict.NEEDS_APPROVAL and not isinstance(request_id, str):
+                raise ValueError
+        except (KeyError, ValueError, TypeError):
+            return Decision(Verdict.DENY, action, None, "Guardian's answer could not be read")
+        return Decision(verdict, action, tier, reason, description,
+                        request_id if verdict is Verdict.NEEDS_APPROVAL else None)
+
+
+# --- kairu guardian run / quit --------------------------------------------------------------------
+
+def start_guardian(cfg, config_file) -> tuple[dict, bool]:
+    """Start the Guardian program in the background, with no window: (its status, whether it was started now).
+
+    Raises channel.NotGuardian if another program holds Guardian's channel, and channel.ChannelError if
+    Guardian did not start.
+    """
+    client = GuardianClient(cfg)
+    try:
+        return client.status(), False  # already running
+    except channel.NotRunning:
+        pass
+    client.data_dir.mkdir(parents=True, exist_ok=True)
+    log = client.data_dir / LOG_NAME
+    argv = [_windowless_python(), "-m", channel.GUARDIAN_MODULE, "--config", str(Path(config_file).resolve())]
+    with open(os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as output:
+        process = _spawn(argv, output)
+    deadline = time.monotonic() + START_SECONDS
+    while True:
+        try:
+            return client.status(), True
+        except channel.NotRunning:
+            pass
+        except channel.NotGuardian:
+            if process.poll() is not None:
+                raise
+        if process.poll() is not None:
+            raise channel.ChannelError(f"Guardian ended as it started: {_tail(log)}")
+        if time.monotonic() > deadline:
+            raise channel.ChannelError(f"Guardian did not answer within {START_SECONDS} s; see {log}")
+        time.sleep(0.1)
+
+
+def quit_guardian(cfg, wait: float = 10.0) -> None:
+    """Ask Guardian to end, and wait until it has. Raises ChannelError (NotRunning if it was not running)."""
+    client = GuardianClient(cfg)
+    client.quit()
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
+        try:
+            client.status()
+        except channel.NotRunning:
+            return
+        except channel.ChannelError:
+            pass
+        time.sleep(0.05)
+    raise channel.ChannelError(f"Guardian agreed to quit but was still running after {wait:g} s")
+
+
+def _windowless_python() -> str:
+    if sys.platform == "win32":  # pythonw.exe is Python without a console window
+        quiet = Path(sys.executable).with_name("pythonw.exe")
+        if quiet.exists():
+            return str(quiet)
+    return sys.executable
+
+
+def _spawn(argv: list[str], output) -> subprocess.Popen:
+    common = dict(cwd=ROOT, stdin=subprocess.DEVNULL, stdout=output, stderr=output)
+    if sys.platform != "win32":
+        return subprocess.Popen(argv, start_new_session=True, **common)  # no terminal: it outlives this one
+    # no console at all with pythonw; a hidden one otherwise. Its own process group, so Ctrl+C here does not reach it
+    flags = (subprocess.DETACHED_PROCESS if argv[0].lower().endswith("pythonw.exe") else subprocess.CREATE_NO_WINDOW)
+    flags |= subprocess.CREATE_NEW_PROCESS_GROUP
+    try:
+        return subprocess.Popen(argv, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **common)
+    except OSError:  # this terminal's job does not let programs leave it; Guardian then ends with the terminal
+        return subprocess.Popen(argv, creationflags=flags, **common)
+
+
+def _tail(log: Path, lines: int = 8) -> str:
+    try:
+        text = log.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return "(no output)"
+    return " | ".join(text.splitlines()[-lines:]) or "(no output)"

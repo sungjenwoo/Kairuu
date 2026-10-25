@@ -3,7 +3,11 @@
 Guardian is the only authority in Kairu (Architecture §10). This is its core: the policy, the
 tiers, approvals with your PIN, the emergency stop, Safe Mode and the audit log. No AI model is
 used anywhere in it: the same request always gets the same answer. Python 3.12, SQLite, and two
-packages: PyYAML and argon2-cffi. Windows parts (Job Objects, DPAPI, the hotkey) use ctypes.
+packages: PyYAML and argon2-cffi. Windows parts (Job Objects, DPAPI, the hotkey, the named pipe)
+use ctypes.
+
+Guardian runs as its own background program, with no window (`kairu guardian run`). Kairu asks
+it for every decision over a private channel on this PC; see "The Guardian program" below.
 
 Kairu does not import the voice and research prototype, and `config.yaml` switches voice and
 research off.
@@ -41,18 +45,26 @@ PowerShell's script policy):
 
 ```
 $env:Path = "$PWD\.venv-guardian\Scripts;" + $env:Path
+kairu guardian run
 kairu pin set
 kairu status
 ```
 
+`kairu guardian run` starts Guardian in the background and returns. It keeps running after you
+close PowerShell, until you run `kairu guardian quit`, sign out or restart Windows. It does not
+start by itself yet: after a restart, run `kairu guardian run` again. While it is not running,
+Kairu refuses every request.
+
 | Command | What it does |
 |---|---|
-| `kairu status` | Normal or Safe Mode, PIN set or not, the policy, the voice and research switches, the audit log check |
+| `kairu guardian run` | Starts Guardian as its own background program, with no window, and waits until it answers. Says so if it is already running |
+| `kairu guardian quit` | Ends the Guardian program. From then on Kairu refuses every request until you start it again |
+| `kairu status` | Whether Guardian is running (`Guardian is not running` if not); normal or Safe Mode, PIN set or not, the policy, the voice and research switches, the audit log check |
 | `kairu request ACTION [key=value ...]` | Asks Guardian about one action. High tier shows the details and asks for `yes` and your PIN. Nothing is run: there are no executors yet, apart from the demo |
-| `kairu stop` | Emergency stop: every running Kairu action, and every program it started, ends within 1 second; then Safe Mode |
+| `kairu stop` | Emergency stop: every running Kairu action, and every program it started, ends within 1 second; then Safe Mode. Works whether or not Guardian is running |
 | Ctrl+Alt+K | The same stop, from any window, while `kairu hotkey` or `kairu demo` is running (Windows only) |
-| `kairu resume` | Leaves Safe Mode after `yes` and your PIN |
-| `kairu pin set` | Sets your PIN (at least 6 characters), or changes it (needs the current one) |
+| `kairu resume` | Leaves Safe Mode after `yes` and your PIN, through Guardian |
+| `kairu pin set` | Sets your PIN (at least 6 characters), or changes it (needs the current one), through Guardian |
 | `kairu audit verify` | Checks the hash chain and compares it with the anchor. Exit code 0 if all is well; 1 and what is wrong if not |
 | `kairu audit reanchor` | After a problem you have looked into: accepts the audit log as it is now (`yes` and your PIN); the problem stays on record |
 | `kairu audit show -n 20` | The newest audit rows |
@@ -79,6 +91,53 @@ kairu status
     `kairu stop`. The first window prints `Halted ...` the same way.
 11. Optional, to see that child programs end too: open Task Manager, Details tab, sort by name.
     While the demo runs you see its `python.exe` processes; after the stop they are gone.
+
+## The Guardian program
+
+`kairu guardian run` starts `pythonw -m kairu.guardian_program` (Linux: `python -m ...`, in its
+own session) in the background. That program alone holds the policy, the PIN hash and the audit
+log, and makes every decision, with the same rules as before. Its messages go to
+`data\guardian.log`.
+
+**The private channel.** Kairu talks to it only on this PC, with no network at all:
+
+- **Windows:** a named pipe, `\\.\pipe\kairu-guardian-...` (one name per Windows account and data
+  folder). Only your Windows account may open it; network logons are refused, and so are
+  connections from other PCs (`PIPE_REJECT_REMOTE_CLIENTS`). Guardian creates it as the first and
+  only instance of that name: if another program already has the name, Guardian does not start,
+  and while Guardian has it, no other program can add an instance.
+- **Linux:** `data/guardian.sock`, a socket file only you can open (permissions 600). Guardian
+  does not start if another program is already listening on it.
+
+Each connection carries one request. Guardian checks that the program connecting runs as you.
+Then, **before Kairu sends anything** (the request, or your PIN), it asks Windows or Linux about
+the program at the other end, rather than trusting what that program says, and goes on only if:
+
+1. it runs under your account (and on Windows, not at low integrity, as sandboxed programs do);
+2. its program file is the Python that runs Kairu;
+3. it was started as the Guardian program (`-m kairu.guardian_program`);
+4. its greeting names that same process and this data folder.
+
+If any of these fails, Kairu refuses the request, says which check failed, and sends nothing.
+
+**Messages.** Each one is a small JSON object, at most 16 KiB. Guardian answers only the requests
+it knows (`check`, `approve`, `authorize`, `resume`, `set_pin`, `reanchor`, `status`, `quit`), each
+with exactly its own fields of the right types. Anything else, such as broken JSON, a message that
+is too large, an unknown request, a missing or extra field (a message that names its own tier, an
+override or its own verdict), or one that stops halfway, gets `deny`, and a `channel` row in the
+audit log. Guardian keeps running whatever arrives. A program that connects and then says nothing
+is answered `deny` after 5 seconds.
+
+**Without Guardian.** If Guardian is not running, every request is refused: `kairu request`,
+`resume`, `pin set` and `audit reanchor` say `Guardian is not running`, and `kairu status` says so
+first, then shows what the files say.
+
+**Not through Guardian, for now:** `kairu stop` (it must work even when everything else is
+broken, so it writes the stop straight into `guardian.db`, as before; Guardian sees it at its next
+decision); `kairu audit verify` and `audit show` (they only read, and a check of the log should not
+depend on the program it checks); `kairu status` while Guardian is not running (it only reads); and
+actions themselves: `kairu demo` still decides and runs `demo.count` in its own process. Moving
+the running of actions into Guardian is the next part.
 
 ## The rules
 
@@ -153,7 +212,8 @@ were changed: keep that file as it is, as evidence.
 `data\guardian.db` and `data\audit.anchor`. Kairu then starts as on its first run.
 
 **What survives a restart:** Safe Mode and its reason, the stop count, the PIN hash, the
-wrong-PIN count and lock, the audit log and its anchor. **What does not:** approval requests and approvals.
+wrong-PIN count and lock, the audit log and its anchor. **What does not:** approval requests and
+approvals; they live in the Guardian program's memory, so `kairu guardian quit` drops them too.
 
 ## Measured while building
 
@@ -188,6 +248,10 @@ Each Guardian decision takes about 2 ms, including the anchor update and its flu
 policy.yaml          every action and its tier
 config.yaml          voice.enabled: false, research.enabled: false, where the policy, data and anchor are
 kairu/
+  guardian_program.py  the Guardian program: holds the Guardian, checks each message, answers it
+  channel.py         the private channel: framing, the 16 KiB limit, checking who is at the other end
+  winpipe.py         the Windows named pipe and process identity, through ctypes
+  client.py          what Kairu uses to ask Guardian; `kairu guardian run` and `quit`
   guardian.py        check, approve, authorize, emergency_stop, resume
   policy.py          reads policy.yaml; refuses mistakes and duplicate actions; read-only once loaded
   config.py          reads config.yaml
@@ -228,8 +292,17 @@ data/                guardian.db and audit.anchor, created on first run; not in 
 - **On Linux, a program that starts its own new session** (`setsid`) leaves the action's process
   group and escapes the stop. Windows Job Objects do not have this gap. On Linux the action's
   programs also outlive Kairu if Kairu itself is killed; on Windows they end with it.
-- **Guardian runs inside the Kairu process** as a library, sharing state through `guardian.db`.
-  Architecture §10 wants it as its own process with its own store; that is a later step.
+- **Actions still start in the Kairu process.** Guardian is its own program and makes every
+  decision, but `kairu demo` still checks `demo.count` with a Guardian inside its own process and
+  runs it there. Moving that into the Guardian program is the next part. Guardian still keeps its
+  state in `guardian.db` in the data folder, which other Kairu commands can read.
+- **A program running as you can still pass for Guardian on purpose.** The check before anything
+  is sent stops other accounts, other PCs, sandboxed programs and any program that is not Kairu's
+  Python running the Guardian program. A program written to fool it, running under your own
+  account (one that rewrites its own command line, or puts a different `kairu` package in front
+  of Python), is not stopped. That is the same limit as the anchor and the PIN below: the
+  protection is against someone using Kairu, not against malware already running as you.
+- **Guardian does not start by itself** at sign-in. Until it is started, Kairu refuses everything.
 - **Ctrl+Alt+K works only on Windows**, and only while a Kairu process holding it is running.
 - **No executors.** Only `demo.count` really runs. `kairu request` decides and approves but runs nothing.
 - **No grants, sessions or devices yet** (plan-bound signed grants, AAL levels, per-device
