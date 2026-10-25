@@ -344,21 +344,23 @@ Memory (Linux; Windows uses somewhat more per Python process):
 | Each running action's own process | 11 MiB |
 | The whole test run (main process) | 101 MiB |
 
-The Guardian program (`kairu guardian run`), running every action itself, measured on 25 Oct 2026
-on your PC and on GitHub Actions:
+The Guardian program (`kairu guardian run`), running every action itself and holding Ctrl+Alt+K,
+measured on 25 Oct 2026 on your PC and on GitHub Actions:
 
 | Measure | Your PC (Windows 11) | Windows (GitHub) | Linux (GitHub) |
 |---|---|---|---|
-| Tests (`tools/check_guardian.py`) | 137 passed, 2 skipped | 137 passed, 2 skipped | 135 passed, 4 skipped (Windows-only tests) |
-| `kairu stop` in another terminal, 3 actions inside Guardian | 0.23 s | 0.16 s | 0.15 s |
-| `kairu stop`, a family inside Guardian that ignores the request to end | 0.22 s | 0.22 s | 0.43 s |
-| Ctrl+Alt+K while `kairu demo` runs, action inside Guardian | 0.02 s after the stop is written | 0.11 s | not available |
+| Tests (`tools/check_guardian.py`) | 149 passed, 4 skipped (Linux-only tests) | 149 passed, 4 skipped | 142 passed, 11 skipped (Windows-only tests) |
+| Ctrl+Alt+K held by Guardian, no Kairu window open: 2 actions gone | 0.03 s | 0.06 s | not available |
+| `kairu stop` in another terminal, 3 actions inside Guardian | 0.22 s | 0.19 s | 0.17 s |
+| `kairu stop`, a family inside Guardian that ignores the request to end | 0.24 s | 0.27 s | 0.41 s |
+| Ctrl+Alt+K while `kairu demo` runs, action inside Guardian | 0.03 s after the stop is written | 0.06 s | not available |
 | Guardian killed outright: its action gone | 0.02 s | 0.02 s | not built (see known limits) |
-| Guardian's memory at rest | 27 MiB | 29 MiB | 24 MiB |
-| After a PIN check and 200 decisions | 30 MiB | 32 MiB | 24 MiB |
-| Peak, during the PIN check (Argon2id) | 91 MiB | 93 MiB | 88 MiB |
+| Guardian's memory at rest | 30 MiB | 33 MiB | 28 MiB |
+| After a PIN check and 200 decisions | 33 MiB | 36 MiB | 28 MiB |
+| Peak, during the PIN check (Argon2id) | 95 MiB | 97 MiB | 92 MiB |
 
-On Windows, the venv's small `pythonw.exe` starter stays running beside Guardian: about 4 MiB more.
+Holding Ctrl+Alt+K and the hidden session window add about 3 MiB to Guardian. On Windows, the
+venv's small `pythonw.exe` starter stays running beside Guardian: about 4 MiB more.
 Each running action adds its own process (about 11 MiB), plus on Windows its own small starter.
 
 Each Guardian decision takes about 2 ms, including the anchor update and its flush to disk.
