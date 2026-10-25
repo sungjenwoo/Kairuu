@@ -192,12 +192,11 @@ def test_only_your_account_can_open_the_channel(program):
             sddl = winpipe.security(link.handle)
         finally:
             link.close()
-        me = winpipe.current_user_sid()
+        me, sid = winpipe.current_user_sid(), winpipe.canonical_sid  # Windows may write a SID as an alias, such as LA
         owner, dacl = re.fullmatch(r"O:(\S+?)D:(.*)", sddl).groups()
-        aces = re.findall(r"\(([^)]*)\)", dacl)
-        assert owner == me and dacl.startswith("P")  # protected: nothing inherited
-        assert [ace.split(";")[0] for ace in aces] == ["D", "A"]
-        assert aces[0].endswith(";NU") and aces[1].endswith(f";{me}")  # network logons refused; you, and only you, let in
+        aces = [ace.split(";") for ace in re.findall(r"\(([^)]*)\)", dacl)]
+        assert sid(owner) == me and dacl.startswith("P")  # protected: nothing inherited
+        assert [(ace[0], sid(ace[-1])) for ace in aces] == [("D", "S-1-5-2"), ("A", me)]  # network logons refused; only you let in
     else:
         import os
         import stat

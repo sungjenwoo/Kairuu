@@ -37,8 +37,10 @@ def end(program: Program) -> None:
         client.quit_guardian(program.config)
     except channel.ChannelError:
         pass
-    if alive(program.pid):
-        os.kill(program.pid, signal.SIGTERM)  # on Windows this ends it at once
+    try:
+        wait_for(lambda: not alive(program.pid), timeout=5)  # it may still be finishing; Windows refuses to end a process that is exiting
+    except AssertionError:
+        os.kill(program.pid, signal.SIGTERM)  # it did not quit: end it (on Windows, at once)
         wait_for(lambda: not alive(program.pid))
 
 

@@ -88,6 +88,7 @@ def _api():
         (a, "OpenProcessToken", (H, D, ctypes.POINTER(H)), B),
         (a, "GetTokenInformation", (H, ctypes.c_int, P, D, ctypes.POINTER(D)), B),
         (a, "ConvertSidToStringSidW", (P, ctypes.POINTER(P)), B),
+        (a, "ConvertStringSidToSidW", (wintypes.LPCWSTR, ctypes.POINTER(P)), B),
         (a, "GetSidSubAuthorityCount", (P,), ctypes.POINTER(ctypes.c_ubyte)),
         (a, "GetSidSubAuthority", (P, D), ctypes.POINTER(D)),
         (a, "ConvertStringSecurityDescriptorToSecurityDescriptorW", (wintypes.LPCWSTR, D, ctypes.POINTER(P), P), B),
@@ -146,6 +147,18 @@ def _user_and_integrity(process) -> tuple[str, int]:
         return sid, integrity
     finally:
         kernel32.CloseHandle(token)
+
+
+def canonical_sid(text: str) -> str:
+    """A SID written as S-1-..., also when Windows wrote it as a short alias such as LA or NU."""
+    kernel32, advapi32, _, _ = _api()
+    sid, out = ctypes.c_void_p(), ctypes.c_void_p()
+    _check(advapi32.ConvertStringSidToSidW(text, ctypes.byref(sid)), "ConvertStringSidToSid")
+    try:
+        _check(advapi32.ConvertSidToStringSidW(sid, ctypes.byref(out)), "ConvertSidToStringSid")
+        return _wide(out.value)
+    finally:
+        kernel32.LocalFree(sid)
 
 
 @functools.cache
