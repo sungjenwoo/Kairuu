@@ -1,7 +1,8 @@
 """How Kairu asks the Guardian program, over the private channel (kairu/channel.py).
 
 GuardianClient answers check, approve, authorize and resume like Guardian itself, so the terminal
-prompt (kairu/approval.py) works with it unchanged. Every answer comes from the Guardian program.
+prompt (kairu/approval.py) works with it unchanged, and run() asks Guardian to start an action.
+Every answer comes from the Guardian program.
 When it is not running, cannot be reached, is not really Guardian, or answers with something that
 cannot be read, the request is refused.
 
@@ -54,6 +55,29 @@ class GuardianClient:
         if not (isinstance(token, str) and isinstance(action, str) and type(expires) in (int, float)):
             raise Refused("Guardian's answer could not be read")
         return Approval(token, action, float(expires))
+
+    def run(self, action: Action | str, approval: Approval | None = None) -> dict:
+        """Ask Guardian to start the action, with its details as the arguments: {"run": id, "pid": its process}.
+
+        Guardian decides first, then runs its own code for the action. Raises Refused otherwise.
+        """
+        action = Action(action) if isinstance(action, str) else action
+        reply = self._ok({"op": "run", "action": action.name, "details": dict(action.details),
+                          "approval": approval.token if approval else None})
+        if type(reply.get("run")) is not int or type(reply.get("pid")) is not int:
+            raise Refused("Guardian's answer could not be read")
+        return reply
+
+    def run_status(self, run_id: int) -> dict:
+        """{"outcome": None while it runs, then "finished", "failed" or "halted", ...}. Raises Refused."""
+        reply = self._ok({"op": "run_status", "run": run_id})
+        if reply.get("outcome") not in (None, "finished", "failed", "halted"):
+            raise Refused("Guardian's answer could not be read")
+        return reply
+
+    def end(self, run_id: int) -> None:
+        """End one running action and all its programs (no Safe Mode). Raises Refused if it is not running."""
+        self._ok({"op": "end", "run": run_id})
 
     def resume(self, confirmation: str, pin: str) -> None:
         self._ok({"op": "resume", "confirmation": confirmation, "pin": pin})

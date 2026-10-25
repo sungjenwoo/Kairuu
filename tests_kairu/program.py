@@ -63,6 +63,34 @@ def frame(body: bytes, claimed: int | None = None) -> bytes:
     return struct.pack(">I", len(body) if claimed is None else claimed) + body
 
 
+def parent_pid(pid: int) -> int:
+    """The process that started this one."""
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        class Entry(ctypes.Structure):
+            _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                        ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                        ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                        ("pcPriClassBase", wintypes.LONG), ("dwFlags", wintypes.DWORD), ("szExeFile", wintypes.WCHAR * 260)]
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        snapshot = kernel32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+        try:
+            entry = Entry(dwSize=ctypes.sizeof(Entry))
+            more = kernel32.Process32FirstW(wintypes.HANDLE(snapshot), ctypes.byref(entry))
+            while more:
+                if entry.th32ProcessID == pid:
+                    return entry.th32ParentProcessID
+                more = kernel32.Process32NextW(wintypes.HANDLE(snapshot), ctypes.byref(entry))
+        finally:
+            kernel32.CloseHandle(wintypes.HANDLE(snapshot))
+        raise LookupError(f"no process {pid}")
+    return int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1])
+
+
 def memory_mib(pid: int) -> tuple[float, float]:
     """(working set now, peak working set) of a process, in MiB. Linux: VmRSS and VmHWM."""
     if sys.platform == "win32":

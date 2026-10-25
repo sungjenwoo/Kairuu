@@ -10,13 +10,12 @@
   kairu audit verify               check the audit log's hash chain and compare it with the anchor
   kairu audit reanchor             accept the audit log as it is now, after a problem ("yes" and your PIN)
   kairu audit show [-n 20]         the newest audit rows
-  kairu demo [--seconds 60]        run a harmless counting action, to try the stop and Ctrl+Alt+K
+  kairu demo [--seconds 60]        Guardian runs a harmless counting action, to try the stop and Ctrl+Alt+K
   kairu hotkey                     hold Ctrl+Alt+K (Windows) until you press Ctrl+C
 
-Requests, approvals, resume, the PIN and re-anchoring go to the Guardian program over its private
-channel (kairu/client.py); if it is not running, they are refused. `kairu stop` needs only the
-database, so it works without Guardian. Actions still start in this process (`kairu demo`) until
-they move into Guardian.
+Requests, approvals, actions, resume, the PIN and re-anchoring go to the Guardian program over its
+private channel (kairu/client.py); if it is not running, they are refused. Guardian starts every
+action itself. `kairu stop` and Ctrl+Alt+K need only the database, so they work without Guardian.
 
 Without installing, use `python -m kairu ...` in this folder.
 """
@@ -71,7 +70,7 @@ def _parser() -> argparse.ArgumentParser:
     audit.add_parser("reanchor", help='accept the audit log as it is now, after a problem ("yes" and your PIN)')
     show = audit.add_parser("show", help="the newest rows")
     show.add_argument("-n", type=int, default=20)
-    demo = commands.add_parser("demo", help="run a harmless counting action, to try the emergency stop")
+    demo = commands.add_parser("demo", help="Guardian runs a harmless counting action, to try the emergency stop")
     demo.add_argument("--seconds", type=float, default=60)
     commands.add_parser("hotkey", help="hold Ctrl+Alt+K (Windows) until Ctrl+C")
     return parser
@@ -135,8 +134,13 @@ def _status(args, cfg) -> int:
     verdict = state["audit"]
     chain = (f"{verdict['rows']} rows, chain intact, anchor agrees" if verdict["ok"]
              else f"PROBLEM ({audit.LABELS.get(verdict['kind'], verdict['kind'])}): {verdict['problem']}")
+    running_now = state.get("running")
+    actions = ("none: they run only inside Guardian" if running_now is None
+               else ", ".join(f"{run['action']} (run {run['run']}, process {run['pid']})" for run in running_now)
+               or "none running")
     print("Kairu Guardian")
     print(f"  Guardian:  {running}")
+    print(f"  actions:   {actions}")
     print(f"  mode:      {mode}")
     print(f"  PIN:       {'set' if state['pin_set'] else 'not set (run `kairu pin set`)'}")
     print(f"  policy:    {policy}")
@@ -210,7 +214,8 @@ def _request(args, cfg) -> int:
         return 1
     if decision.verdict is Verdict.DENY:
         return 1
-    print("Nothing runs: guardian-core has no executors yet, apart from `kairu demo`.")
+    print("Nothing runs: `kairu request` only asks. Guardian runs only the actions it has code for, so far just "
+          "demo.count (`kairu demo`).")
     return 0
 
 
@@ -272,37 +277,74 @@ def _reanchor(store, cfg) -> int:
 
 
 def _demo(args, cfg) -> int:
+    """Guardian runs demo.count. If Guardian is not running, the demo starts it, and ends it again afterwards."""
+    from kairu import channel, client
+    guardian = client.GuardianClient(cfg)
+    started_here = False
+    try:
+        guardian.status()
+    except channel.NotRunning:
+        try:
+            state, started_here = client.start_guardian(cfg, args.config or kairu_config.config_path())
+        except channel.ChannelError as error:
+            print(f"Guardian refused demo.count: Guardian is not running, and could not be started ({error}).")
+            return 1
+        print(f"Guardian was not running, so the demo started it (process {state['pid']}); it ends again with the demo.")
+    except channel.ChannelError as error:
+        print(f"Guardian refused demo.count: {client.unavailable(error)}.")
+        return 1
+    try:
+        return _demo_watch(args, cfg, guardian)
+    finally:
+        if started_here:
+            try:
+                client.quit_guardian(cfg)
+            except channel.ChannelError as error:
+                print(f"kairu: the Guardian this demo started did not quit ({error}); `kairu guardian quit` ends it.",
+                      file=sys.stderr)
+
+
+def _demo_watch(args, cfg, guardian) -> int:
     from kairu import hotkey, safemode
-    from kairu.guardian import Guardian, Refused
-    from kairu.runner import Runner
-    guardian = Guardian(cfg)
-    runner = Runner(guardian)
-    key = hotkey.Hotkey(lambda: runner.stop("Ctrl+Alt+K"))
+    from kairu.guardian import Action, Refused
+    store = _store(cfg)  # for the stop, which needs only the database, and for timing it
+    key = hotkey.Hotkey(lambda: safemode.emergency_stop(store, hotkey.NAME))
     has_key = key.start()
     try:
-        run = runner.run("demo.count", "kairu.demo:count", seconds=args.seconds)
-    except Refused as refusal:
-        print(f"Guardian refused demo.count: {refusal}")
-        runner.close()
-        return 1
-    print(f"demo.count is running (process {run.process.pid}) for {args.seconds:g} s.")
-    print(f"Press {hotkey.NAME} anywhere, or run `kairu stop` in another terminal, to stop it." if has_key
-          else f"Run `kairu stop` in another terminal to stop it ({key.error}).")
-    try:
-        while (outcome := run.wait(0.2)) is None:  # short waits, so Ctrl+C still works on Windows
-            pass
-    except KeyboardInterrupt:
-        outcome = None
-        print("Ctrl+C: ending the demo.")
-    if outcome == "halted":
-        requested = safemode.stop_requested_at(guardian.store) or time.time()
-        print(f"Halted {time.time() - requested:.2f} s after the stop request. Kairu is now in Safe Mode; "
-              "`kairu resume` to leave it.")
-    elif outcome:
-        print(f"demo.count {outcome}.")
-    runner.close()
-    key.close()
-    return 0
+        try:
+            run = guardian.run(Action("demo.count", {"seconds": args.seconds, "quiet": True}))
+        except Refused as refusal:
+            print(f"Guardian refused demo.count: {refusal}")
+            return 1
+        print(f"demo.count is running inside Guardian (process {run['pid']}) for {args.seconds:g} s.")
+        print(f"Press {hotkey.NAME} anywhere, or run `kairu stop` in another terminal, to stop it." if has_key
+              else f"Run `kairu stop` in another terminal to stop it ({key.error}).")
+        started, shown = time.monotonic(), 0
+        try:
+            while (outcome := guardian.run_status(run["run"])["outcome"]) is None:
+                if (elapsed := int(time.monotonic() - started)) > shown:
+                    shown = elapsed
+                    print(f"  demo.count: {elapsed} s", flush=True)
+                time.sleep(0.2)  # short waits, so Ctrl+C still works on Windows
+        except KeyboardInterrupt:
+            print("Ctrl+C: ending the demo.")
+            try:
+                guardian.end(run["run"])
+            except Refused:
+                pass  # it had ended already
+            return 0
+        except Refused as refusal:
+            print(f"Lost touch with Guardian: {refusal}. Run `kairu stop` to be sure the demo has stopped.")
+            return 1
+        if outcome == "halted":
+            requested = safemode.stop_requested_at(store) or time.time()
+            print(f"Halted {time.time() - requested:.2f} s after the stop request. Kairu is now in Safe Mode; "
+                  "`kairu resume` to leave it.")
+        else:
+            print(f"demo.count {outcome}.")
+        return 0
+    finally:
+        key.close()
 
 
 def _hotkey(args, cfg) -> int:

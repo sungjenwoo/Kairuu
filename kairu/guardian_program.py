@@ -3,12 +3,15 @@
     python -m kairu.guardian_program --config config.yaml     (`kairu guardian run` starts it for you)
 
 It alone holds the policy, the PIN hash and the audit log, and makes every decision, with the same
-Guardian as before (kairu/guardian.py). Kairu reaches it only through kairu/channel.py.
+Guardian as before (kairu/guardian.py). It also starts every action: `run` decides, then starts the
+action's code from kairu/executors.py in its own process, inside a Job Object (Windows) or process
+group (Linux) that belongs to Guardian, and an emergency stop halts it from here (kairu/runner.py).
+Kairu reaches it only through kairu/channel.py.
 
 Every message is checked before Guardian looks at it. A message that is not a JSON object of at
 most 16 KiB, names an unknown request, lacks a field, has a field of the wrong type, or has any
-field beyond those listed in REQUESTS (a "tier", an "override", a "verdict" of its own) is refused
-with "deny", and recorded in the audit log. Guardian keeps running whatever arrives.
+field beyond those listed in REQUESTS (a "tier", an "override", a "verdict" or a "target" of its
+own) is refused with "deny", and recorded in the audit log. Guardian keeps running whatever arrives.
 """
 
 import argparse
@@ -18,8 +21,9 @@ import os
 import signal
 import sys
 
-from kairu import audit, channel, config as kairu_config, pin as kairu_pin, safemode
+from kairu import audit, channel, config as kairu_config, executors, pin as kairu_pin, safemode
 from kairu.guardian import Action, Approval, Guardian, Refused
+from kairu.runner import Run, Runner
 from kairu.store import MissingDatabase
 
 YES_PIN = {"confirmation": str, "pin": str}
@@ -27,6 +31,9 @@ REQUESTS = {  # request -> its fields and their types; a field marked optional m
     "check": {"action": str, "details": "details?"},
     "approve": {"request_id": str, **YES_PIN},
     "authorize": {"action": str, "details": "details?", "approval": "str?"},
+    "run": {"action": str, "details": "details?", "approval": "str?"},
+    "run_status": {"run": int},
+    "end": {"run": int},
     "resume": YES_PIN,
     "set_pin": {"new_pin": str, "current_pin": "str?"},
     "reanchor": YES_PIN,
@@ -35,6 +42,8 @@ REQUESTS = {  # request -> its fields and their types; a field marked optional m
 }
 LONGEST_TEXT = 2000  # characters in any one field
 MOST_DETAILS = 50
+MOST_RUNNING = 8  # actions running at once
+REMEMBERED_RUNS = 100  # finished runs whose outcome Guardian can still tell
 
 
 class BadMessage(Exception):
@@ -70,6 +79,9 @@ def parse(body: bytes) -> dict:
             raise BadMessage(f"{name}: {field} is missing")
         if kind == "details?":
             _check_details(name, value)
+        elif kind is int:
+            if type(value) is not int or not 0 < value < 2**31:
+                raise BadMessage(f"{name}: {field} must be a run number")
         elif type(value) is not str:
             raise BadMessage(f"{name}: {field} must be text")
         elif len(value) > LONGEST_TEXT:
@@ -123,10 +135,19 @@ def describe(store, cfg, policy, policy_error: str) -> dict:
 
 
 class Service:
-    """Answers one message at a time. Nothing that arrives can stop it answering the next one."""
+    """Answers one message at a time. Nothing that arrives can stop it answering the next one.
+
+    It holds the runner that starts every action and halts them all on an emergency stop.
+    """
 
     def __init__(self, guardian: Guardian, server: channel.Server | None = None):
         self.guardian, self.store, self.server = guardian, guardian.store, server
+        self.runner = Runner(guardian)
+        self.runs: dict[int, Run] = {}  # the runs Guardian can still tell about, oldest first
+
+    def close(self, why: str = "Guardian quit") -> None:
+        """End every action still running, with all its programs."""
+        self.runner.close(why)
 
     def answer(self, body: bytes) -> dict:
         try:
@@ -160,6 +181,35 @@ class Service:
         offered = Approval(approval, action, 0.0) if approval is not None else None  # only the token is trusted
         return decision_reply(self.guardian.authorize(Action(action, details or {}), offered))
 
+    def _run(self, action, details=None, approval=None):
+        """Decide, then start the action's own code with exactly these details. Kairu never names the code."""
+        details = details or {}
+        executor = executors.EXECUTORS.get(action)
+        problem = (f"Guardian has no code that performs {action!r}, so it runs nothing" if executor is None
+                   else executors.argument_problem(action, executor, details))
+        if not problem and len(self.runner.running()) >= MOST_RUNNING:
+            problem = f"{MOST_RUNNING} actions are already running; wait for one to end"
+        if problem:  # refused before the decision, so an approval is not spent on it
+            audit.record(self.store, "run", action, "refused", reason=problem, details=details)
+            raise Refused(problem)
+        offered = Approval(approval, action, 0.0) if approval is not None else None  # only the token is trusted
+        run = self.runner.run(Action(action, details), executor.target, offered, **details)  # authorizes first
+        self.runs[run.run_id] = run
+        for old in [old for old in self.runs.values() if old.outcome][:max(0, len(self.runs) - REMEMBERED_RUNS)]:
+            del self.runs[old.run_id]
+        return {"verdict": "ok", "run": run.run_id, "pid": run.process.pid}
+
+    def _run_status(self, run):
+        known = self.runs.get(run)
+        if known is None:
+            raise Refused(f"Guardian knows no run {run}")
+        return {"verdict": "ok", "run": run, "action": known.action, "pid": known.process.pid, "outcome": known.outcome}
+
+    def _end(self, run):
+        if run not in self.runs or not self.runner.halt(run, "ended at Kairu's request"):
+            raise Refused(f"run {run} is not running")
+        return {"verdict": "ok"}
+
     def _resume(self, confirmation, pin):
         self.guardian.resume(confirmation, pin)
         return {"verdict": "ok"}
@@ -192,7 +242,9 @@ class Service:
     def _status(self):
         guardian = self.guardian
         state = describe(self.store, guardian.config, guardian.policy, guardian.policy_error)
-        return {"verdict": "ok", **state, "pid": os.getpid(), "channel": self.server.address if self.server else ""}
+        running = [{"run": run.run_id, "action": run.action, "pid": run.process.pid} for run in self.runner.running()]
+        return {"verdict": "ok", **state, "running": running, "pid": os.getpid(),
+                "channel": self.server.address if self.server else ""}
 
     def _quit(self):
         audit.record(self.store, "guardian", decision="quit requested")
@@ -225,6 +277,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             server.serve(service.answer, service.refuse)
         finally:
+            service.close()  # Guardian's actions end with it
             audit.record(guardian.store, "guardian", decision="stopped", pid=os.getpid())
     finally:
         server.close()

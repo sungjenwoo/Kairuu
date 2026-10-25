@@ -107,7 +107,7 @@ def test_an_unknown_action_is_denied_through_the_channel(program, name):
 
 BROKEN = [
     b"", b"{", b"[]", b'"check"', b"null", b"\xff\xfe{}", b"{}",
-    b'{"op": "run", "action": "chat.reply"}',
+    b'{"op": "execute", "action": "chat.reply"}',
     b'{"op": "grant", "action": "credentials.reveal"}',
     b'{"op": 1}',
     b'{"op": "check"}',

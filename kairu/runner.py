@@ -72,12 +72,16 @@ class Runner:
         with self._lock:
             return [run for run in self._runs.values() if run.outcome is None]
 
-    def close(self) -> None:
+    def halt(self, run_id: int, why: str) -> bool:
+        """End one running action and all its programs, without entering Safe Mode. False if it is not running."""
+        return bool(self._halt_all(why, only=run_id))
+
+    def close(self, why: str = "Kairu closed") -> None:
         """End the watcher and any action still running (without entering Safe Mode)."""
         self._closed.set()
         self._wake.set()
         self._watcher.join()
-        self._halt_all("Kairu closed")
+        self._halt_all(why)
 
     # --- the watcher ---------------------------------------------------------------------------
 
@@ -95,9 +99,9 @@ class Runner:
                 self._halt_all("emergency stop")
             self._reap()
 
-    def _halt_all(self, why: str) -> None:
+    def _halt_all(self, why: str, only: int | None = None) -> list[Run]:
         with self._lock:
-            halting = [run for run in self._runs.values() if run.outcome is None]
+            halting = [run for run in self._runs.values() if run.outcome is None and only in (None, run.run_id)]
             for run in halting:
                 run.process.ask_to_end()
             deadline = time.monotonic() + GRACE_SECONDS
@@ -117,6 +121,7 @@ class Runner:
             audit.record(self.store, "run", run.action, "halted", run=run.run_id, pid=run.process.pid, why=why,
                          seconds_since_stop=round(time.time() - requested, 3) if why == "emergency stop" else None)
             run.done.set()
+        return halting
 
     def _reap(self) -> None:
         with self._lock:
