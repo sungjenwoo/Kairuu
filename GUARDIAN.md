@@ -240,6 +240,18 @@ Memory (Linux; Windows uses somewhat more per Python process):
 | Each running action's own process | 11 MiB |
 | The whole test run (main process) | 101 MiB |
 
+The Guardian program (`kairu guardian run`), measured on 25 Oct 2026 on your PC and on GitHub
+Actions:
+
+| Measure | Your PC (Windows 11) | Windows (GitHub) | Linux (GitHub) |
+|---|---|---|---|
+| Tests (`tools/check_guardian.py`) | 124 passed, 2 skipped | 124 passed, 2 skipped | 124 passed, 2 skipped |
+| Guardian's memory at rest | 27 MiB | 29 MiB | 24 MiB |
+| After a PIN check and 200 decisions | 29 MiB | 31 MiB | 24 MiB |
+| Peak, during the PIN check (Argon2id) | 91 MiB | 93 MiB | 88 MiB |
+
+On Windows, the venv's small `pythonw.exe` starter stays running beside Guardian: about 4 MiB more.
+
 Each Guardian decision takes about 2 ms, including the anchor update and its flush to disk.
 
 ## Files
