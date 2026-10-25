@@ -135,6 +135,8 @@ def test_quitting_guardian_ends_its_actions(program):
 @pytest.mark.skipif(sys.platform != "win32", reason="on Linux, actions outlive a Guardian that is killed (GUARDIAN.md)")
 def test_if_guardian_is_killed_its_actions_end_with_it(program):
     started = program.client.run(LONG)
+    time.sleep(0.3)
+    assert alive(started["pid"]) and alive(program.pid)
     began = time.monotonic()
     os.kill(program.pid, signal.SIGTERM)  # on Windows: ended at once, no clean-up of its own
     wait_for(lambda: not alive(started["pid"]), timeout=5, every=0.01)
