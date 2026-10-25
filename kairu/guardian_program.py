@@ -20,8 +20,11 @@ import math
 import os
 import signal
 import sys
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
 
-from kairu import audit, channel, config as kairu_config, executors, pin as kairu_pin, safemode
+from kairu import audit, autostart, channel, config as kairu_config, executors, hotkey, pin as kairu_pin, safemode, session
 from kairu.guardian import Action, Approval, Guardian, Refused
 from kairu.runner import Run, Runner
 from kairu.store import MissingDatabase
@@ -131,6 +134,7 @@ def describe(store, cfg, policy, policy_error: str) -> dict:
         "audit": {"ok": verdict.ok, "rows": verdict.rows, "kind": verdict.kind, "problem": verdict.problem,
                   "bad_row": verdict.bad_row},
         "data": str(store.path),
+        "autostart": autostart.installed(cfg.data_dir),
     }
 
 
@@ -144,6 +148,8 @@ class Service:
         self.guardian, self.store, self.server = guardian, guardian.store, server
         self.runner = Runner(guardian)
         self.runs: dict[int, Run] = {}  # the runs Guardian can still tell about, oldest first
+        self.keeper: hotkey.Keeper | None = None  # Ctrl+Alt+K, when this Service is the Guardian program's
+        self.quit_requested = False
 
     def close(self, why: str = "Guardian quit") -> None:
         """End every action still running, with all its programs."""
@@ -244,13 +250,102 @@ class Service:
         state = describe(self.store, guardian.config, guardian.policy, guardian.policy_error)
         running = [{"run": run.run_id, "action": run.action, "pid": run.process.pid} for run in self.runner.running()]
         return {"verdict": "ok", **state, "running": running, "pid": os.getpid(),
+                "hotkey": self.keeper.state if self.keeper else "not held by this Guardian",
                 "channel": self.server.address if self.server else ""}
 
     def _quit(self):
         audit.record(self.store, "guardian", decision="quit requested")
+        self.quit_requested = True  # a clean exit
         if self.server:
             self.server.stop()
         return {"verdict": "ok"}
+
+
+class OneGuardian:
+    """Only one Guardian runs under your account at a time, whatever its data folder (so Ctrl+Alt+K reaches it).
+
+    Windows: a named mutex in your session; Linux: a lock on a file only you can open. Both go away
+    by themselves when the Guardian holding them ends, however it ends.
+    """
+
+    def __init__(self):
+        if sys.platform == "win32":
+            from kairu import winpipe
+            self._held = winpipe.claim_mutex(f"Local\\KairuGuardian-{winpipe.current_user_sid()}")
+            if self._held is None:
+                raise channel.ChannelTaken("another Guardian is already running under your account")
+            return
+        import fcntl
+        folder = Path(os.environ.get("XDG_RUNTIME_DIR") or Path.home() / ".local" / "state") / "kairu"
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self._held = os.open(folder / "guardian.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        try:
+            fcntl.flock(self._held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(self._held)
+            raise channel.ChannelTaken("another Guardian is already running under your account") from None
+
+    def release(self) -> None:
+        if self._held is None:
+            return
+        if sys.platform == "win32":
+            from kairu import winpipe
+            winpipe.close(self._held)
+        else:
+            os.close(self._held)
+        self._held = None
+
+
+RUNNING = "guardian_running"  # in guardian.db: set while Guardian runs, cleared only by a clean exit
+
+
+class Lifetime:
+    """Guardian's start and its end, and whether that end was clean.
+
+    Clean: `kairu guardian quit`, or Windows saying you sign out, shut down or restart. Anything
+    else (End task, a crash, a kill, a power cut) leaves RUNNING set, and the next Guardian then
+    starts in Safe Mode, because it cannot be sure what happened in between.
+    """
+
+    def __init__(self, guardian: Guardian, server: channel.Server, service: Service, one: OneGuardian):
+        self.guardian, self.store, self.server, self.service, self.one = guardian, guardian.store, server, service, one
+        self.keeper: hotkey.Keeper | None = None
+        self.unclean_reason = "it ended without a clean exit"
+        self._lock, self._ended = threading.Lock(), False
+
+    def begin(self) -> None:
+        previous = self.store.get(RUNNING, "")
+        if previous:
+            audit.record(self.store, "guardian", decision="unclean exit found", previous=previous)
+            safemode.enter(self.store, f"the last Guardian ({previous}) ended without a clean exit")
+        with self.store.transaction() as db:
+            now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            self.store.put(RUNNING, f"process {os.getpid()}, started {now}", db)
+            audit.record(self.store, "guardian", decision="started", db=db, pid=os.getpid(), channel=self.server.address)
+
+    def interrupt(self, why: str) -> None:
+        """Linux `kill`: end, but not cleanly; Guardian cannot tell it from a kill that was not a sign-out."""
+        self.unclean_reason = why
+        self.server.stop()
+
+    def end(self, why: str, clean: bool, halt: str) -> None:
+        """Stop answering, end every action, let go of Ctrl+Alt+K, and record how Guardian ended. Once only."""
+        with self._lock:
+            if self._ended:
+                return
+            self._ended = True
+        self.server.stop()
+        self.service.close(halt)
+        if self.keeper:
+            self.keeper.close()
+        try:
+            with self.store.transaction() as db:
+                if clean:
+                    self.store.put(RUNNING, "", db)
+                audit.record(self.store, "guardian", decision="stopped", db=db, pid=os.getpid(), why=why, clean=clean)
+        except Exception as error:  # then the next start finds RUNNING still set, and starts in Safe Mode
+            print(f"guardian: the exit could not be recorded ({error})", file=sys.stderr, flush=True)
+        self.one.release()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -260,27 +355,49 @@ def main(argv: list[str] | None = None) -> int:
     try:
         cfg = kairu_config.load(args.config)
         cfg.data_dir.mkdir(parents=True, exist_ok=True)
-        server = channel.Server(cfg.data_dir)  # first: claim the channel, or refuse to start
+        if sys.stderr is None:  # pythonw with nowhere to write: keep Guardian's messages in the data folder
+            sys.stderr = open(cfg.data_dir / "guardian.log", "w", encoding="utf-8", buffering=1)
+        one = OneGuardian()  # first: the only Guardian under this account
     except (kairu_config.ConfigError, channel.ChannelError, OSError) as error:
         print(f"guardian: not started: {error}", file=sys.stderr, flush=True)
         return 1
     try:
         try:
-            guardian = Guardian(cfg)
-        except MissingDatabase as error:
+            server = channel.Server(cfg.data_dir)  # then: claim the channel, or refuse to start
+        except (channel.ChannelError, OSError) as error:
             print(f"guardian: not started: {error}", file=sys.stderr, flush=True)
-            return 2
-        service = Service(guardian, server)
-        signal.signal(signal.SIGTERM, lambda signum, frame: server.stop())  # Linux `kill`: end cleanly
-        audit.record(guardian.store, "guardian", decision="started", pid=os.getpid(), channel=server.address)
-        print(f"guardian: running as process {os.getpid()} on {server.address}", file=sys.stderr, flush=True)
+            return 1
         try:
-            server.serve(service.answer, service.refuse)
+            return _run(cfg, server, one)
         finally:
-            service.close()  # Guardian's actions end with it
-            audit.record(guardian.store, "guardian", decision="stopped", pid=os.getpid())
+            server.close()
     finally:
-        server.close()
+        one.release()
+
+
+def _run(cfg, server: channel.Server, one: OneGuardian) -> int:
+    try:
+        guardian = Guardian(cfg)
+    except MissingDatabase as error:
+        print(f"guardian: not started: {error}", file=sys.stderr, flush=True)
+        return 2
+    service = Service(guardian, server)
+    lifetime = Lifetime(guardian, server, service, one)
+    lifetime.begin()
+    service.keeper = lifetime.keeper = hotkey.Keeper(lambda: service.runner.stop(hotkey.NAME))
+    service.keeper.start()
+    ending = session.SessionEnd(os.getpid(), lambda kind: lifetime.end(kind, clean=True, halt=f"Guardian ended: {kind}"))
+    ending.start()
+    signal.signal(signal.SIGTERM, lambda signum, frame: lifetime.interrupt("ended by a signal (kill)"))
+    print(f"guardian: running as process {os.getpid()} on {server.address}; Ctrl+Alt+K: {service.keeper.state}",
+          file=sys.stderr, flush=True)
+    try:
+        server.serve(service.answer, service.refuse)
+    finally:
+        if service.quit_requested:
+            lifetime.end("kairu guardian quit", clean=True, halt="Guardian quit")
+        else:
+            lifetime.end(lifetime.unclean_reason, clean=False, halt="Guardian ended")
     return 0
 
 

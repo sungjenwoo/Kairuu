@@ -7,6 +7,8 @@ When it is not running, cannot be reached, is not really Guardian, or answers wi
 cannot be read, the request is refused.
 
 start_guardian() is `kairu guardian run`: it starts the Guardian program in the background, with no window.
+When Kairu is used while Guardian is down and `kairu guardian install` made a task for it, the
+client asks Task Scheduler to start Guardian (kairu/autostart.py), and still refuses until it answers.
 """
 
 import os
@@ -15,7 +17,7 @@ import sys
 import time
 from pathlib import Path
 
-from kairu import channel
+from kairu import autostart, channel
 from kairu.config import ROOT
 from kairu.guardian import Action, Approval, Decision, Refused, Verdict
 from kairu.policy import Tier
@@ -26,18 +28,35 @@ LOG_NAME = "guardian.log"  # in the data folder: what the Guardian program print
 
 def unavailable(error: channel.ChannelError) -> str:
     if isinstance(error, channel.NotRunning):
+        if getattr(error, "start_requested", False):
+            return ("Guardian is not running, so Kairu refuses every request. Kairu asked Task Scheduler to start it; "
+                    "try again in a few seconds")
         return "Guardian is not running, so Kairu refuses every request. Start it with `kairu guardian run`"
     return str(error)
 
 
 class GuardianClient:
-    def __init__(self, cfg):
+    def __init__(self, cfg, start_if_down: bool = True):
         self.config = cfg
         self.data_dir = Path(cfg.data_dir).resolve()
+        self.start_if_down = start_if_down  # ask Task Scheduler to start Guardian when it is down (if installed)
 
     def ask(self, message: dict) -> dict:
         """Guardian's answer. Raises channel.ChannelError (NotRunning, NotGuardian, ...) when there is none."""
-        return channel.request(self.data_dir, message)
+        try:
+            return channel.request(self.data_dir, message)
+        except channel.NotRunning as error:
+            if self.start_if_down and autostart.request_start(self.data_dir):
+                error.start_requested = True  # this request is still refused; Guardian answers the next ones
+            raise
+
+    def alive(self) -> bool:
+        """True if Guardian answers, checked as for any request; False if it is not running. Asks nothing."""
+        try:
+            channel.connect(self.data_dir).close()
+        except channel.NotRunning:
+            return False
+        return True
 
     def check(self, action: Action | str) -> Decision:
         action = Action(action) if isinstance(action, str) else action
@@ -132,25 +151,24 @@ class GuardianClient:
 # --- kairu guardian run / quit --------------------------------------------------------------------
 
 def start_guardian(cfg, config_file) -> tuple[dict, bool]:
-    """Start the Guardian program in the background, with no window: (its status, whether it was started now).
+    """Start the Guardian program in the background, with no window, unless it runs already.
 
-    Raises channel.NotGuardian if another program holds Guardian's channel, and channel.ChannelError if
-    Guardian did not start.
+    (its status, True only if this call started the Guardian that answers). Raises channel.NotGuardian if
+    another program holds Guardian's channel, and channel.ChannelError if Guardian did not start.
     """
-    client = GuardianClient(cfg)
-    try:
-        return client.status(), False  # already running
-    except channel.NotRunning:
-        pass
+    client = GuardianClient(cfg, start_if_down=False)
+    if client.alive():
+        return client.status(), False
     client.data_dir.mkdir(parents=True, exist_ok=True)
     log = client.data_dir / LOG_NAME
-    argv = [_windowless_python(), "-m", channel.GUARDIAN_MODULE, "--config", str(Path(config_file).resolve())]
+    argv = [windowless_python(), "-m", channel.GUARDIAN_MODULE, "--config", str(Path(config_file).resolve())]
     with open(os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as output:
         process = _spawn(argv, output)
     deadline = time.monotonic() + START_SECONDS
     while True:
         try:
-            return client.status(), True
+            state = client.status()
+            return state, _started_by(process, state["pid"])  # or another Guardian, started meanwhile
         except channel.NotRunning:
             pass
         except channel.NotGuardian:
@@ -165,7 +183,7 @@ def start_guardian(cfg, config_file) -> tuple[dict, bool]:
 
 def quit_guardian(cfg, wait: float = 10.0) -> None:
     """Ask Guardian to end, and wait until it has. Raises ChannelError (NotRunning if it was not running)."""
-    client = GuardianClient(cfg)
+    client = GuardianClient(cfg, start_if_down=False)  # and not ask Task Scheduler to start it again
     client.quit()
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline:
@@ -179,7 +197,45 @@ def quit_guardian(cfg, wait: float = 10.0) -> None:
     raise channel.ChannelError(f"Guardian agreed to quit but was still running after {wait:g} s")
 
 
-def _windowless_python() -> str:
+def pause_for_check(cfg, seconds: float = 900) -> bool:
+    """tools/check_guardian.py: end your Guardian while the tests run, and keep Task Scheduler from starting it.
+
+    True if it was running. Refuses (Refused) if it is running actions, which ending it would end too.
+    """
+    client = GuardianClient(cfg, start_if_down=False)
+    running = client.alive()
+    if not running and not autostart.installed(cfg.data_dir):
+        return False  # nothing to pause
+    if running and client.status()["running"]:
+        raise Refused("your Guardian is running actions; wait until they end, or stop them, then check again")
+    autostart.pause(cfg.data_dir, seconds)  # runs out by itself, should the check never get to the end
+    try:
+        quit_guardian(cfg)
+    except channel.NotRunning:
+        return False
+    return True
+
+
+def resume_after_check(cfg, config_file, was_running: bool) -> None:
+    autostart.unpause(cfg.data_dir)
+    if was_running:
+        start_guardian(cfg, config_file)
+
+
+def _started_by(process: subprocess.Popen, pid: int) -> bool:
+    """True if `pid` is this process, or its child (on Windows a venv's pythonw.exe starts the real one)."""
+    if pid == process.pid:
+        return True
+    try:
+        if sys.platform == "win32":
+            from kairu import winpipe
+            return winpipe.parent_pid(pid) == process.pid
+        return int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1]) == process.pid
+    except (OSError, ValueError, IndexError):
+        return False
+
+
+def windowless_python() -> str:
     if sys.platform == "win32":  # pythonw.exe is Python without a console window
         quiet = Path(sys.executable).with_name("pythonw.exe")
         if quiet.exists():

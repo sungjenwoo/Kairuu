@@ -85,6 +85,7 @@ def _api():
         (k, "QueryFullProcessImageNameW", (H, D, wintypes.LPWSTR, ctypes.POINTER(D)), B),
         (k, "CloseHandle", (H,), B),
         (k, "LocalFree", (P,), P),
+        (k, "CreateMutexW", (P, B, wintypes.LPCWSTR), H),
         (a, "OpenProcessToken", (H, D, ctypes.POINTER(H)), B),
         (a, "GetTokenInformation", (H, ctypes.c_int, P, D, ctypes.POINTER(D)), B),
         (a, "ConvertSidToStringSidW", (P, ctypes.POINTER(P)), B),
@@ -190,6 +191,39 @@ def _command_line(process) -> list[str]:
         return [argv[i] for i in range(count.value)]
     finally:
         _api()[0].LocalFree(ctypes.cast(argv, ctypes.c_void_p))
+
+
+def parent_pid(pid: int) -> int:
+    """The process that started this one (its id may since have been reused, so compare start order if it matters)."""
+    class BasicInformation(ctypes.Structure):
+        _fields_ = [("ExitStatus", ctypes.c_long), ("PebBaseAddress", ctypes.c_void_p), ("AffinityMask", ctypes.c_size_t),
+                    ("BasePriority", ctypes.c_long), ("UniqueProcessId", ctypes.c_size_t),
+                    ("InheritedFromUniqueProcessId", ctypes.c_size_t)]
+
+    kernel32, _, ntdll, _ = _api()
+    process = _check(kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid), f"OpenProcess({pid})")
+    try:
+        info = BasicInformation()
+        status = ntdll.NtQueryInformationProcess(process, 0, ctypes.byref(info), ctypes.sizeof(info), None)
+        if status != 0:
+            raise OSError(f"NtQueryInformationProcess failed (status {status & 0xFFFFFFFF:#x})")
+        return info.InheritedFromUniqueProcessId
+    finally:
+        kernel32.CloseHandle(process)
+
+
+def claim_mutex(name: str):
+    """A handle to the named mutex if this call created it, or None if it already exists (someone else has it).
+
+    The mutex goes away when the last handle to it closes, also when its holder is killed.
+    """
+    kernel32 = _api()[0]
+    ctypes.set_last_error(0)
+    handle = _check(kernel32.CreateMutexW(None, False, name), f"CreateMutex({name})")
+    if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
+        kernel32.CloseHandle(handle)
+        return None
+    return handle
 
 
 def process_identity(pid: int) -> tuple[str, int, str, list[str]]:

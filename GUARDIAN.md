@@ -7,8 +7,9 @@ packages: PyYAML and argon2-cffi. Windows parts (Job Objects, DPAPI, the hotkey,
 use ctypes.
 
 Guardian runs as its own background program, with no window (`kairu guardian run`). Kairu asks
-it for every decision over a private channel on this PC, and Guardian starts every action itself;
-see "The Guardian program" below.
+it for every decision over a private channel on this PC, and Guardian starts every action itself
+and holds Ctrl+Alt+K. `kairu guardian install` has Windows start it when you sign in, and again
+within a minute whenever it is not running. See "The Guardian program" below.
 
 Kairu does not import the voice and research prototype, and `config.yaml` switches voice and
 research off.
@@ -34,9 +35,11 @@ summary like this:
   Full output: ...\guardian-check-report.txt
 ```
 
-One test presses Ctrl+Alt+K for you, so do not type while it runs (about a minute). If anything
-fails, send me `guardian-check-report.txt`. `py -3.12` needs Python 3.12 from python.org; if
-`py` says 3.12 is not installed, install it and run the command again.
+Some tests press Ctrl+Alt+K for you, so do not type while they run (about two minutes). If your
+own Guardian is running, the check ends it while the tests run (they need Ctrl+Alt+K, and only one
+Guardian can run) and starts it again afterwards. If anything fails, send me
+`guardian-check-report.txt`. `py -3.12` needs Python 3.12 from python.org; if `py` says 3.12 is
+not installed, install it and run the command again.
 
 ## Use it
 
@@ -46,31 +49,34 @@ PowerShell's script policy):
 
 ```
 $env:Path = "$PWD\.venv-guardian\Scripts;" + $env:Path
-kairu guardian run
+kairu guardian install
 kairu pin set
 kairu status
 ```
 
-`kairu guardian run` starts Guardian in the background and returns. It keeps running after you
-close PowerShell, until you run `kairu guardian quit`, sign out or restart Windows. It does not
-start by itself yet: after a restart, run `kairu guardian run` again. While it is not running,
-Kairu refuses every request.
+`kairu guardian install` has Windows Task Scheduler start Guardian when you sign in, and again
+within a minute whenever it is not running, and starts it now. Run it from the project folder you
+keep: the task runs this folder's `.venv-guardian`. Without it, `kairu guardian run` starts
+Guardian by hand, until you sign out. While Guardian is not running, Kairu refuses every request
+(and, if the task is installed, asks Task Scheduler to start it).
 
 | Command | What it does |
 |---|---|
+| `kairu guardian install` | Makes the Task Scheduler task (see "Starting at sign-in" below) and starts Guardian. Needs no administrator rights |
+| `kairu guardian uninstall` | Removes that task. A running Guardian keeps running until you quit it or sign out |
 | `kairu guardian run` | Starts Guardian as its own background program, with no window, and waits until it answers. Says so if it is already running |
-| `kairu guardian quit` | Ends the Guardian program, and every action it is running. From then on Kairu refuses every request until you start it again |
-| `kairu status` | Whether Guardian is running (`Guardian is not running` if not) and the actions it is running; normal or Safe Mode, PIN set or not, the policy, the voice and research switches, the audit log check |
+| `kairu guardian quit` | Ends the Guardian program, and every action it is running. Kairu refuses every request until Guardian runs again; with the task installed, that is within a minute |
+| `kairu status` | Whether Guardian is running (`Guardian is not running` if not), the sign-in task, whether Guardian holds Ctrl+Alt+K, and the actions it is running; normal or Safe Mode, PIN set or not, the policy, the voice and research switches, the audit log check |
 | `kairu request ACTION [key=value ...]` | Asks Guardian about one action. High tier shows the details and asks for `yes` and your PIN. Nothing is run: `kairu request` only asks |
 | `kairu stop` | Emergency stop: every running Kairu action, and every program it started, ends within 1 second; then Safe Mode. Works whether or not Guardian is running |
-| Ctrl+Alt+K | The same stop, from any window, while `kairu hotkey` or `kairu demo` is running (Windows only) |
+| Ctrl+Alt+K | The same stop, from any window, whenever Guardian runs: no Kairu window needs to be open (Windows only) |
 | `kairu resume` | Leaves Safe Mode after `yes` and your PIN, through Guardian |
 | `kairu pin set` | Sets your PIN (at least 6 characters), or changes it (needs the current one), through Guardian |
 | `kairu audit verify` | Checks the hash chain and compares it with the anchor. Exit code 0 if all is well; 1 and what is wrong if not |
 | `kairu audit reanchor` | After a problem you have looked into: accepts the audit log as it is now (`yes` and your PIN); the problem stays on record |
 | `kairu audit show -n 20` | The newest audit rows |
-| `kairu demo --seconds 60` | Guardian runs a harmless counting action so you can try the stop and the hotkey. If Guardian is not running, the demo starts it, and ends it again afterwards |
-| `kairu hotkey` | Holds Ctrl+Alt+K until you press Ctrl+C here |
+| `kairu demo --seconds 60` | Guardian runs a harmless counting action so you can try the stop and the hotkey. If Guardian is not running, the demo starts it, and ends again only a Guardian it started itself |
+| `kairu hotkey` | Holds Ctrl+Alt+K until you press Ctrl+C here, for when Guardian does not hold it; says so if Guardian does |
 
 ## Test Ctrl+Alt+K by hand
 
@@ -79,8 +85,9 @@ Kairu refuses every request.
    (`yes`, then your PIN).
 3. Run `kairu demo --seconds 120`. It prints `demo.count is running inside Guardian ...` and then
    `demo.count: 1 s`, `2 s`, ... once a second. It should also say
-   `Press Ctrl+Alt+K anywhere ...`. If it says Ctrl+Alt+K is taken by another program, close
-   that program (or use `kairu stop`), and tell me which program it was.
+   `Press Ctrl+Alt+K anywhere (Guardian holds it) ...`. If `kairu status` says
+   `Ctrl+Alt+K NOT held by Guardian`, another program has the key: close it (Guardian takes the
+   key within 5 seconds), or use `kairu stop`, and tell me which program it was.
 4. Click on a different window, for example Notepad or your browser, so PowerShell is not in front.
 5. Press Ctrl+Alt+K once.
 6. Look at PowerShell. The counting stops and it prints
@@ -94,6 +101,81 @@ Kairu refuses every request.
 11. Optional, to see where the action runs: open Task Manager, Details tab, sort by name. While
     the demo runs, Guardian's `pythonw.exe` has started two more `pythonw.exe` processes, the
     action; after the stop they are gone, and Guardian's own stay.
+
+## Starting at sign-in
+
+`kairu guardian install` makes one Task Scheduler task, `Kairu Guardian <8 letters>` (one per
+Windows account and data folder; it shows in Task Scheduler's library). The task:
+
+- starts when you sign in: an "At log on" trigger for your account only;
+- starts again every minute: a second trigger that repeats every minute from the moment you
+  install, so this works right away and not only after your next sign-in;
+- runs only while you are signed in, as you, with normal rights (least privilege, never as
+  administrator), at normal priority, also on battery;
+- runs `pythonw -m kairu --config <config.yaml> guardian run --autostart`, which checks whether
+  Guardian answers and, only if it does not, starts it in the background; then it ends. Guardian
+  itself is not part of the task, so the task never ends it.
+
+Creating it needs no administrator rights (checked on your PC: done from a normal, not
+elevated, PowerShell). `kairu guardian uninstall` removes it. Each minute's check is a short
+`pythonw.exe` that ends within a second when Guardian is running.
+
+**Only one Guardian** runs under your account at a time, whatever its data folder: a second one,
+whether started by hand, by the task or by `kairu demo`, refuses to start, because Ctrl+Alt+K can
+reach only one.
+
+**Clean and unclear exits.** Guardian records a clean exit only when it ends because of
+`kairu guardian quit`, or because Windows tells it you sign out, shut down or restart. If the last
+Guardian ended in any other way (End task in Task Manager, a crash, a power cut), the next one
+cannot be sure what happened in between, so it starts in Safe Mode, with the reason
+`the last Guardian (process N, started ...) ended without a clean exit`, until you
+`kairu resume`. To hear about sign-out and shutdown, Guardian keeps one hidden window (never
+shown), because Windows tells programs about these only through their windows.
+
+## Hand tests after install (Windows)
+
+These need you, because they sign you out and restart the PC. Before you start, in PowerShell in
+the project folder:
+
+```
+$env:Path = "$PWD\.venv-guardian\Scripts;" + $env:Path
+kairu guardian install
+kairu status
+```
+
+`kairu status` should show `autostart: Task Scheduler task "Kairu Guardian ..."`,
+`hotkey: Ctrl+Alt+K held by Guardian ...` and `mode: normal` (if it says Safe Mode, run
+`kairu resume`, type `yes`, then your PIN). Set your PIN first with `kairu pin set` if you have not.
+
+After each of the four tests below, check these three things, in this order:
+
+- **A. Is Guardian running?** Open PowerShell in the project folder, run the `$env:Path = ...`
+  line, then `kairu status`. Its first line should be `Guardian: running (process N)`. After a
+  sign-in, give it up to a minute.
+- **B. Did it come back in Safe Mode?** In the same output, the `mode:` line.
+- **C. Does Ctrl+Alt+K work with no Kairu window open?**
+  1. Run `kairu demo --seconds 300` and wait until it counts `demo.count: 2 s`.
+  2. Close that PowerShell window with its X. The counting action keeps running inside Guardian,
+     and no Kairu window is open now.
+  3. Click on any other window (Notepad, your browser) and press Ctrl+Alt+K once.
+  4. Open PowerShell again, run the `$env:Path = ...` line, then `kairu status`. It should show
+     `actions: none running` and `mode: Safe Mode (emergency stop (Ctrl+Alt+K))`.
+  5. Run `kairu audit show -n 5`. The row `run  demo.count  halted` shows `seconds_since_stop`:
+     it should be under 1.
+  6. Run `kairu resume` (`yes`, then your PIN), so the next test starts from normal.
+
+The four tests:
+
+| Test | How | Expected A | Expected B | Expected C |
+|---|---|---|---|---|
+| 1. Sign out and in | Start menu, your name, Sign out. Sign in again. Wait a minute | running | `normal` | works, under 1 s |
+| 2. Restart | Start menu, Power, Restart. Sign in. Wait a minute | running | `normal` | works, under 1 s |
+| 3. Shut down and start again | Start menu, Power, Shut down. Switch the PC on, sign in. Wait a minute | running | `normal` | works, under 1 s |
+| 4. End task | Run `kairu status` and note Guardian's process number N. Open Task Manager, Details tab, find `pythonw.exe` with PID N, End task, confirm. Wait a minute | running again, as a new process | `Safe Mode (the last Guardian (process N, ...) ended without a clean exit)` | works, under 1 s (run `kairu resume` before C) |
+
+Please send me, for each test, the `kairu status` output from A and the `kairu audit show -n 5`
+output from C. If a sign-out, restart or shut-down test comes back in Safe Mode, also send
+`kairu audit show -n 30`: it shows how the last Guardian ended.
 
 ## The Guardian program
 
@@ -114,6 +196,12 @@ Each action runs in its own process, which Guardian starts in its own Job Object
 process group (Linux), as described under "Emergency stop" below. Guardian's runner reads the
 stop flag every 0.1 s and halts them all. `kairu guardian quit` ends them before Guardian ends. If
 Guardian itself is killed, Windows closes its Job Objects and ends its actions with it.
+
+**Ctrl+Alt+K.** Guardian holds the key for as long as it runs, so it works from any window with
+no Kairu window open. A press writes the stop into `guardian.db` and wakes Guardian's runner at
+once, which halts every action. If another program already has the key when Guardian starts,
+Guardian tries again every 5 seconds; `kairu status` says whether it holds it. `kairu demo` and
+`kairu hotkey` hold the key themselves only when Guardian does not.
 
 **The private channel.** Kairu talks to it only on this PC, with no network at all:
 
@@ -148,9 +236,9 @@ is answered `deny` after 5 seconds.
 `resume`, `pin set` and `audit reanchor` say `Guardian is not running`, and `kairu status` says so
 first, then shows what the files say.
 
-**Not through Guardian:** the emergency stop. `kairu stop`, and Ctrl+Alt+K held by `kairu demo`
-or `kairu hotkey`, must work even when everything else is broken, so they write the stop straight
-into `guardian.db`, as before; Guardian's runner halts its actions within 0.1 s of it, and its next
+**Not through Guardian:** `kairu stop` (and Ctrl+Alt+K when `kairu demo` or `kairu hotkey` holds
+it) must work even when everything else is broken, so it writes the stop straight into
+`guardian.db`, as before; Guardian's runner halts its actions within 0.1 s of it, and its next
 decision sees Safe Mode. Also `kairu audit verify` and `audit show` (they only read, and a check
 of the log should not depend on the program it checks), and `kairu status` while Guardian is not
 running (it only reads).
@@ -286,6 +374,8 @@ kairu/
   winpipe.py         the Windows named pipe and process identity, through ctypes
   client.py          what Kairu uses to ask Guardian; `kairu guardian run` and `quit`
   executors.py       the code Guardian runs for an action, and the details it takes (only demo.count so far)
+  autostart.py       the Task Scheduler task: install, uninstall, asking it to start Guardian
+  session.py         the hidden window that hears sign-out, shutdown and restart (Windows)
   guardian.py        check, approve, authorize, emergency_stop, resume
   policy.py          reads policy.yaml; refuses mistakes and duplicate actions; read-only once loaded
   config.py          reads config.yaml
@@ -295,7 +385,7 @@ kairu/
   runner.py          inside Guardian: runs authorized actions; halts them on a stop
   processes.py       keeps each action with its child programs: Job Object (Windows), process group (Linux)
   worker.py          the process one action runs in
-  hotkey.py          Ctrl+Alt+K through the Windows RegisterHotKey function
+  hotkey.py          Ctrl+Alt+K through the Windows RegisterHotKey function; Guardian's Keeper holds it
   audit.py           the hash-chained log, its check against the anchor, reanchor
   anchor.py          the audit anchor: atomic writes, DPAPI on Windows, mode 600 on Linux
   store.py           guardian.db; moves the anchor with every audit row
@@ -336,9 +426,15 @@ data/                guardian.db and audit.anchor, created on first run; not in 
   account (one that rewrites its own command line, or puts a different `kairu` package in front
   of Python), is not stopped. That is the same limit as the anchor and the PIN above: the
   protection is against someone using Kairu, not against malware already running as you.
-- **Guardian does not start by itself** at sign-in. Until it is started, Kairu refuses everything.
-- **Ctrl+Alt+K works only on Windows**, and only while a Kairu process holding it is running
-  (`kairu demo` or `kairu hotkey`). Guardian itself does not hold it.
+- **Ctrl+Alt+K works only on Windows**, and only while Guardian (or `kairu demo` or `kairu hotkey`)
+  holds it.
+- **Starting at sign-in is built for Windows only** (Task Scheduler). On Linux, start Guardian
+  with `kairu guardian run`.
+- **On Linux, only `kairu guardian quit` is a clean exit.** Linux ends programs at sign-out with
+  the same signal as a plain `kill`, so Guardian cannot tell them apart: it ends its actions, but
+  the next start is in Safe Mode.
+- **A Guardian started by hand, when the task is installed**, is not the task's: that does not
+  matter, because the task's check only starts Guardian when none answers.
 - **Only `demo.count` has code.** Guardian runs nothing else, and `kairu request` decides and
   approves but runs nothing.
 - **No grants, sessions or devices yet** (plan-bound signed grants, AAL levels, per-device

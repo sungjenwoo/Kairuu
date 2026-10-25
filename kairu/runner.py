@@ -54,6 +54,8 @@ class Runner:
         """Run target ("module:function", called with kwargs) as `action`, if Guardian authorizes it."""
         action = Action(action) if isinstance(action, str) else action
         with self._lock:  # a stop cannot slip between the authorization and the start
+            if self._closed.is_set():
+                raise Refused("Guardian is ending, so nothing new starts")
             decision = self.guardian.authorize(action, approval)
             if not decision.allowed:
                 raise Refused(decision.reason)

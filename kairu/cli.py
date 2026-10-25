@@ -2,6 +2,8 @@
 
   kairu guardian run               start Guardian: its own program, in the background, with no window
   kairu guardian quit              end the Guardian program; Kairu then refuses every request
+  kairu guardian install           start Guardian at sign-in, and within a minute whenever it is not running
+  kairu guardian uninstall         stop starting it so (Windows Task Scheduler)
   kairu status                     Guardian running or not; Safe Mode, PIN, policy, switches, audit log
   kairu stop                       emergency stop: halt every running action, then Safe Mode
   kairu resume                     leave Safe Mode ("yes" and your PIN), through Guardian
@@ -15,7 +17,7 @@
 
 Requests, approvals, actions, resume, the PIN and re-anchoring go to the Guardian program over its
 private channel (kairu/client.py); if it is not running, they are refused. Guardian starts every
-action itself. `kairu stop` and Ctrl+Alt+K need only the database, so they work without Guardian.
+action itself and holds Ctrl+Alt+K. `kairu stop` needs only the database, so it works without Guardian.
 
 Without installing, use `python -m kairu ...` in this folder.
 """
@@ -55,8 +57,12 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--config", help="config.yaml to use (default: the one in the project folder, or $KAIRU_CONFIG)")
     commands = parser.add_subparsers(dest="command", required=True)
     guardian = commands.add_parser("guardian", help="the Guardian program").add_subparsers(dest="guardian_command", required=True)
-    guardian.add_parser("run", help="start Guardian in the background, with no window")
+    run = guardian.add_parser("run", help="start Guardian in the background, with no window")
+    run.add_argument("--autostart", action="store_true", help="what the Task Scheduler task runs: start it only if it "
+                                                               "is not running, and print nothing")
     guardian.add_parser("quit", help="end the Guardian program; Kairu then refuses every request")
+    guardian.add_parser("install", help="start Guardian at sign-in, and within a minute whenever it is not running")
+    guardian.add_parser("uninstall", help="remove the Task Scheduler task that `install` made")
     commands.add_parser("status", help="show whether Guardian runs, Safe Mode, PIN, policy, switches and the audit log")
     commands.add_parser("stop", help="emergency stop: halt every running action, then Safe Mode")
     commands.add_parser("resume", help='leave Safe Mode ("yes" and your PIN)')
@@ -95,15 +101,34 @@ def _stop(args) -> int:
 
 
 def _guardian(args, cfg) -> int:
-    from kairu import channel, client
-    if args.guardian_command == "run":
+    from kairu import autostart, channel, client
+    config_file = args.config or kairu_config.config_path()
+    if args.guardian_command == "run" and args.autostart:  # the Task Scheduler task, every minute and at sign-in
+        if autostart.paused(cfg.data_dir):
+            return 0
         try:
-            state, started = client.start_guardian(cfg, args.config or kairu_config.config_path())
+            if not client.GuardianClient(cfg, start_if_down=False).alive():
+                client.start_guardian(cfg, config_file)
+        except channel.ChannelError:
+            return 1
+        return 0
+    if args.guardian_command == "run":
+        autostart.unpause(cfg.data_dir)  # starting it by hand also ends a pause left by an interrupted check
+        try:
+            state, started = client.start_guardian(cfg, config_file)
         except channel.ChannelError as error:
             print(f"Guardian was not started: {error}.")
             return 1
         print(f"Guardian is {'running' if started else 'already running'} (process {state['pid']}), in the background "
               "with no window. Kairu asks it for every decision; `kairu guardian quit` ends it.")
+        return 0
+    if args.guardian_command == "install":
+        return _install(cfg, config_file)
+    if args.guardian_command == "uninstall":
+        name = autostart.uninstall(cfg.data_dir)
+        print(f"Removed the Task Scheduler task \"{name}\"." if name else "There was no Task Scheduler task to remove.")
+        print("Guardian no longer starts by itself. If it is running, it keeps running until `kairu guardian quit`, "
+              "or until you sign out.")
         return 0
     try:
         client.quit_guardian(cfg)
@@ -113,7 +138,27 @@ def _guardian(args, cfg) -> int:
     except channel.ChannelError as error:
         print(f"Guardian was not asked to quit: {error}.")
         return 1
-    print("Guardian has quit. Kairu refuses every request until you run `kairu guardian run`.")
+    print("Guardian has quit. Kairu refuses every request until Guardian runs again.")
+    if autostart.installed(cfg.data_dir):
+        print("Task Scheduler starts it again within a minute; `kairu guardian uninstall` stops that.")
+    return 0
+
+
+def _install(cfg, config_file) -> int:
+    from kairu import autostart, channel, client
+    try:
+        name = autostart.install(cfg.data_dir, client.windowless_python(), config_file)
+    except autostart.AutostartError as error:
+        print(f"Not installed: {error}")
+        return 1
+    print(f"Made the Task Scheduler task \"{name}\": it starts Guardian when you sign in, and again within a minute "
+          "whenever it is not running. It runs as you, with normal rights, only while you are signed in.")
+    try:
+        state, _ = client.start_guardian(cfg, config_file)
+    except channel.ChannelError as error:
+        print(f"Guardian is not running yet: {error}. Task Scheduler tries again within a minute.")
+        return 1
+    print(f"Guardian is running (process {state['pid']}). `kairu guardian uninstall` removes the task.")
     return 0
 
 
@@ -138,8 +183,16 @@ def _status(args, cfg) -> int:
     actions = ("none: they run only inside Guardian" if running_now is None
                else ", ".join(f"{run['action']} (run {run['run']}, process {run['pid']})" for run in running_now)
                or "none running")
+    key = state.get("hotkey")
+    key = ("Ctrl+Alt+K held by Guardian: it stops every action from any window" if key == "held"
+           else f"Ctrl+Alt+K NOT held by Guardian ({key or 'Guardian is not running'}); `kairu stop` still works")
+    task = state.get("autostart")
+    task = (f"Task Scheduler task \"{task}\": at sign-in, and within a minute whenever Guardian is not running" if task
+            else "not set up (`kairu guardian install`)")
     print("Kairu Guardian")
     print(f"  Guardian:  {running}")
+    print(f"  autostart: {task}")
+    print(f"  hotkey:    {key}")
     print(f"  actions:   {actions}")
     print(f"  mode:      {mode}")
     print(f"  PIN:       {'set' if state['pin_set'] else 'not set (run `kairu pin set`)'}")
@@ -277,26 +330,27 @@ def _reanchor(store, cfg) -> int:
 
 
 def _demo(args, cfg) -> int:
-    """Guardian runs demo.count. If Guardian is not running, the demo starts it, and ends it again afterwards."""
+    """Guardian runs demo.count. If Guardian is not running, the demo starts it, and ends again only a Guardian it started."""
     from kairu import channel, client
     guardian = client.GuardianClient(cfg)
     started_here = False
     try:
-        guardian.status()
+        state = guardian.status()
     except channel.NotRunning:
         try:
             state, started_here = client.start_guardian(cfg, args.config or kairu_config.config_path())
         except channel.ChannelError as error:
             print(f"Guardian refused demo.count: Guardian is not running, and could not be started ({error}).")
             return 1
-        print(f"Guardian was not running, so the demo started it (process {state['pid']}); it ends again with the demo.")
+        print(f"Guardian was not running, so the demo started it (process {state['pid']}); it ends again with the demo."
+              if started_here else f"Guardian is running now (process {state['pid']}); the demo leaves it running.")
     except channel.ChannelError as error:
         print(f"Guardian refused demo.count: {client.unavailable(error)}.")
         return 1
     try:
-        return _demo_watch(args, cfg, guardian)
+        return _demo_watch(args, cfg, guardian, state)
     finally:
-        if started_here:
+        if started_here:  # never a Guardian that someone else started
             try:
                 client.quit_guardian(cfg)
             except channel.ChannelError as error:
@@ -304,12 +358,13 @@ def _demo(args, cfg) -> int:
                       file=sys.stderr)
 
 
-def _demo_watch(args, cfg, guardian) -> int:
+def _demo_watch(args, cfg, guardian, state) -> int:
     from kairu import hotkey, safemode
     from kairu.guardian import Action, Refused
     store = _store(cfg)  # for the stop, which needs only the database, and for timing it
     key = hotkey.Hotkey(lambda: safemode.emergency_stop(store, hotkey.NAME))
-    has_key = key.start()
+    guardian_has_key = state.get("hotkey") == "held"
+    has_key = guardian_has_key or key.start()  # the demo holds the key only when Guardian does not
     try:
         try:
             run = guardian.run(Action("demo.count", {"seconds": args.seconds, "quiet": True}))
@@ -317,8 +372,8 @@ def _demo_watch(args, cfg, guardian) -> int:
             print(f"Guardian refused demo.count: {refusal}")
             return 1
         print(f"demo.count is running inside Guardian (process {run['pid']}) for {args.seconds:g} s.")
-        print(f"Press {hotkey.NAME} anywhere, or run `kairu stop` in another terminal, to stop it." if has_key
-              else f"Run `kairu stop` in another terminal to stop it ({key.error}).")
+        print(f"Press {hotkey.NAME} anywhere{' (Guardian holds it)' if guardian_has_key else ''}, or run `kairu stop` "
+              "in another terminal, to stop it." if has_key else f"Run `kairu stop` in another terminal to stop it ({key.error}).")
         started, shown = time.monotonic(), 0
         try:
             while (outcome := guardian.run_status(run["run"])["outcome"]) is None:
@@ -348,7 +403,14 @@ def _demo_watch(args, cfg, guardian) -> int:
 
 
 def _hotkey(args, cfg) -> int:
-    from kairu import hotkey, safemode
+    from kairu import channel, hotkey, safemode
+    from kairu.client import GuardianClient
+    try:
+        if GuardianClient(cfg, start_if_down=False).status().get("hotkey") == "held":
+            print(f"Guardian holds {hotkey.NAME} already: it stops every Kairu action from any window. Nothing to do here.")
+            return 0
+    except channel.ChannelError:
+        pass  # without Guardian, hold it here
     store = _store(cfg)
 
     def pressed():
