@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kairu"
+version = "0.0.1"
+description = "Kairu's Guardian safety core: policy tiers, approvals with a PIN, emergency stop, Safe Mode, hash-chained audit log"
+requires-python = ">=3.12"
+dependencies = [
+    "PyYAML>=6",        # reads policy.yaml and config.yaml
+    "argon2-cffi>=23",  # hashes the PIN (Argon2id)
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.scripts]
+kairu = "kairu.cli:main"
+
+[tool.setuptools]
+packages = ["kairu"]  # only Kairu; the voice prototype, where present, is not part of this package
+
+[tool.pytest.ini_options]  # used where there is no pytest.ini (the voice prototype's branches have one)
+testpaths = ["tests_kairu"]
+pythonpath = ["."]

@@ -1,0 +1,32 @@
+# Runs every Guardian test on Windows and Linux with Python 3.12, through the same script you run on your PC.
+name: Guardian tests
+
+on:
+  push:
+    branches: [guardian-core]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install and run all Guardian tests
+        run: python tools/check_guardian.py
+      - name: Full test output
+        if: always()
+        shell: bash
+        run: cat guardian-check-report.txt || true

@@ -1,0 +1,11 @@
+# Kairu settings. Read once at start; nothing in Kairu changes them while it runs.
+
+voice:
+  enabled: false   # speech in and out is off: Guardian refuses every voice.* action
+research:
+  enabled: false   # web research is off: Guardian refuses every research.* action
+
+guardian:
+  policy: policy.yaml   # relative to this file
+  data_dir: data        # guardian.db (audit log, Safe Mode, PIN hash) and audit.anchor go here; relative to this file
+  # anchor: D:/KairuAnchor/audit.anchor   # optional: keep the audit anchor in another folder, so deleting the data folder alone is noticed
