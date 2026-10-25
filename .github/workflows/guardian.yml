@@ -1,11 +1,8 @@
 # Runs every Guardian test on Windows and Linux with Python 3.12, through the same script you run on your PC.
 name: Guardian tests
 
-on:
-  push:
-    branches: [guardian-core]
+on:  # only on pull requests, and when started by hand (Actions tab > Guardian tests > Run workflow)
   pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
