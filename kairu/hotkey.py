@@ -1,9 +1,11 @@
 """Ctrl+Alt+K, the emergency-stop hotkey, system-wide on Windows.
 
 It uses the Windows RegisterHotKey function through ctypes, so no extra package is needed. The
-hotkey works whichever window is in front, for as long as the Kairu process that holds it runs
-(`kairu hotkey`, or `kairu demo`). Only one program can hold Ctrl+Alt+K at a time; if another one
-already does, start() says so, and `kairu stop` still works.
+hotkey works whichever window is in front, for as long as the Kairu process that holds it runs.
+The Guardian program holds it for its whole life (Keeper, below), so it works whenever Guardian
+runs, with no Kairu window open; `kairu hotkey` and `kairu demo` hold it only when Guardian does
+not. Only one program can hold Ctrl+Alt+K at a time; if another one already does, start() says
+so, and `kairu stop` still works.
 
 There is no hotkey on other systems; use `kairu stop` there.
 """
@@ -11,6 +13,8 @@ There is no hotkey on other systems; use `kairu stop` there.
 import sys
 import threading
 from typing import Callable
+
+RETRY_SECONDS = 5  # how often the Keeper tries again while another program holds the key
 
 MOD_ALT, MOD_CONTROL, MOD_NOREPEAT = 0x0001, 0x0002, 0x4000
 VK_K = 0x4B
@@ -65,6 +69,50 @@ class Hotkey:
                         print(f"kairu: {NAME} was pressed but the stop failed: {error}", file=sys.stderr)
         finally:
             user32.UnregisterHotKey(None, HOTKEY_ID)
+
+
+class Keeper:
+    """Holds Ctrl+Alt+K for as long as it is open; while another program has it, tries again every few seconds."""
+
+    def __init__(self, on_press: Callable[[], None]):
+        self.on_press = on_press
+        self.state = "not started"  # "held", or why not
+        self._closed = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    @property
+    def held(self) -> bool:
+        return self.state == "held"
+
+    def start(self) -> bool:
+        """Start holding the key. True if it is held now; otherwise it keeps trying, and .state says why."""
+        if sys.platform != "win32":
+            self.state = Hotkey(self.on_press).error or f"the {NAME} hotkey is built for Windows only; use `kairu stop`"
+            return False
+        first = threading.Event()
+        self._thread = threading.Thread(target=self._keep, args=(first,), name="kairu-hotkey-keeper", daemon=True)
+        self._thread.start()
+        first.wait(5)
+        return self.held
+
+    def close(self) -> None:
+        """Let go of the key."""
+        self._closed.set()
+        if self._thread:
+            self._thread.join(3)
+
+    def _keep(self, first: threading.Event) -> None:
+        while not self._closed.is_set():
+            key = Hotkey(self.on_press)
+            if key.start():
+                self.state = "held"
+                first.set()
+                self._closed.wait()
+                key.close()
+                return
+            self.state = key.error
+            first.set()
+            self._closed.wait(RETRY_SECONDS)
 
 
 def _user32():

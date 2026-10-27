@@ -9,7 +9,8 @@ It makes a private Python environment in .venv-guardian (first run only), instal
 three packages from PyPI into it (PyYAML, argon2-cffi, pytest), runs every Guardian test, and
 prints the summary. The full test output goes to guardian-check-report.txt.
 
-During the run, one test presses Ctrl+Alt+K for you (Windows only). Do not type until it finishes.
+During the run, some tests press Ctrl+Alt+K for you (Windows only). Do not type until it finishes.
+If your own Guardian is running, the check ends it for the tests and starts it again afterwards.
 """
 
 import platform
@@ -60,23 +61,56 @@ def main() -> int:
         return 1
     print("done")
 
-    if sys.platform == "win32":
-        print("  The Ctrl+Alt+K test will press the keys for you: please do not type until this finishes.")
-    step("Running all Guardian tests (about a minute)")
-    results = Path(tempfile.mkdtemp()) / "results.xml"
-    started = time.monotonic()
-    tests = run([venv_python(), "-m", "pytest", "tests_kairu", "-v", "-rs", "-p", "no:cacheprovider",
-                 f"--junitxml={results}", "-o", "junit_logging=system-out"])
-    print(f"done in {time.monotonic() - started:.0f} s")
+    paused = pause_your_guardian()
+    if paused is None:
+        return 1
+    try:
+        if sys.platform == "win32":
+            print("  The Ctrl+Alt+K tests will press the keys for you: please do not type until this finishes.")
+        step("Running all Guardian tests (about two minutes)")
+        results = Path(tempfile.mkdtemp()) / "results.xml"
+        started = time.monotonic()
+        tests = run([venv_python(), "-m", "pytest", "tests_kairu", "-v", "-rs", "-p", "no:cacheprovider",
+                     f"--junitxml={results}", "-o", "junit_logging=system-out"])
+        print(f"done in {time.monotonic() - started:.0f} s")
+    finally:
+        restart_your_guardian(paused)
     REPORT.write_text(f"{platform.platform()}\n\n{tests.stdout}\n{tests.stderr}", encoding="utf-8")
     return summarize(results, tests.returncode)
+
+
+def pause_your_guardian() -> bool | None:
+    """Your own Guardian, if it runs, holds Ctrl+Alt+K and the one-Guardian lock the tests need: end it while they run.
+
+    Task Scheduler is kept from starting it again meanwhile (for 15 minutes at most). True if it was running;
+    None if it is running actions, which ending it would end too.
+    """
+    paused = run([venv_python(), "-c", "from kairu import client, config; from kairu.guardian import Refused\n"
+                  "try: print('running' if client.pause_for_check(config.load()) else 'not running')\n"
+                  "except Refused as error: print(f'refused: {error}')"])
+    answer = paused.stdout.strip()
+    if answer == "running":
+        print("  Your Guardian was running: it is ended while the tests run, and started again after them.")
+        return True
+    if answer.startswith("refused"):
+        print(f"  FAILED: {answer.split(': ', 1)[1]}.")
+        return None
+    return False
+
+
+def restart_your_guardian(was_running: bool) -> None:
+    done = run([venv_python(), "-c", "from kairu import client, config\n"
+                f"client.resume_after_check(config.load(), config.config_path(), {was_running})"])
+    if was_running:
+        print("  Your Guardian is running again." if done.returncode == 0
+              else f"  Your Guardian did not start again; run `kairu guardian run`. {done.stderr.strip()[-300:]}")
 
 
 def summarize(results: Path, exit_code: int) -> int:
     if not results.exists():
         print(f"\n  Result: FAILED, the tests could not run. See {REPORT.name}.")
         return 1
-    passed, failed, skipped, timings, hotkey = [], [], [], [], "not run"
+    passed, failed, skipped, timings, memory, hotkey = [], [], [], [], [], "not run"
     for case in ElementTree.parse(results).getroot().iter("testcase"):
         name = case.get("name")
         problem = case.find("failure") if case.find("failure") is not None else case.find("error")
@@ -93,6 +127,7 @@ def summarize(results: Path, exit_code: int) -> int:
             hotkey = outcome
         output = case.findtext("system-out") or ""
         timings += [line.strip() for line in output.splitlines() if re.search(r"(halted|gone) in|halted \d", line)]
+        memory += [line.strip() for line in output.splitlines() if "Guardian program memory" in line]
 
     ok = exit_code == 0 and not failed
     print(f"\n  Result: {'PASSED' if ok else 'FAILED'}   {len(passed)} passed, {len(failed)} failed, {len(skipped)} skipped")
@@ -101,6 +136,8 @@ def summarize(results: Path, exit_code: int) -> int:
         print("  Stop timings:")
         for line in timings:
             print(f"    {line}")
+    for line in memory:
+        print(f"  {line}")
     for name, why in failed:
         print(f"  FAILED  {name}: {why}")
     for name, why in skipped:
