@@ -5,6 +5,11 @@ voice:
 research:
   enabled: false   # web research is off: Guardian refuses every research.* action
 
+protect:
+  enabled: true         # Guardian starts its monitors by itself (protect.watch); they watch only what you connected
+  check_seconds: 60     # deadline reminders: checked every minute
+  gmail_seconds: 120    # Gmail: new emails checked every 2 minutes
+
 guardian:
   policy: policy.yaml   # relative to this file
   data_dir: data        # guardian.db (audit log, Safe Mode, PIN hash) and audit.anchor go here; relative to this file

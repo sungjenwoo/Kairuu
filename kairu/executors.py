@@ -5,23 +5,44 @@ as always, then runs the code listed here, in its own process, with exactly thos
 arguments. Kairu never names the code: it cannot point an allowed action at other code, or hand
 it an argument it was not shown. An action that is not listed here is never run.
 
-So far only the practice action has code. Its `heartbeat` argument is left out on purpose: it
-would let a request make Guardian rewrite any file.
+`supplied` names arguments that Guardian itself fills in from its own config.yaml, such as the data
+folder: a request can never set them (they are not in `arguments`, so a request naming one is
+refused). `single` actions run at most once at a time.
+
+demo.count's `heartbeat` argument is left out on purpose: it would let a request make Guardian
+rewrite any file.
 """
 
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Mapping
 
+NONE: Mapping[str, type] = MappingProxyType({})
+
 
 @dataclass(frozen=True)
 class Executor:
     target: str  # "module:function", run in its own process by kairu/worker.py
     arguments: Mapping[str, type]  # the details it takes: str, float (a number) or bool (true/false)
+    supplied: tuple[str, ...] = ()  # filled in by Guardian from its own settings, never from a request
+    single: bool = False  # at most one running at a time
+
+
+def _takes(**arguments) -> Mapping[str, type]:
+    return MappingProxyType(arguments)
 
 
 EXECUTORS: Mapping[str, Executor] = MappingProxyType({
-    "demo.count": Executor("kairu.demo:count", MappingProxyType({"seconds": float, "quiet": bool})),
+    "demo.count": Executor("kairu.demo:count", _takes(seconds=float, quiet=bool)),
+    # Guardian protection (Phase J): the monitors, and the small actions on their notes
+    "protect.watch": Executor("kairu.protect.watch:main", NONE, ("data_dir", "check_seconds", "gmail_seconds"), single=True),
+    "protect.connect_email": Executor("kairu.protect.gmail:connect", _takes(client_file=str), ("data_dir",), single=True),
+    "protect.disconnect_email": Executor("kairu.protect.gmail:disconnect", NONE, ("data_dir",), single=True),
+    "protect.pause": Executor("kairu.protect.actions:pause", _takes(source=str), ("data_dir",)),
+    "protect.resume": Executor("kairu.protect.actions:resume", _takes(source=str), ("data_dir",)),
+    "alerts.dismiss": Executor("kairu.protect.actions:dismiss", _takes(alert=float, false_alarm=bool), ("data_dir",)),
+    "deadline.add": Executor("kairu.protect.actions:add_deadline", _takes(title=str, due=str, note=str), ("data_dir",)),
+    "deadline.remove": Executor("kairu.protect.actions:remove_deadline", _takes(deadline=float), ("data_dir",)),
 })
 
 _KINDS = {str: "text", float: "a number", bool: "true or false"}
@@ -31,7 +52,8 @@ def argument_problem(action: str, executor: Executor, details: Mapping) -> str:
     """Why these details cannot be this action's arguments, or "" if they can."""
     extra = sorted(set(details) - set(executor.arguments))
     if extra:
-        return (f"{action} takes only {', '.join(executor.arguments)}, not "
+        takes = ", ".join(executor.arguments) or "no details"
+        return (f"{action} takes only {takes}, not "
                 f"{', '.join(repr(name[:40]) for name in extra[:5])}; nothing was run")
     for name, value in details.items():
         wanted = executor.arguments[name]

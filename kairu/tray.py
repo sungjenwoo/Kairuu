@@ -11,6 +11,9 @@ needs "yes" and your PIN, with `kairu resume`.
 It belongs to Guardian's hidden window (kairu/session.py), which passes it its messages; it
 follows Guardian's state once a second, and shows itself again if Explorer restarts or was not
 ready when Guardian started.
+
+notify() shows a pop-up from the icon (Windows shows it as a notification) when a monitor reports
+an alert. Its words come from Guardian's fixed list (kairu/protect/kinds.py), never from an email.
 """
 
 import ctypes
@@ -19,9 +22,11 @@ from ctypes import wintypes
 from typing import Callable
 
 CALLBACK = 0x8001  # WM_APP + 1: what the icon sends to the window
+NOTIFY = 0x8002  # WM_APP + 2: show the waiting pop-up, from the window's own thread
 STOP_ID = 1
 NIM_ADD, NIM_MODIFY, NIM_DELETE = 0, 1, 2
-NIF_MESSAGE, NIF_ICON, NIF_TIP = 0x1, 0x2, 0x4
+NIF_MESSAGE, NIF_ICON, NIF_TIP, NIF_INFO = 0x1, 0x2, 0x4, 0x10
+NIIF_INFO, NIIF_WARNING = 0x1, 0x2
 IDI_INFORMATION, IDI_WARNING, IDI_SHIELD = 32516, 32515, 32518
 WM_LBUTTONUP, WM_RBUTTONUP, WM_COMMAND, WM_TIMER = 0x0202, 0x0205, 0x0111, 0x0113
 WM_MEASUREITEM, WM_DRAWITEM, WM_NULL = 0x002C, 0x002B, 0x0000
@@ -45,12 +50,22 @@ class Tray:
         self.state, self.on_stop, self.log = state, on_stop, log
         self.shown = False
         self._icon = None
+        self._window = None
+        self._pending: tuple[str, str, bool] | None = None  # the pop-up waiting for the window's thread
+        self.last_popup: tuple[str, str] | None = None  # (title, text) of the last pop-up shown, for the tests
 
     @property
     def status(self) -> str:
         return "shown" if self.shown else "not shown yet (the taskbar was not ready); trying again every second"
 
+    def notify(self, title: str, text: str, warning: bool = False) -> None:
+        """Show a pop-up from the icon. Safe to call from any thread: the window's own thread shows it."""
+        self._pending = (title[:63], text[:255], warning)
+        if self._window:
+            _user32().PostMessageW(self._window, NOTIFY, 0, 0)
+
     def show(self, window) -> None:
+        self._window = window
         text, icon = self._safe_state()
         self.shown = bool(_shell32().Shell_NotifyIconW(NIM_ADD, ctypes.byref(self._data(window, text, icon))))
         self._icon = icon if self.shown else None
@@ -71,6 +86,9 @@ class Tray:
         """The answer to a window message that is the tray's, or None if it is not."""
         if message == WM_TIMER:
             self.refresh(window)
+            return 0
+        if message == NOTIFY:
+            self._popup(window)
             return 0
         if message == CALLBACK and (lparam & 0xFFFF) in (WM_LBUTTONUP, WM_RBUTTONUP):
             if self._menu(window) == STOP_ID:
@@ -96,6 +114,21 @@ class Tray:
     def _stop(self) -> None:
         self.log("tray: Stop everything")
         self.on_stop()
+
+    def _popup(self, window) -> None:
+        pending, self._pending = self._pending, None
+        if pending is None or not self.shown:
+            return
+        title, text, warning = pending
+        tip, icon = self._safe_state()
+        data = self._data(window, tip, icon)
+        data.uFlags |= NIF_INFO
+        data.szInfoTitle, data.szInfo = title, text
+        data.dwInfoFlags = NIIF_WARNING if warning else NIIF_INFO
+        if _shell32().Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(data)):
+            self.last_popup = (title, text)
+        else:
+            self.log(f"tray: the pop-up could not be shown ({title})")
 
     def _safe_state(self) -> tuple[str, int]:
         try:

@@ -15,6 +15,18 @@
   kairu demo [--seconds 60]        Guardian runs a harmless counting action, to try the stop and Ctrl+Alt+K
   kairu hotkey                     hold Ctrl+Alt+K (Windows) until you press Ctrl+C
 
+Protection (Phase J, PROTECTION.md): Guardian's monitors watch what you connect and raise alerts; they never act.
+  kairu alerts [--all]                    the alerts, newest first
+  kairu alerts show N                     one alert in full: what, why, the evidence, what was not checked
+  kairu alerts dismiss N [--false-alarm]  mark it done (or wrong: kept as your report)
+  kairu protect status                    each source's health, the monitors, new alerts
+  kairu protect start                     start the monitors now (Guardian usually does it itself)
+  kairu protect pause|resume [SOURCE]     gmail, deadlines or all
+  kairu protect connect-gmail FILE        read-only Gmail, with Google's sign-in in your browser ("yes" and your PIN)
+  kairu protect disconnect-gmail          remove Kairu's Gmail access and delete its key
+  kairu deadline add TITLE DATE [TIME]    reminders 3 days, 1 day and 3 hours before
+  kairu deadline list | remove N
+
 Requests, approvals, actions, resume, the PIN and re-anchoring go to the Guardian program over its
 private channel (kairu/client.py); if it is not running, they are refused. Guardian starts every
 action itself and holds Ctrl+Alt+K. `kairu stop` needs only the database, so it works without Guardian.
@@ -32,6 +44,11 @@ from kairu import config as kairu_config
 
 def main(argv: list[str] | None = None) -> int:
     from kairu.store import MissingDatabase
+    for stream in (sys.stdout, sys.stderr):  # an email's words may not fit the terminal's code page: never crash on them
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError):
+            pass
     args = _parser().parse_args(argv)
     try:
         if args.command == "stop":  # first and lightest: needs only the database
@@ -79,6 +96,35 @@ def _parser() -> argparse.ArgumentParser:
     demo = commands.add_parser("demo", help="Guardian runs a harmless counting action, to try the emergency stop")
     demo.add_argument("--seconds", type=float, default=60)
     commands.add_parser("hotkey", help="hold Ctrl+Alt+K (Windows) until Ctrl+C")
+
+    alerts = commands.add_parser("alerts", help="the alerts Guardian's monitors raised, newest first")
+    alerts.add_argument("--all", action="store_true", help="also the ones you dismissed")
+    alerts_commands = alerts.add_subparsers(dest="alerts_command")
+    alerts_show = alerts_commands.add_parser("show", help="one alert in full")
+    alerts_show.add_argument("number", type=int)
+    alerts_dismiss = alerts_commands.add_parser("dismiss", help="mark an alert done")
+    alerts_dismiss.add_argument("number", type=int)
+    alerts_dismiss.add_argument("--false-alarm", action="store_true", help="it was wrong (kept as your report)")
+
+    protect = commands.add_parser("protect", help="Guardian's monitors").add_subparsers(dest="protect_command", required=True)
+    protect.add_parser("status", help="each source's health, the monitors and new alerts")
+    protect.add_parser("start", help="start the monitors now")
+    for name, verb in (("pause", "pause watching"), ("resume", "watch again")):
+        one = protect.add_parser(name, help=f"{verb} gmail, deadlines or all")
+        one.add_argument("source", nargs="?", default="all", choices=("all", "gmail", "deadlines"))
+    connect = protect.add_parser("connect-gmail", help="read-only Gmail, with Google's sign-in in your browser")
+    connect.add_argument("client_file", help="the OAuth client file (Desktop app) you downloaded from Google Cloud")
+    protect.add_parser("disconnect-gmail", help="remove Kairu's Gmail access and delete its key")
+
+    deadline = commands.add_parser("deadline", help="your deadlines").add_subparsers(dest="deadline_command", required=True)
+    add = deadline.add_parser("add", help="add a deadline: reminders 3 days, 1 day and 3 hours before")
+    add.add_argument("title")
+    add.add_argument("date", help="2026-11-05, 05/11/2026, 5 Nov or tomorrow")
+    add.add_argument("time", nargs="?", default="", help="18:00 or 6pm (default 11:59 pm)")
+    add.add_argument("--note", default="")
+    deadline.add_parser("list", help="the open deadlines")
+    remove = deadline.add_parser("remove", help="take a deadline off the list")
+    remove.add_argument("number", type=int)
     return parser
 
 
@@ -200,8 +246,22 @@ def _status(args, cfg) -> int:
     print(f"  voice:     {on_off(state['voice'], 'voice')}")
     print(f"  research:  {on_off(state['research'], 'research')}")
     print(f"  audit log: {chain}")
+    print(f"  protection: {_protection_summary(cfg, running_now)}")
     print(f"  data:      {state['data']}")
     return 0
+
+
+def _protection_summary(cfg, running) -> str:
+    """One line for `kairu status`: the monitors, each source, new alerts. Reads only."""
+    from kairu.protect import store as protect_store
+    if not (cfg.data_dir / protect_store.DB_NAME).exists():
+        return "nothing connected yet (see PROTECTION.md)"
+    store = protect_store.ProtectStore(cfg.data_dir)
+    watching = running is not None and any(run["action"] == "protect.watch" for run in running)
+    sources = ", ".join(f"{name} {info['state']}" for name, info in store.sources().items()) or "no sources"
+    new = store.count_new()
+    return (f"monitors {'running' if watching else 'not running'}; {sources}; "
+            f"{new} new alert{'s' if new != 1 else ''}{' (`kairu alerts`)' if new else ''}")
 
 
 def _state_on_disk(cfg) -> dict:
@@ -267,8 +327,8 @@ def _request(args, cfg) -> int:
         return 1
     if decision.verdict is Verdict.DENY:
         return 1
-    print("Nothing runs: `kairu request` only asks. Guardian runs only the actions it has code for, so far just "
-          "demo.count (`kairu demo`).")
+    print("Nothing runs: `kairu request` only asks. Guardian runs only the actions it has code for: demo.count "
+          "(`kairu demo`) and the protection commands (`kairu protect`, `kairu alerts`, `kairu deadline`).")
     return 0
 
 
@@ -431,5 +491,277 @@ def _hotkey(args, cfg) -> int:
     return 0
 
 
+# --- protection (Phase J) ---------------------------------------------------------------------------
+
+def _protect_store(cfg):
+    from kairu.protect.store import ProtectStore
+    return ProtectStore(cfg.data_dir)
+
+
+def _act(cfg, name: str, details: dict | None = None, high: bool = False, seconds: float = 60, while_waiting=None) -> str:
+    """Ask Guardian to run one action and wait until it ends. "" if it finished; otherwise why not, in words."""
+    from kairu import approval, channel
+    from kairu.client import GuardianClient
+    from kairu.guardian import Action, Refused, Verdict
+    guardian, action, granted = GuardianClient(cfg), Action(name, details or {}), None
+    if high:  # shown in full, then "yes" and your PIN
+        decision = guardian.check(action)
+        if decision.verdict is Verdict.DENY:
+            return f"Guardian refused {name}: {decision.reason}"
+        if decision.verdict is Verdict.NEEDS_APPROVAL:
+            granted = approval.ask(guardian, decision)
+            if granted is None:
+                return "not approved, so nothing was done"
+    try:
+        run = guardian.run(action, granted)
+        deadline = time.monotonic() + seconds
+        while (outcome := guardian.run_status(run["run"])["outcome"]) is None:
+            if while_waiting:
+                while_waiting()
+            if time.monotonic() > deadline:
+                return f"{name} is still running after {seconds:g} s"
+            time.sleep(0.2)
+    except Refused as refusal:
+        return f"Guardian refused {name}: {refusal}"
+    except channel.ChannelError as error:
+        return str(error)
+    return "" if outcome == "finished" else f"{name} {outcome}; Guardian's log ({cfg.data_dir / 'guardian.log'}) says why"
+
+
+def _start_watch(cfg, say: bool = False) -> None:
+    """Start the monitors if they are not running (they end by themselves when there is nothing to watch)."""
+    from kairu import channel
+    from kairu.client import GuardianClient
+    from kairu.guardian import Action, Refused
+    try:
+        GuardianClient(cfg).run(Action("protect.watch"))
+        if say:
+            print("Guardian started its monitors.")
+    except Refused as refusal:
+        if say:
+            print("The monitors are already running." if "already running" in str(refusal)
+                  else f"The monitors were not started: {refusal}")
+    except channel.ChannelError as error:
+        if say:
+            print(f"The monitors were not started: {error}")
+
+
+def _when(moment) -> str:
+    local = moment.astimezone()
+    hour = local.hour % 12 or 12
+    return f"{local.strftime('%a')} {local.day} {local.strftime('%b %Y')}, {hour}:{local.minute:02d} {'am' if local.hour < 12 else 'pm'}"
+
+
+def _ago(moment) -> str:
+    from kairu.protect.store import now_utc
+    if moment is None:
+        return "never"
+    seconds = int((now_utc() - moment).total_seconds())
+    if seconds < 90:
+        return f"{max(seconds, 0)} s ago"
+    if seconds < 5400:
+        return f"{seconds // 60} min ago"
+    return f"{seconds // 3600} h ago" if seconds < 172800 else f"{seconds // 86400} days ago"
+
+
+def _alerts(args, cfg) -> int:
+    store = _protect_store(cfg)
+    if args.alerts_command == "show":
+        alert = store.alert(args.number)
+        if alert is None:
+            print(f"There is no alert {args.number}.")
+            return 1
+        print(f"Alert {alert.id}: {alert.title}")
+        confidence = f" · {alert.confidence} confidence" if alert.confidence else ""
+        print(f"  {alert.classification}{confidence} · {alert.source} · {_when(alert.created)}")
+        for label, text in alert.lines:
+            print(f"  {label + ':':<13}{text}")
+        if alert.why:
+            print("  Why:")
+            for point in alert.why:
+                print(f"    - {point}")
+        if alert.confidence_reason:
+            print(f"  {'Confidence:':<13}{alert.confidence or 'n/a'}: {alert.confidence_reason}")
+        if alert.not_checked:
+            print("  Not checked:")
+            for point in alert.not_checked:
+                print(f"    - {point}")
+        if alert.you_can:
+            print(f"  {'You can:':<13}{alert.you_can}")
+        status = {"new": f"new (`kairu alerts dismiss {alert.id}` when done; add --false-alarm if it is wrong)",
+                  "dismissed": "dismissed", "false_alarm": "you marked it a false alarm"}[alert.status]
+        print(f"  {'Status:':<13}{status}")
+        return 0
+    if args.alerts_command == "dismiss":
+        alert = store.alert(args.number)
+        if alert is None or alert.status != "new":
+            print(f"There is no open alert {args.number}.")
+            return 1
+        problem = _act(cfg, "alerts.dismiss", {"alert": args.number, "false_alarm": args.false_alarm})
+        if problem:
+            print(f"Not dismissed: {problem}")
+            return 1
+        print(f"Alert {args.number} {'marked a false alarm (kept as your report)' if args.false_alarm else 'dismissed'}.")
+        return 0
+    shown = store.alerts(include_closed=args.all)
+    if not shown:
+        print("No new alerts." if not args.all else "No alerts yet.")
+        print("That means only that nothing was found in the sources being watched (`kairu protect status`); "
+              "it never means everything is safe.")
+        return 0
+    print(f"{'Alerts' if args.all else 'New alerts'}, newest first ({len(shown)}):")
+    for alert in shown:
+        late = " (found late)" if alert.found_late else ""
+        status = "" if alert.status == "new" else f" [{alert.status.replace('_', ' ')}]"
+        local = alert.created.astimezone()
+        print(f"  #{alert.id:<4} {local.strftime('%a')} {local.day:>2} {local.strftime('%b %H:%M')}  "
+              f"{alert.severity.upper() if alert.severity == 'high' else alert.severity:<8} {alert.title}{late}{status}")
+    print(f"`kairu alerts show {shown[0].id}` for the details; `kairu alerts dismiss {shown[0].id}` when done.")
+    return 0
+
+
+def _protect(args, cfg) -> int:
+    command = args.protect_command
+    if command == "status":
+        return _protect_status(cfg)
+    if command == "start":
+        _start_watch(cfg, say=True)
+        return 0
+    if command in ("pause", "resume"):
+        problem = _act(cfg, f"protect.{command}", {"source": args.source})
+        if problem:
+            print(f"Not {'paused' if command == 'pause' else 'resumed'}: {problem}")
+            return 1
+        what = "everything" if args.source == "all" else args.source
+        if command == "pause":
+            print(f"Paused: {what} is not watched until `kairu protect resume{'' if args.source == 'all' else ' ' + args.source}`. "
+                  "`kairu protect status` shows it as Paused.")
+        else:
+            print(f"Watching {what} again.")
+            _start_watch(cfg)
+        return 0
+    if command == "connect-gmail":
+        return _connect_gmail(args, cfg)
+    problem = _act(cfg, "protect.disconnect_email")
+    if problem:
+        print(f"Not disconnected: {problem}")
+        return 1
+    print(f"Gmail: {(_protect_store(cfg).source('gmail') or {}).get('detail', 'disconnected')}.")
+    return 0
+
+
+def _connect_gmail(args, cfg) -> int:
+    from pathlib import Path
+    from kairu.protect import gmail
+    from kairu.protect.store import ACTIVE
+    path = Path(args.client_file).expanduser().resolve()
+    try:
+        gmail.read_client(str(path))  # a quick look first, so a wrong file is caught before you approve anything
+    except gmail.ConnectError as error:
+        print(f"Not connected: {error}")
+        return 1
+    print("Kairu asks Guardian to connect your Gmail with read-only access: it can read emails, and cannot send, "
+          "delete, move or mark them.")
+    store, shown = _protect_store(cfg), []
+
+    def show_link():
+        import webbrowser
+        detail = (store.source("gmail") or {}).get("detail", "")
+        if detail.startswith(gmail.AUTH_URL) and not shown:
+            shown.append(detail)
+            print("Your browser opens Google's own sign-in page: sign in there and allow read-only access. "
+                  "If no browser opened, open this link yourself:")
+            print(f"  {detail}")
+            webbrowser.open(detail)  # from your terminal, so the browser is not part of Guardian's action
+
+    problem = _act(cfg, "protect.connect_email", {"client_file": str(path)}, high=True,
+                   seconds=gmail.SIGN_IN_SECONDS + 30, while_waiting=show_link)
+    source = store.source("gmail") or {}
+    if problem or source.get("state") != ACTIVE:
+        print(f"Not connected: {source.get('detail') if source.get('detail', '').startswith('not connected') else problem}")
+        return 1
+    print(f"Gmail {source['detail']}. Guardian's monitors check new emails every few minutes; alerts appear in "
+          "the tray and in `kairu alerts`.")
+    _start_watch(cfg)
+    return 0
+
+
+def _protect_status(cfg) -> int:
+    from kairu import channel
+    from kairu.client import GuardianClient, unavailable
+    from kairu.protect.store import parse_iso
+    from kairu.protect.watch import LAST_WATCHED
+    store = _protect_store(cfg)
+    try:
+        running = [run for run in GuardianClient(cfg, start_if_down=False).status()["running"]
+                   if run["action"] == "protect.watch"]
+        last = parse_iso(store.setting(LAST_WATCHED))
+        stale = last is not None and time.time() - last.timestamp() > 3 * cfg.protect_check_seconds + 60
+        monitors = (f"running inside Guardian (process {running[0]['pid']}); last round {_ago(last)}"
+                    + (" (Stale: they should have checked by now)" if stale else "")) if running else \
+            "not running (they start when there is something to watch; `kairu protect start`)"
+    except channel.ChannelError as error:
+        monitors = f"not running: {unavailable(error)}"
+    print("Kairu protection")
+    print(f"  monitors:  {monitors}")
+    sources = store.sources()
+    for name in ("gmail", "deadlines"):
+        info = sources.get(name)
+        if info is None:
+            print(f"  {name + ':':<10} Not set up" + (" (`kairu protect connect-gmail`, see PROTECTION.md)" if name == "gmail"
+                                                     else " (`kairu deadline add`)"))
+            continue
+        checked = f"; checked {_ago(info['last_checked'])}" if info["last_checked"] else ""
+        detail = info["detail"] if not info["detail"].startswith("https://") else "waiting for Google's sign-in"
+        print(f"  {name + ':':<10} {info['state']}{': ' + detail if detail else ''}{checked}")
+    new = store.count_new()
+    print(f"  alerts:    {new} new" + (" (`kairu alerts`)" if new else ""))
+    print(f"  automatic: {'on' if cfg.protect_enabled else 'off'} (protect.enabled in config.yaml: Guardian starts "
+          "the monitors by itself)")
+    return 0
+
+
+def _deadline(args, cfg) -> int:
+    from kairu.protect import deadlines
+    store = _protect_store(cfg)
+    if args.deadline_command == "list":
+        open_now = store.deadlines()
+        if not open_now:
+            print("No open deadlines. `kairu deadline add \"Hackathon submission\" 2026-11-05 18:00` adds one.")
+            return 0
+        print(f"Open deadlines ({len(open_now)}), soonest first:")
+        for item in open_now:
+            where = "yours" if item["origin"] == "you" else "from an email"
+            print(f"  #{item['id']:<4} {_when(item['due']):<28} {item['title']}  ({where})")
+        return 0
+    if args.deadline_command == "remove":
+        if not any(item["id"] == args.number for item in store.deadlines()):
+            print(f"There is no open deadline {args.number}.")
+            return 1
+        problem = _act(cfg, "deadline.remove", {"deadline": args.number})
+        print(f"Not removed: {problem}" if problem else f"Deadline {args.number} removed: no more reminders for it.")
+        return 1 if problem else 0
+    try:
+        due = deadlines.parse_when(args.date, args.time)
+    except deadlines.DateNotUnderstood as error:
+        print(f"Not added: {error}.")
+        return 1
+    if due <= deadlines.local_now():
+        print(f"Not added: {_when(due)} has already passed.")
+        return 1
+    before = {item["id"] for item in store.deadlines()}
+    problem = _act(cfg, "deadline.add", {"title": args.title, "due": due.isoformat(timespec="minutes"), "note": args.note})
+    if problem:
+        print(f"Not added: {problem}")
+        return 1
+    added = [item for item in store.deadlines() if item["id"] not in before]
+    number = f" {added[0]['id']}" if added else ""
+    print(f"Added deadline{number}: {' '.join(args.title.split())}, due {_when(due)} ({deadlines.describe_due(due)}).")
+    print("Reminders come 3 days, 1 day and 3 hours before; `kairu deadline remove" + number + "` once it is done.")
+    _start_watch(cfg)
+    return 0
+
+
 COMMANDS = {"guardian": _guardian, "status": _status, "resume": _resume, "pin": _pin, "request": _request,
-            "audit": _audit, "demo": _demo, "hotkey": _hotkey}
+            "audit": _audit, "demo": _demo, "hotkey": _hotkey, "alerts": _alerts, "protect": _protect,
+            "deadline": _deadline}

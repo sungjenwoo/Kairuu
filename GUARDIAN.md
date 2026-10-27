@@ -14,6 +14,11 @@ within a minute whenever it is not running. See "The Guardian program" below.
 Kairu does not import the voice and research prototype, and `config.yaml` switches voice and
 research off.
 
+**Protection (Phase J).** Guardian's monitors watch your Gmail (read-only) and your deadlines and
+raise alerts; they cannot act. They run as one Guardian action, `protect.watch`, which Guardian
+starts by itself (`protect.enabled` in `config.yaml`). How to set them up and use them:
+[PROTECTION.md](PROTECTION.md).
+
 ## Check everything on your PC: one command
 
 In PowerShell, in the project folder:
@@ -216,8 +221,11 @@ as for any request (a High action needs its approval, used once and only for exa
 details), then starts the code it has for that action, with exactly those details as its
 arguments. The list of code is Guardian's own (`kairu/executors.py`): Kairu never names the code,
 so it cannot point an allowed action at other code, and an action without code is never run. So
-far only `demo.count` has code; it takes `seconds` and `quiet`, and nothing else (it cannot be
-told to write a file). At most 8 actions run at once.
+far `demo.count` has code (it takes `seconds` and `quiet`, and nothing else: it cannot be told to
+write a file), and the protection actions (`protect.*`, `alerts.dismiss`, `deadline.*`, PROTECTION.md).
+Where an action keeps its files and how often the monitors check are filled in by Guardian from its
+own `config.yaml`, never from the request. `protect.watch` and the Gmail actions run once at a time.
+At most 8 actions run at once.
 
 Each action runs in its own process, which Guardian starts in its own Job Object (Windows) or
 process group (Linux), as described under "Emergency stop" below. Guardian's runner reads the
@@ -260,7 +268,10 @@ If any of these fails, Kairu refuses the request, says which check failed, and s
 
 **Messages.** Each one is a small JSON object, at most 16 KiB. Guardian answers only the requests
 it knows (`check`, `approve`, `authorize`, `run`, `run_status`, `end`, `resume`, `set_pin`,
-`reanchor`, `status`, `quit`), each with exactly its own fields of the right types. Anything else,
+`reanchor`, `status`, `quit`, `report`), each with exactly its own fields of the right types.
+`report` is how the monitors tell Guardian about an alert: its number, source, kind, severity and
+fingerprint, each from a fixed list; Guardian writes an `alert` row and shows a tray pop-up, and
+grants and runs nothing. Anything else,
 such as broken JSON, a message that is too large, an unknown request, a missing or extra field (a
 message that names its own tier, an override, its own verdict or the code to run), or one that
 stops halfway, gets `deny`, and a `channel` row in the audit log. Guardian keeps running whatever arrives. A program that connects and then says nothing
@@ -400,6 +411,10 @@ Each running action adds its own process (about 11 MiB), plus on Windows its own
 
 Each Guardian decision takes about 2 ms, including the anchor update and its flush to disk.
 
+Protection, measured on 27 Oct 2026 on the Linux build machine: the monitors' own process
+(`protect.watch`, with the Gmail reader loaded) uses 24 MiB; the email rules take about 2 ms per
+email; `kairu stop` ends the monitors in 0.1 s.
+
 ## Files
 
 ```
@@ -428,11 +443,13 @@ kairu/
   anchor.py          the audit anchor: atomic writes, DPAPI on Windows, mode 600 on Linux
   store.py           guardian.db; moves the anchor with every audit row
   demo.py            the harmless counting action
+  protect/           Guardian protection: the monitors, alerts, Gmail and deadlines (PROTECTION.md)
   cli.py             the kairu command
 tests_kairu/         the Guardian tests
 tools/check_guardian.py   install, run all tests, print a short summary
 .github/workflows/guardian.yml   the same check on Windows and Linux in GitHub Actions
-data/                guardian.db and audit.anchor, created on first run; not in Git
+data/                guardian.db and audit.anchor, created on first run; protection.db and
+                     protect-gmail.key once protection is used; not in Git
 ```
 
 ## Not built yet, and known limits
@@ -473,8 +490,8 @@ data/                guardian.db and audit.anchor, created on first run; not in 
   the next start is in Safe Mode.
 - **A Guardian started by hand, when the task is installed**, is not the task's: that does not
   matter, because the task's check only starts Guardian when none answers.
-- **Only `demo.count` has code.** Guardian runs nothing else, and `kairu request` decides and
-  approves but runs nothing.
+- **Only `demo.count` and the protection actions have code.** Guardian runs nothing else, and
+  `kairu request` decides and approves but runs nothing.
 - **No grants, sessions or devices yet** (plan-bound signed grants, AAL levels, per-device
   permissions): Stage 1a and later.
 - **A forgotten PIN** cannot be reset without the old one; see "Starting again".
