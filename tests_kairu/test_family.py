@@ -65,8 +65,8 @@ def test_kairu_stop_in_another_terminal_ends_the_whole_family(guardian, runner, 
 
 
 def test_programs_an_action_leaves_running_end_with_it(runner, tmp_path):
-    run, pids = start_family(runner, tmp_path, stubborn=True, target="tests_kairu.family:leave_running",
-                             running=("child", "grandchild"))
+    run, pids = start_family(runner, tmp_path, stubborn=True, target="tests_kairu.family:leave_running")
+    (tmp_path / "leave").write_text("")  # all three seen running; now the action ends, leaving the other two behind
     assert run.wait(10) == "finished"
     wait_for(lambda: not alive(pids["child"]) and not alive(pids["grandchild"]), timeout=LIMIT)
     assert_family_gone(tmp_path, pids)

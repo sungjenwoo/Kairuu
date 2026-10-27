@@ -34,7 +34,11 @@ def action(folder: str, stubborn: bool = False) -> None:
 
 
 def leave_running(folder: str, stubborn: bool = False) -> None:
-    """An action that starts its child, waits until the grandchild is running too, then ends, leaving them behind."""
+    """An action that starts its child, waits until the grandchild is running too, then ends, leaving them behind.
+
+    It ends only once <folder>/leave exists (the test writes it after seeing the child and grandchild
+    running), so a slow test never looks for them after the runner has already, rightly, ended them.
+    """
     folder = Path(folder)
     (folder / "action.pid").write_text(str(os.getpid()))
     (folder / "action.beat").write_text(repr(time.time()))
@@ -42,6 +46,9 @@ def leave_running(folder: str, stubborn: bool = False) -> None:
     deadline = time.monotonic() + 20
     while not (folder / "grandchild.beat").exists() and time.monotonic() < deadline:
         time.sleep(0.05)
+    deadline = time.monotonic() + 20
+    while not (folder / "leave").exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
 
 
 if __name__ == "__main__":
