@@ -223,7 +223,7 @@ def test_a_stop_ends_the_whole_family_an_action_started_inside_guardian(service,
     started = ask(service, op="run", action="demo.count", details={"folder": str(tmp_path), "stubborn": True})
     assert started["verdict"] == "ok"
     names = ("action", "child", "grandchild")
-    wait_for(lambda: all((tmp_path / f"{name}.pid").exists() for name in names))
+    wait_for(lambda: all((tmp_path / f"{name}.pid").exists() and (tmp_path / f"{name}.pid").read_text() for name in names))
     pids = [int((tmp_path / f"{name}.pid").read_text()) for name in names]
     began = time.monotonic()
     stopper = subprocess.Popen([sys.executable, "-m", "kairu", "stop"], cwd=ROOT, stdout=subprocess.DEVNULL)

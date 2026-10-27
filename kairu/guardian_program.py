@@ -21,6 +21,7 @@ import os
 import signal
 import sys
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -149,6 +150,7 @@ class Service:
         self.runner = Runner(guardian)
         self.runs: dict[int, Run] = {}  # the runs Guardian can still tell about, oldest first
         self.keeper: hotkey.Keeper | None = None  # Ctrl+Alt+K, when this Service is the Guardian program's
+        self.tray = None  # the tray icon (Windows), likewise
         self.quit_requested = False
 
     def close(self, why: str = "Guardian quit") -> None:
@@ -251,6 +253,8 @@ class Service:
         running = [{"run": run.run_id, "action": run.action, "pid": run.process.pid} for run in self.runner.running()]
         return {"verdict": "ok", **state, "running": running, "pid": os.getpid(),
                 "hotkey": self.keeper.state if self.keeper else "not held by this Guardian",
+                "tray": self.tray.status if self.tray else "Windows only",
+                "shutdown_level": session.shutdown_level() if sys.platform == "win32" else None,
                 "channel": self.server.address if self.server else ""}
 
     def _quit(self):
@@ -297,6 +301,13 @@ class OneGuardian:
 
 
 RUNNING = "guardian_running"  # in guardian.db: set while Guardian runs, cleared only by a clean exit
+CLEAN_EXIT = "guardian_clean_exit"  # how it ended cleanly, until the audit log has a row saying so
+
+
+def log(text: str) -> None:
+    """One line in guardian.log, with the time, written at once."""
+    if sys.stderr is not None:
+        print(f"{datetime.now().isoformat(timespec='milliseconds')} guardian: {text}", file=sys.stderr, flush=True)
 
 
 class Lifetime:
@@ -305,23 +316,59 @@ class Lifetime:
     Clean: `kairu guardian quit`, or Windows saying you sign out, shut down or restart. Anything
     else (End task, a crash, a kill, a power cut) leaves RUNNING set, and the next Guardian then
     starts in Safe Mode, because it cannot be sure what happened in between.
+
+    A clean exit is recorded first, as one small write (RUNNING cleared, CLEAN_EXIT saying why),
+    before anything else is ended, because at a sign-out Windows may end Guardian at any moment.
+    Its audit row follows; if Windows ends Guardian before that, the next start writes it.
     """
 
     def __init__(self, guardian: Guardian, server: channel.Server, service: Service, one: OneGuardian):
         self.guardian, self.store, self.server, self.service, self.one = guardian, guardian.store, server, service, one
         self.keeper: hotkey.Keeper | None = None
         self.unclean_reason = "it ended without a clean exit"
+        self.running_since = ""
         self._lock, self._ended = threading.Lock(), False
 
     def begin(self) -> None:
-        previous = self.store.get(RUNNING, "")
+        previous, clean = self.store.get(RUNNING, ""), self.store.get(CLEAN_EXIT, "")
         if previous:
             audit.record(self.store, "guardian", decision="unclean exit found", previous=previous)
             safemode.enter(self.store, f"the last Guardian ({previous}) ended without a clean exit")
+        elif clean:  # the last one recorded its clean exit, but was ended before its audit row
+            with self.store.transaction() as db:
+                audit.record(self.store, "guardian", decision="stopped", db=db, clean=True, why=clean,
+                             note="recorded at the next start")
+                self.store.put(CLEAN_EXIT, "", db)
         with self.store.transaction() as db:
             now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-            self.store.put(RUNNING, f"process {os.getpid()}, started {now}", db)
+            self.running_since = f"process {os.getpid()}, started {now}"
+            self.store.put(RUNNING, self.running_since, db)
+            self.store.put(CLEAN_EXIT, "", db)
             audit.record(self.store, "guardian", decision="started", db=db, pid=os.getpid(), channel=self.server.address)
+
+    def record_clean(self, why: str) -> None:
+        """The clean exit, in one small write and nothing else: no audit row, no anchor, no waiting."""
+        began = time.perf_counter()
+        with self.store.transaction() as db:
+            self.store.put(RUNNING, "", db)
+            self.store.put(CLEAN_EXIT, f"{why} ({self.running_since})", db)
+        log(f"clean exit recorded ({why}) in {(time.perf_counter() - began) * 1000:.0f} ms")
+
+    def take_back(self) -> None:
+        """The end of the session was cancelled: Guardian runs on, so a clean exit recorded early no longer holds."""
+        with self._lock:
+            if self._ended:
+                return
+            with self.store.transaction() as db:
+                self.store.put(RUNNING, self.running_since, db)
+                self.store.put(CLEAN_EXIT, "", db)
+        log("the clean exit recorded early was taken back")
+
+    def ending(self) -> None:
+        """Windows itself says the session is ending (not only a message saying so): record the clean exit now."""
+        with self._lock:
+            if not self._ended:
+                self.record_clean("sign-out, shutdown or restart (asked)")
 
     def interrupt(self, why: str) -> None:
         """Linux `kill`: end, but not cleanly; Guardian cannot tell it from a kill that was not a sign-out."""
@@ -329,22 +376,27 @@ class Lifetime:
         self.server.stop()
 
     def end(self, why: str, clean: bool, halt: str) -> None:
-        """Stop answering, end every action, let go of Ctrl+Alt+K, and record how Guardian ended. Once only."""
+        """Record a clean exit first; then stop answering, end every action, let go of Ctrl+Alt+K. Once only."""
         with self._lock:
             if self._ended:
                 return
             self._ended = True
+            if clean:
+                try:
+                    self.record_clean(why)
+                except Exception as error:  # then RUNNING is still set, and the next start is in Safe Mode
+                    log(f"the clean exit could not be recorded ({error})")
         self.server.stop()
         self.service.close(halt)
         if self.keeper:
             self.keeper.close()
         try:
             with self.store.transaction() as db:
-                if clean:
-                    self.store.put(RUNNING, "", db)
                 audit.record(self.store, "guardian", decision="stopped", db=db, pid=os.getpid(), why=why, clean=clean)
-        except Exception as error:  # then the next start finds RUNNING still set, and starts in Safe Mode
-            print(f"guardian: the exit could not be recorded ({error})", file=sys.stderr, flush=True)
+                self.store.put(CLEAN_EXIT, "", db)
+        except Exception as error:
+            log(f"the exit's audit row could not be written ({error})")
+        log(f"stopped: {why} ({'clean' if clean else 'not clean'})")
         self.one.release()
 
 
@@ -356,16 +408,16 @@ def main(argv: list[str] | None = None) -> int:
         cfg = kairu_config.load(args.config)
         cfg.data_dir.mkdir(parents=True, exist_ok=True)
         if sys.stderr is None:  # pythonw with nowhere to write: keep Guardian's messages in the data folder
-            sys.stderr = open(cfg.data_dir / "guardian.log", "w", encoding="utf-8", buffering=1)
+            sys.stderr = open(cfg.data_dir / "guardian.log", "a", encoding="utf-8", buffering=1)
         one = OneGuardian()  # first: the only Guardian under this account
     except (kairu_config.ConfigError, channel.ChannelError, OSError) as error:
-        print(f"guardian: not started: {error}", file=sys.stderr, flush=True)
+        log(f"not started: {error}")
         return 1
     try:
         try:
             server = channel.Server(cfg.data_dir)  # then: claim the channel, or refuse to start
         except (channel.ChannelError, OSError) as error:
-            print(f"guardian: not started: {error}", file=sys.stderr, flush=True)
+            log(f"not started: {error}")
             return 1
         try:
             return _run(cfg, server, one)
@@ -379,18 +431,30 @@ def _run(cfg, server: channel.Server, one: OneGuardian) -> int:
     try:
         guardian = Guardian(cfg)
     except MissingDatabase as error:
-        print(f"guardian: not started: {error}", file=sys.stderr, flush=True)
+        log(f"not started: {error}")
         return 2
+    early = session.notify_early()  # told among the first programs when the session ends
     service = Service(guardian, server)
     lifetime = Lifetime(guardian, server, service, one)
     lifetime.begin()
     service.keeper = lifetime.keeper = hotkey.Keeper(lambda: service.runner.stop(hotkey.NAME))
     service.keeper.start()
-    ending = session.SessionEnd(os.getpid(), lambda kind: lifetime.end(kind, clean=True, halt=f"Guardian ended: {kind}"))
-    ending.start()
+    tray = None
+    if sys.platform == "win32":
+        from kairu import tray as kairu_tray
+
+        def tray_state():
+            return kairu_tray.describe(safemode.mode(service.store), safemode.reason(service.store),
+                                       len(service.runner.running()), service.keeper.held)
+
+        tray = kairu_tray.Tray(tray_state, lambda: service.runner.stop("tray: Stop everything"), log)
+    service.tray = tray
+    window = session.GuardianWindow(os.getpid(), lambda kind: lifetime.end(kind, clean=True, halt=f"Guardian ended: {kind}"),
+                                    lifetime.ending, lifetime.take_back, tray, log)
+    window.start()
     signal.signal(signal.SIGTERM, lambda signum, frame: lifetime.interrupt("ended by a signal (kill)"))
-    print(f"guardian: running as process {os.getpid()} on {server.address}; Ctrl+Alt+K: {service.keeper.state}",
-          file=sys.stderr, flush=True)
+    log(f"running as process {os.getpid()} on {server.address}; Ctrl+Alt+K: {service.keeper.state}; "
+        f"told early at the end of the session: {early}; tray: {tray.status if tray else 'Windows only'}")
     try:
         server.serve(service.answer, service.refuse)
     finally:
@@ -398,6 +462,7 @@ def _run(cfg, server: channel.Server, one: OneGuardian) -> int:
             lifetime.end("kairu guardian quit", clean=True, halt="Guardian quit")
         else:
             lifetime.end(lifetime.unclean_reason, clean=False, halt="Guardian ended")
+        window.close()
     return 0
 
 

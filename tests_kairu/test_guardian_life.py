@@ -135,6 +135,114 @@ def test_signing_out_shutting_down_or_restarting_is_a_clean_exit(program, config
 
 
 @windows_only
+def test_nothing_that_windows_ends_without_asking_stands_above_guardian(program):
+    """The sign-out bug: Guardian ran as the child of the venv's windowless starter, and died with it."""
+    from kairu import winpipe
+    program_file = winpipe.process_identity(program.pid)[2]
+    assert ".venv" not in program_file.lower() and program_file.lower().endswith("pythonw.exe")  # the real Python
+    assert not alive(winpipe.parent_pid(program.pid))  # what started it has ended; Guardian stands alone
+    assert program.client.status()["shutdown_level"] == 0x3FF  # and Windows tells it among the first
+
+
+@windows_only
+def test_being_asked_to_end_the_session_is_not_yet_a_clean_exit(program, config):
+    send = session_window(program.pid)
+    assert send(0x0011, 0, 0x80000000) == 1  # WM_QUERYENDSESSION, but Windows is not really ending the session
+    kill(program.pid)
+    restarted = start(config)
+    try:
+        assert restarted.client.status()["mode"] == "safe"
+    finally:
+        end(restarted)
+
+
+@windows_only
+def test_a_cancelled_sign_out_takes_back_nothing_and_a_later_kill_still_gives_safe_mode(program, config):
+    send = session_window(program.pid)
+    send(0x0011, 0, 0x80000000)
+    send(0x0016, 0, 0x80000000)  # WM_ENDSESSION, FALSE: another program cancelled the sign-out
+    assert program.client.status()["pid"] == program.pid  # Guardian runs on
+    kill(program.pid)
+    restarted = start(config)
+    try:
+        assert restarted.client.status()["mode"] == "safe"
+    finally:
+        end(restarted)
+
+
+def test_a_clean_exit_recorded_just_before_windows_ended_guardian_counts_and_gets_its_audit_row(config, config_path):
+    from kairu import guardian_program
+    store = Store(config.data_dir)
+    store.put(guardian_program.RUNNING, "")  # what record_clean leaves if Windows ends Guardian right after it
+    store.put(guardian_program.CLEAN_EXIT, "sign-out (process 4242, started earlier)")
+    running = start(config)
+    try:
+        assert running.client.status()["mode"] == "normal"
+        stops = [details for decision, details in guardian_rows(config) if decision == "stopped"]
+        assert stops[-1] == {"clean": True, "why": "sign-out (process 4242, started earlier)", "note": "recorded at the next start"}
+    finally:
+        end(running)
+
+
+@windows_only
+def test_the_tray_shows_guardians_state(program):
+    from kairu import tray
+    assert tray.describe("normal", "", 0, True) == ("Kairu Guardian: normal, nothing running. Ctrl+Alt+K ready", tray.IDI_SHIELD)
+    assert tray.describe("normal", "", 2, True)[0] == "Kairu Guardian: normal, 2 actions running. Ctrl+Alt+K ready"
+    assert tray.describe("normal", "", 1, True)[1] == tray.IDI_INFORMATION
+    text, icon = tray.describe("safe", "emergency stop (Ctrl+Alt+K)", 0, False)
+    assert icon == tray.IDI_WARNING and "Safe Mode: emergency stop (Ctrl+Alt+K)" in text and "kairu resume" in text
+    assert "Ctrl+Alt+K not held" in text
+    assert program.client.status()["tray"] in ("shown", tray.Tray(lambda: ("", 0), lambda: None).status)
+    print(f"\n  Guardian's tray icon: {program.client.status()['tray']}")
+
+
+@windows_only
+def test_stop_everything_in_the_tray_halts_every_action_within_1_second(program):
+    from kairu import tray
+    runs = [program.client.run(LONG) for _ in range(2)]
+    send = session_window(program.pid)
+    began = time.monotonic()
+    send(0x0111, tray.STOP_ID, 0)  # WM_COMMAND: what choosing "Stop everything" does
+    wait_for(lambda: not any(alive(run["pid"]) for run in runs), timeout=5, every=0.01)
+    elapsed = time.monotonic() - began
+    assert elapsed < LIMIT, f"took {elapsed:.3f} s"
+    state = program.client.status()
+    assert state["mode"] == "safe" and "Stop everything" in state["safe_reason"]
+    print(f"\n  tray Stop everything -> {len(runs)} actions halted in {elapsed:.3f} s")
+
+
+@windows_only
+def test_the_stop_item_is_drawn_as_a_big_red_band():
+    import ctypes
+    from ctypes import wintypes
+    from kairu import tray
+    user32, gdi32 = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32")
+    for name in ("CreateCompatibleDC", "CreateCompatibleBitmap", "SelectObject"):
+        getattr(gdi32, name).restype = wintypes.HANDLE
+    gdi32.CreateCompatibleDC.argtypes = (wintypes.HDC,)
+    user32.GetDC.argtypes = (wintypes.HWND,)
+    gdi32.CreateCompatibleBitmap.argtypes = (wintypes.HDC, ctypes.c_int, ctypes.c_int)
+    gdi32.SelectObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+    gdi32.DeleteObject.argtypes = gdi32.DeleteDC.argtypes = (wintypes.HANDLE,)
+    user32.ReleaseDC.argtypes = (wintypes.HWND, wintypes.HDC)
+    gdi32.GetPixel.argtypes, gdi32.GetPixel.restype = (wintypes.HDC, ctypes.c_int, ctypes.c_int), wintypes.DWORD
+    user32.GetDC.restype = wintypes.HDC
+    screen = user32.GetDC(None)
+    dc = gdi32.CreateCompatibleDC(screen)
+    bitmap = gdi32.CreateCompatibleBitmap(screen, 300, 56)
+    gdi32.SelectObject(dc, bitmap)
+    item = tray._DrawItem(itemID=tray.STOP_ID, hDC=dc, rcItem=wintypes.RECT(0, 0, 300, 56))
+    tray._draw_stop(item)
+    assert gdi32.GetPixel(dc, 3, 3) == 0x002020C8  # red, edge to edge
+    colours = {gdi32.GetPixel(dc, x, 28) for x in range(60, 240)}
+    assert 0x00FFFFFF in colours or len(colours) > 2  # with white letters across the middle
+    gdi32.DeleteObject(bitmap)
+    gdi32.DeleteDC(dc)
+    user32.ReleaseDC(None, screen)
+
+
+@windows_only
 def test_a_close_request_to_guardians_window_does_not_end_it(program):
     session_window(program.pid)(0x0010)  # WM_CLOSE
     time.sleep(0.3)

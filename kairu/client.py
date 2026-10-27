@@ -23,7 +23,8 @@ from kairu.guardian import Action, Approval, Decision, Refused, Verdict
 from kairu.policy import Tier
 
 START_SECONDS = 20  # how long `kairu guardian run` waits for Guardian to answer
-LOG_NAME = "guardian.log"  # in the data folder: what the Guardian program printed, from its latest start
+LOG_NAME = "guardian.log"  # in the data folder: what Guardian programs printed, newest last
+LOG_KEEP = 256 * 1024  # bytes; a longer log moves to guardian.log.1 at the next start
 
 
 def unavailable(error: channel.ChannelError) -> str:
@@ -161,9 +162,12 @@ def start_guardian(cfg, config_file) -> tuple[dict, bool]:
         return client.status(), False
     client.data_dir.mkdir(parents=True, exist_ok=True)
     log = client.data_dir / LOG_NAME
-    argv = [windowless_python(), "-m", channel.GUARDIAN_MODULE, "--config", str(Path(config_file).resolve())]
-    with open(os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as output:
-        process = _spawn(argv, output)
+    python, environment = guardian_python()
+    argv = [python, "-m", channel.GUARDIAN_MODULE, "--config", str(Path(config_file).resolve())]
+    if log.exists() and log.stat().st_size > LOG_KEEP:  # keep what earlier Guardians wrote, within reason
+        os.replace(log, log.with_name(LOG_NAME + ".1"))
+    with open(os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "ab") as output:
+        process = _spawn(argv, output, environment)
     deadline = time.monotonic() + START_SECONDS
     while True:
         try:
@@ -223,7 +227,7 @@ def resume_after_check(cfg, config_file, was_running: bool) -> None:
 
 
 def _started_by(process: subprocess.Popen, pid: int) -> bool:
-    """True if `pid` is this process, or its child (on Windows a venv's pythonw.exe starts the real one)."""
+    """True if `pid` is this process, or its child (as when a venv's starter runs the real Python)."""
     if pid == process.pid:
         return True
     try:
@@ -243,8 +247,25 @@ def windowless_python() -> str:
     return sys.executable
 
 
-def _spawn(argv: list[str], output) -> subprocess.Popen:
-    common = dict(cwd=ROOT, stdin=subprocess.DEVNULL, stdout=output, stderr=output)
+def guardian_python() -> tuple[str, dict | None]:
+    """The program Guardian runs as, and its environment (None: this one's).
+
+    On Windows, a venv's pythonw.exe is only a small starter: it runs the real pythonw.exe as its
+    child, which dies with it. The starter has no window, so at sign-out Windows ends it without
+    asking, and Guardian with it, before Guardian could record a clean exit. So Guardian runs the
+    real pythonw.exe directly, told by __PYVENV_LAUNCHER__ to use the venv, as the starter would.
+    """
+    quiet = windowless_python()
+    if sys.platform != "win32" or sys.prefix == sys.base_prefix:
+        return quiet, None
+    real = Path(getattr(sys, "_base_executable", "") or sys.executable).with_name("pythonw.exe")
+    if not real.exists():
+        return quiet, None
+    return str(real), {**os.environ, "__PYVENV_LAUNCHER__": quiet}
+
+
+def _spawn(argv: list[str], output, environment: dict | None = None) -> subprocess.Popen:
+    common = dict(cwd=ROOT, stdin=subprocess.DEVNULL, stdout=output, stderr=output, env=environment)
     if sys.platform != "win32":
         return subprocess.Popen(argv, start_new_session=True, **common)  # no terminal: it outlives this one
     # no console at all with pythonw; a hidden one otherwise. Its own process group, so Ctrl+C here does not reach it

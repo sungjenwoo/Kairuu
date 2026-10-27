@@ -130,7 +130,29 @@ Guardian ended in any other way (End task in Task Manager, a crash, a power cut)
 cannot be sure what happened in between, so it starts in Safe Mode, with the reason
 `the last Guardian (process N, started ...) ended without a clean exit`, until you
 `kairu resume`. To hear about sign-out and shutdown, Guardian keeps one hidden window (never
-shown), because Windows tells programs about these only through their windows.
+shown, and not a "message-only" window, which would not hear them), because Windows tells
+programs about these only through their windows.
+
+How Guardian makes sure it is heard in time:
+
+- **Nothing above it that Windows ends without asking.** A venv's `pythonw.exe` is only a small
+  starter that runs the real `pythonw.exe` as its child, and its child dies with it. The starter
+  has no window, so at sign-out and restart Windows ended it without asking, and Guardian with
+  it, before Guardian had written anything: that was why sign-out and restart came back in Safe
+  Mode (shutdown passed only because Guardian happened to be told first). Guardian now runs the
+  real `pythonw.exe` directly, told to use the venv, and nothing stands above it.
+- **Told among the first** (`SetProcessShutdownParameters`, the highest level an ordinary program
+  may use), and it never holds the sign-out up.
+- **The clean exit is written first**, as one small write that takes about 10 ms, before any
+  action is ended. Its audit row follows; if Windows ends Guardian in between, the next start
+  writes that row, marked "recorded at the next start".
+- **As early as Windows itself says so.** When Windows asks whether the session may end and
+  Windows reports the session really is ending, the clean exit is written right then. A
+  message alone does not count: Guardian checks with Windows. If the sign-out is then cancelled,
+  Guardian takes the record back.
+
+`data\guardian.log` keeps what Guardian wrote across starts (the newest at the end), with times:
+when it was asked, what Windows said, when the clean exit was written.
 
 ## Hand tests after install (Windows)
 
@@ -163,6 +185,11 @@ After each of the four tests below, check these three things, in this order:
   5. Run `kairu audit show -n 5`. The row `run  demo.count  halted` shows `seconds_since_stop`:
      it should be under 1.
   6. Run `kairu resume` (`yes`, then your PIN), so the next test starts from normal.
+- **D. The tray icon.** In the notification area (or behind the ^ arrow) there is a shield.
+  Point at it: `Kairu Guardian: normal, nothing running. Ctrl+Alt+K ready`. Start
+  `kairu demo --seconds 300`, click the icon: the menu shows the state and a large red
+  **STOP EVERYTHING**. Choose it: the demo prints `Halted ...` (under 1 s), the icon becomes a
+  warning sign, and pointing at it says Safe Mode. Then `kairu resume`.
 
 The four tests:
 
@@ -175,7 +202,7 @@ The four tests:
 
 Please send me, for each test, the `kairu status` output from A and the `kairu audit show -n 5`
 output from C. If a sign-out, restart or shut-down test comes back in Safe Mode, also send
-`kairu audit show -n 30`: it shows how the last Guardian ended.
+`kairu audit show -n 30` and the end of `data\guardian.log`: they show how the last Guardian ended.
 
 ## The Guardian program
 
@@ -196,6 +223,13 @@ Each action runs in its own process, which Guardian starts in its own Job Object
 process group (Linux), as described under "Emergency stop" below. Guardian's runner reads the
 stop flag every 0.1 s and halts them all. `kairu guardian quit` ends them before Guardian ends. If
 Guardian itself is killed, Windows closes its Job Objects and ends its actions with it.
+
+**The tray icon (Windows).** While Guardian runs, it shows an icon in the notification area,
+one of Windows' own: a shield (normal, nothing running), an "i" (normal, actions running) or a
+warning sign (Safe Mode). Pointing at it says the state in words. Clicking it opens a menu with
+the state and one large red **STOP EVERYTHING**, which does exactly what Ctrl+Alt+K does. There is
+no Quit and no Resume in it on purpose: leaving Safe Mode needs `kairu resume`, `yes` and your PIN.
+If the icon is in the hidden-icons area (the ^ arrow), you can drag it onto the taskbar.
 
 **Ctrl+Alt+K.** Guardian holds the key for as long as it runs, so it works from any window with
 no Kairu window open. A press writes the stop into `guardian.db` and wakes Guardian's runner at
@@ -377,7 +411,8 @@ kairu/
   client.py          what Kairu uses to ask Guardian; `kairu guardian run` and `quit`
   executors.py       the code Guardian runs for an action, and the details it takes (only demo.count so far)
   autostart.py       the Task Scheduler task: install, uninstall, asking it to start Guardian
-  session.py         the hidden window that hears sign-out, shutdown and restart (Windows)
+  session.py         the hidden window that hears sign-out, shutdown and restart, and owns the tray icon (Windows)
+  tray.py            the tray icon: Guardian's state, and STOP EVERYTHING (Windows)
   guardian.py        check, approve, authorize, emergency_stop, resume
   policy.py          reads policy.yaml; refuses mistakes and duplicate actions; read-only once loaded
   config.py          reads config.yaml
