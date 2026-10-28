@@ -4,6 +4,14 @@ Kairu's Guardian safety core: policy tiers, approvals with a PIN, emergency stop
 hash-chained audit log with an anchor. How it works and how to run it: GUARDIAN.md.
 Guardian protection (Phase J: monitors that watch and alert, never act): PROTECTION.md.
 
+## The plan (locked 28 Oct 2026)
+
+- The governing plan is `Kairu - Staged Implementation Plan v1.4.md`, built on the approved
+  `Kairu - Master Plan v2.0.md`. Decisions are in `Kairu - Architecture Decision Records.md`.
+  Order of authority: accepted ADRs, then Plan v1.4, then Master Plan v2.0, then the older documents.
+- Build only the phase or part the owner approved with GO. Do not change the plan, an ADR or the
+  build order without the owner's approval; propose the change instead.
+
 ## Rules for Claude Code
 
 - Python 3.12.

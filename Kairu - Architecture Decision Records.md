@@ -1,0 +1,319 @@
+# Kairu — Architecture Decision Records
+
+Register updated Oct 28, 2026 (plan lock) · @saitej
+
+This is the central record of Kairu's design decisions. An accepted ADR overrides the other
+documents until they are updated (order of authority: *Staged Implementation Plan v1.4*, section 1).
+New decisions get the next number; an ADR is never edited to mean something else — it is
+superseded by a new one.
+
+**Status words.** *Accepted* — the owner made or approved the decision (date given).
+*Proposed* — waiting for the owner. *Superseded* / *Amended* — replaced or changed by a later ADR.
+
+## Index
+
+| ADR | Title | Status |
+| --- | --- | --- |
+| ADR-000 | One Kairu, one hub | **Amended by ADR-014** (the PC stays Main Kairu's home; the phone gets its own brain under a signed policy pack) |
+| ADR-001 | Sources of truth and terminology (D23) | **Superseded by ADR-013** (order of authority) **and ADR-015** (L0–L4 and the five planes are now defined) |
+| ADR-002 | OpenJarvis is not the foundation of the authority core | **Accepted** — owner: OpenJarvis only as an optional local-model engine behind the Model Gateway, never an authority (recorded in Master Plan v2.0, approved 27 Oct 2026) |
+| ADR-003 | Guardian: authority core plus monitors (D21) | **Accepted** 27 Oct 2026 (names "Guardian authority core" and "Guardian monitors"); built in Phase J1/J2 |
+| ADR-004 | Critical tier blocked entirely (D4) | **Accepted** 18 Oct 2026; implemented in Guardian core |
+| ADR-005 | Cloud data boundary (D5) | **Accepted** 18 Oct 2026 |
+| ADR-006 | No default usage limits or spending cap (D9) | **Accepted** 18 Oct 2026 |
+| ADR-007 | Code isolation on Windows 11 Home (CG-1) | Proposed — needed before Phase G runs generated code |
+| ADR-008 | Decision timing and voice under D5 | Proposed — voice engine chosen in Phase E |
+| ADR-009 | RecallOps evidence and promotion | Proposed — needed by Phase B/K |
+| ADR-010 | Upgrade rollback | Proposed — needed before the first data-format change |
+| ADR-011 | Two brains: Reasoning & Decision separated from Orchestration | **Accepted** (founding requirement) |
+| ADR-012 | Use of "The Agency" personas (D27) | **Amended by ADR-016** |
+| ADR-013 | Master Plan v2.0 governs; plan lock | **Accepted** 27–28 Oct 2026 |
+| ADR-014 | The Kairu family | **Accepted** 27 Oct 2026 |
+| ADR-015 | L0–L4 levels and the five planes | **Accepted** 27 Oct 2026 |
+| ADR-016 | The Agency agent squad under Guardian | **Accepted** 27 Oct 2026 — owner asked to confirm the D27 wording |
+| ADR-017 | Free to run: no paid API, free-only calls | **Accepted** 21 and 27 Oct 2026 |
+| ADR-018 | Mission Mode and the Kairu Gate | **Accepted** 27 Oct 2026 |
+| ADR-019 | Presence, Kairu Call and face check | **Accepted** 25 and 27 Oct 2026 |
+| ADR-020 | Shadow Missions | **Accepted** 27 Oct 2026 |
+| ADR-021 | Guardian wider protection (Phase J) | **Accepted** 27 Oct 2026; J1 and J2 built 28 Oct |
+| ADR-022 | Build-order changes after approval | **Accepted** 27–28 Oct 2026 |
+| ADR-023 | Safety tiers and how High is approved | **Accepted** 27 Oct 2026 |
+| ADR-024 | Device and phone choices | **Accepted** 27 Oct 2026 |
+
+The full wording of ADR-000 to ADR-011 (19 Oct 2026) is in the appendix. ADR-012's full wording is
+in the live register in Claude Docs; its decision was: The Agency personas as development-time
+helpers under the owner's approval, holding no authority (proposed only, never accepted).
+
+## Other decisions tracked here
+
+| Decision | Status |
+| --- | --- |
+| D1a main repository | Decided 19 Oct: `sungjenwoo/Kairuu` |
+| D1c repositories `kairu` and `kairu-claude` | Open; any archiving needs separate approval |
+| D18 disk-encryption method | Open; needed before Phase C stores pairing keys |
+| D21 Guardian naming and structure | Decided 27 Oct (ADR-003) |
+| D22 Phase J design | Decided 27 Oct (ADR-021) |
+| D23 terminology source | Resolved by ADR-015 |
+| D24 backup destination | Decided 20 Oct: encrypted backups only on drives the owner controls; no cloud copy; no secrets |
+| D25 when off-PC backups start | Decided 20 Oct: from the first stage with a restore test |
+| D26 audit retention after memory deletion | Open; interim rule: the log keeps hashes and the fact of deletion, never content |
+| D27 The Agency personas | See ADR-016 |
+
+---
+
+## ADR-013 — Master Plan v2.0 governs; plan lock
+
+**Decision.** *Kairu Master Plan v2.0 — Full Build Plan*, approved by the owner on 27 Oct 2026,
+is Kairu's master plan. It extends System Architecture v1.1 and Staged Implementation Plan v1.3.7
+and cancels no earlier decision. On 28 Oct 2026 it is locked into the repository with
+*Staged Implementation Plan v1.4*. Order of authority: accepted ADRs, then Plan v1.4, then Master
+Plan v2.0, then Architecture v1.1 and Plan v1.3.7, then Blueprint v0.1. After the lock, the plan
+changes only with the owner's approval, recorded as a new plan version and, for design, a new ADR.
+
+**Why.** One fixed plan to check every phase against; the old documents disagreed about what was
+built and in which order.
+
+**Consequences.** Every phase follows: Claude Chat plans → owner says GO → Claude Code builds on a
+branch → owner tests on the PC → owner merges.
+
+## ADR-014 — The Kairu family
+
+**Decision.** Kairu is one family with one name:
+
+- **Main Kairu** on the owner's PC — the strongest ("S-rank"): two brains, agent squad, Model
+  Gateway L0–L4, Guardian authority, missions and memory with checkpoints.
+- **Phone Guardian** (Android app, first device) — its own brain (L0/L1/L3), works when the PC is
+  off, also called "Kairu"; obeys a **policy pack**: Guardian's rules signed by Main Kairu.
+  Shares memory with Main Kairu through the Gate.
+- **Kairu Gate** — always-on encrypted relay: mission queue, PC wake-up, call signalling. No AI,
+  holds no readable secrets.
+- **Shadow** — a visible helper app on a friend's laptop, only while invited; no AI and no keys on
+  it; the brain stays home.
+
+All members talk with encrypted, signed **Kairu Link** messages, with per-device keys from QR
+pairing. "Laptop" in the Master Plan means the owner's one PC (owner, 25 Oct 2026).
+
+**Amends ADR-000.** The PC stays the only place for Main Kairu, mission state and policy authorship.
+The phone may decide within its signed policy pack while the PC is off; it can never widen it, and
+Critical stays blocked on every device.
+
+## ADR-015 — L0–L4 levels and the five planes (resolves D23)
+
+**Decision.** L0 fixed rules, no AI (Low-tier, reversible actions only; anything else goes to L2 or
+higher, decision of 20 Oct); L1 tiny on-device model, never takes High actions alone; L2 medium
+local model on the PC, after the RAM upgrade (OpenJarvis optional engine, never an authority);
+L3 free cloud models, privacy filter first and approval before private data leaves, several
+providers with automatic switching; L4 team mode (several agents plus deep research), needs a
+Mission Card and Guardian checks at every step, and creates no authority of its own.
+
+The five planes: **Interaction** (voice, chat, Kairu Call, screens); **Control Plane**
+(Orchestration brain, Mission Manager, scheduler, device list, Shadow Manager); **Intelligence**
+(Reasoning & Decision brain, Model Gateway); **Execution** (agents, tools, sandboxes, phone skills,
+Shadows); **Safety** (Guardian — the Safety Controller — policy packs, approvals, logs, stop buttons).
+
+## ADR-016 — The Agency agent squad under Guardian (amends ADR-012, D27)
+
+**Decision.** Main Kairu's Orchestration brain is built on The Agency's Agents Orchestrator, which
+has a main role, and commands a squad of persona agents (Architect, Frontend, Backend, Mobile,
+Tester, Reviewer, DevOps, Researcher, Presenter, News analyst), added only when a mission needs
+them. Every agent gets only the tools its job needs and holds no grants; every action still needs
+Guardian. Persona files are third-party text: reviewed by hand, pinned to a commit, autonomy wording
+removed, no install scripts.
+
+**Status.** Accepted with the Master Plan (27 Oct). Because ADR-012 had proposed development-time
+use only, the owner is asked to confirm this wording when merging the plan lock.
+
+## ADR-017 — Free to run
+
+**Decision.** No paid Claude API (21 Oct). Kairu's calls are free only: **Kairu Call** rings the
+Kairu phone app over the internet; no paid phone-number calls (27 Oct). Costs and provider limits
+are always shown; no hidden limits; no spending cap unless the owner sets one (ADR-006).
+
+## ADR-018 — Mission Mode and the Kairu Gate
+
+**Decision.** A sleeping PC cannot think, so Kairu "works while asleep" with **Mission Mode**: the
+PC stays awake with the screen off and the lid closed, only while charging and a mission runs, with
+heat checks; normal sleep returns when the mission ends. Changing the lid or power setting is a
+High action and is always reverted. The Gate starts as a free encrypted relay with no server of
+the owner's own, and can later move to an old Android phone at home. If the PC is off, phone-Kairu
+works alone and missions wait in the Gate's queue.
+
+## ADR-019 — Presence, Kairu Call and face check
+
+**Decision.** At the PC, Kairu speaks directly and never calls. At home but not at the PC: it
+speaks aloud, then Kairu Call after 2 minutes. Away: Kairu Call. Quiet hours 11 pm–7 am, except
+urgent missions. No answer: 2 more tries 10 minutes apart, then a written summary in the phone app.
+Face check on the phone (and the PC webcam) is **confirmation only** (owner, 25 Oct): someone else
+on the phone gets Guest Mode; face data never leaves the device; face check never approves anything.
+
+## ADR-020 — Shadow Missions
+
+**Decision.** Repo Mode first (no install; Kairu works in a sandbox on the PC and opens a pull
+request). Then the Shadow App (6-digit one-time code valid 15 minutes, one friend-chosen folder,
+always visible, the friend's Stop button, a local folder fence, self-removal and key revocation on
+return) and Guide Mode (voice or chat guidance only). Default limit 3 hours. Starting a Shadow
+mission and pushing to a friend's project are High. Kairu brings back only a report, never the
+friend's code. Critical rules apply on the friend's laptop too.
+
+## ADR-021 — Guardian wider protection (Phase J, D21, D22)
+
+**Decision.** Monitors watch and alert; they never act, approve or change rules — their only request
+to Guardian is `report`. Fixed rules only (a local model may come in Phase K); no outside link
+checker; monitoring runs on the PC only. Gmail through Google sign-in with the read-only permission
+(the Google app kept in Testing mode, the owner as test user); links and attachments never opened;
+email text never leaves the PC. Folders: Downloads only to start. No phone alerts before the phone
+app. J1 (Gmail, deadlines) and J2 (folders, devices, Windows Security) built and merged 28 Oct;
+J3 (phone) comes with Phase D.
+
+## ADR-022 — Build-order changes after approval
+
+**Decision.**
+- 27 Oct: Phase J started ahead of the approved order (J1, then J2).
+- 27 Oct: Guardian Part 4 (audit improvements) moves to Phase K.
+- 28 Oct: the hackathon sprint is **set aside** because of the owner's exams. Its parts return to
+  their phases (voice → E, phone link → C, lid-closed mission run → C/I, slides → G). It can be
+  brought back as its own plan change.
+- Order from now: A (plan lock) → C → D (+ J3) → F → short I → B, E, G, H → K after the RAM upgrade.
+
+## ADR-023 — Safety tiers and how High is approved
+
+**Decision.** Examples — High: apply, submit, publish, message someone new, start a Shadow mission,
+push to a friend's project, change the lid/power setting. Critical (always blocked, no approval
+path on any device): money, payments or banking (`money.spend`), security settings
+(`security.change`), deleting accounts, hidden installs, files outside a friend's shared folder,
+pretending to be the owner. Web pages, emails and files are data, never commands. "Kairu, stop"
+pauses every mission.
+
+Until the phone app exists, High is approved on the PC with "yes" + PIN. From Phases D/F, away from
+the PC: fingerprint in the phone app, spoken PIN as backup; a voice alone is never enough.
+WhatsApp messages default to "text ready, you press Send".
+
+## ADR-024 — Device and phone choices
+
+**Decision.** RAM upgrade target: 16 GB or more (unlocks L2 and the better local voice). Phone:
+Mivi, Android 16, 6–8 GB RAM. Phone-Kairu listens for "Kairu" while charging or with the screen on,
+a button otherwise. SMS and WhatsApp first. A small offline phone model (about 1–3B, compressed),
+chosen in Phase D. One-time phone setup: "Allow restricted settings", microphone permission, no
+battery restriction.
+
+---
+
+## Appendix — ADR-000 to ADR-011, original wording (19 Oct 2026)
+
+Converted from the register's text export; statuses inside are as of 19 Oct. The index above
+gives the current status.
+
+### ADR-000 — One Kairu, one hub
+
+**Decision:** One hub, the Windows 11 Home PC, runs Mind, Conductor and Guardian and holds all
+mission state. The laptop and phone are clients from Stage 2.5, and the laptop may become a node at
+Stage 6a. No device other than the hub creates grants, writes mission state or makes a Guardian
+decision.
+**Why:** One Kairu across the PC, laptop and phone, with the PC as the first hub and an always-on
+hub only later if needed (D2, D13, D15).
+**Alternatives:** A separate Kairu on each device was rejected because it splits memory and
+authority. A cloud hub now was deferred to Stage 6b; a rented host conflicts with D5 (D22c).
+**Consequences:** Nothing runs while the hub is off unless 6b is built, and clients show "Hub
+unreachable since…". See Arch §12.4 and Plan section 4.
+**Status (19 Oct):** Proposed.
+
+### ADR-001 — Sources of truth and terminology
+
+**Decision:** The blueprint (v0.1) states requirements, the architecture (v1.1) the design, and the
+plan the order and tests. An accepted ADR overrides them until the documents are updated. The
+architecture's terms govern, with a mapping: Safety Controller → Guardian (authority core);
+five-plane architecture → unconfirmed (OpenJarvis's five primitives or Arch §3's layers); Control
+Plane → Guardian with Conductor; L0–L4 → no source found (closest: the Tool Router's "least power
+first" order and the Reflex, Standard and Deep routes); OpenJarvis foundation → see ADR-002.
+**Why:** These terms appeared only in revision prompts; no Kairu v0.2 material was found.
+**Consequences:** The design does not change; a term that differs gets its own ADR.
+**Status (19 Oct):** Proposed; would resolve D23.
+
+### ADR-002 — OpenJarvis is not the foundation of the authority core
+
+**Decision:** Guardian, Conductor, the Action Gateway, the Verifier and the audit ledger are built
+as Architecture v1.1 specifies. OpenJarvis stays a candidate local-inference backend behind the
+model gateway (Arch §12.2), which can be replaced, with a time-boxed spike only when a local model
+is needed.
+**Why:** OpenJarvis (Stanford Hazy Research, Apache-2.0, Python 3.10–3.13) is marked Alpha and
+describes no permission or authorization model; Kairu needs a deterministic, separate,
+fail-closed authority (Arch §10).
+**Consequences:** Any adoption needs its own ADR, a D5 review and that stage's tests.
+**Status (19 Oct):** Proposed.
+
+### ADR-003 — Guardian: authority core plus monitors (D21)
+
+**Decision:** Guardian has two parts. The authority core is the only authority: deterministic, no
+model, a separate process, fails closed. The Guardian monitors have read-only grants and run at
+autonomy level A0 (Observe): they may observe, detect, report and recommend, never grant, approve,
+change policy or weaken their own restrictions.
+**Why:** Plan 4.11; monitoring never grants authority.
+**Alternatives:** A separately named "Sentinel" was retired; monitors inside the core were rejected.
+**Status (19 Oct):** Proposed (D21).
+
+### ADR-004 — Critical tier blocked entirely (D4)
+
+**Decision:** Low and Medium proceed within approved scope, High needs confirmation, Critical is
+refused on every device with no approval path, local or remote. Risk tiers change only through a
+reviewed release.
+**Consequences:** Tests T16 and T17.
+**Status (19 Oct):** Approved by an explicit recorded user decision (D4, 18 Oct 2026).
+
+### ADR-005 — Cloud data boundary (D5)
+
+**Decision:** Sensitive data and secrets never leave the hub, even with approval. Other private data
+goes to a cloud model only after the owner approves that send, on a screen showing destination and
+content. The egress gate enforces this in code, with a backstop scanner; it fails closed and logs
+hashes, never content.
+**Consequences:** No reasoning over sensitive content until a local model exists; voice must satisfy
+D5 (ADR-008).
+**Status (19 Oct):** Approved by an explicit recorded user decision (D5, 18 Oct 2026).
+
+### ADR-006 — No default usage limits or spending cap (D9)
+
+**Decision:** No daily task, message or mission limits and no default spending cap. Costs and
+provider limits are shown openly; a cap exists only if the owner sets one. Buying credits,
+subscriptions or billing changes is High tier and never automatic.
+**Consequences:** Runaway protection relies on bounded retries, loop detection and per-mission step
+and time bounds.
+**Status (19 Oct):** Approved by an explicit recorded user decision (D9, 18 Oct 2026).
+
+### ADR-007 — Code isolation on Windows 11 Home (CG-1)
+
+**Decision:** No generated or untrusted code runs until gate CG-1 passes. Candidates: Docker Desktop
+with WSL 2, a locked-down WSL 2 distribution, or a remote sandbox (which needs a D5 review).
+**Why:** Windows 11 Home has no Windows Sandbox.
+**Consequences:** The isolation suite re-runs after every Windows, WSL or container-engine update.
+**Status (19 Oct):** Proposed; the method is chosen at CG-1.
+
+### ADR-008 — Decision timing and voice under D5
+
+**Decision:** Voice is decided at the voice stage and first integrations at Stage 2; until then text
+first and read-only tools. Under D5, audio and transcripts are private data, so local speech
+recognition is the default; cloud or hybrid voice needs a D5 review.
+**Status (19 Oct):** Proposed; the voice engine is not chosen.
+
+### ADR-009 — RecallOps evidence and promotion
+
+**Decision:** Every report is a verified mistake or an uncertain report; uncertain reports never
+become lessons on their own. No lesson may grant a permission, broaden monitoring, weaken a
+safeguard or change authorization rules. Corrections to Guardian detection, alert thresholds or
+protection policy need the owner's approval. Zone 0 stays out of reach.
+**Status (19 Oct):** Proposed; how a report counts as verified is detailed later.
+
+### ADR-010 — Upgrade rollback
+
+**Decision:** Every release is tagged. Before any upgrade or data-format change, the hub snapshots
+its stores (mission log, audit ledger, memory) locally. A failed upgrade goes back to the previous
+release and restores the snapshot; each data-format change is versioned and has a tested restore.
+**Consequences:** Test T18; local disk only.
+**Status (19 Oct):** Proposed; snapshot count, location and encryption still open.
+
+### ADR-011 — Two brains
+
+**Decision:** Mind (Brain 1, Reasoning & Decision) decides what should happen and why and writes a
+Decision Package. Conductor (Brain 2, Orchestration) decides how, when and by whom approved work
+runs. Mind never calls a tool with side effects; Conductor never changes goals or widens its own
+scope; Guardian authorizes between them.
+**Why:** The owner's founding design choice (Blueprint v0.1, Architecture §4).
+**Status (19 Oct):** Approved by an explicit recorded user decision.

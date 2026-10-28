@@ -1,5 +1,7 @@
 # Kairu — Staged Implementation Plan v1.3.7
 
+> **Superseded by *Kairu - Staged Implementation Plan v1.4* (28 Oct 2026).** Kept for its detail; where they differ, v1.4 wins. The status table below is out of date: Guardian core, the Guardian program and Phase J1/J2 are built.
+
 Oct 18, 2026 · @saitej
 
 ## Status: planned versus implemented
