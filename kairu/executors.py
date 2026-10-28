@@ -47,6 +47,13 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     "protect.remove_folder": Executor("kairu.protect.actions:remove_folder", _takes(folder=str), ("data_dir",)),
     "deadline.add": Executor("kairu.protect.actions:add_deadline", _takes(title=str, due=str, note=str), ("data_dir",)),
     "deadline.remove": Executor("kairu.protect.actions:remove_deadline", _takes(deadline=float), ("data_dir",)),
+    # Kairu Link and Mission Mode (Phase C, LINK.md): the relay and the limits come from Guardian's config.yaml
+    "link.receive": Executor("kairu.link.receive:main", NONE, ("data_dir", "relay"), single=True),
+    "link.send": Executor("kairu.link.send:main", _takes(device=str, type=str, text=str), ("data_dir", "relay")),
+    "device.pair": Executor("kairu.link.pairing:pair", NONE, ("data_dir", "relay"), single=True),
+    "device.remove": Executor("kairu.link.devices:remove", _takes(device=str), ("data_dir",)),
+    "mission_mode.on": Executor("kairu.mission:run", NONE,
+                                ("data_dir", "max_hours", "cpu_percent", "cpu_minutes", "max_celsius"), single=True),
 })
 
 _KINDS = {str: "text", float: "a number", bool: "true or false"}

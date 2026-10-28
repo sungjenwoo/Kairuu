@@ -44,6 +44,9 @@ class Verdict(StrEnum):
 class Action:
     name: str
     details: Mapping[str, Any] = field(default_factory=dict)  # what you are shown before approving
+    # private: the details came in a Kairu Link message (LINK.md), so the audit log keeps only their hash.
+    # It changes nothing else: not the decision, not what an approval covers.
+    private: bool = field(default=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -76,6 +79,13 @@ def fingerprint(action: Action) -> str:
     return hashlib.sha256(json.dumps([action.name, action.details], sort_keys=True, default=str).encode()).hexdigest()
 
 
+def logged_details(action: Action) -> dict:
+    """What the audit log keeps of an action's details: the details, or for a private action only their hash."""
+    if not action.private:
+        return {"details": action.details}
+    return {"details_sha256": hashlib.sha256(json.dumps(action.details, sort_keys=True, default=str).encode()).hexdigest()}
+
+
 class Guardian:
     def __init__(self, config: kairu_config.Config | None = None):
         self.config = config or kairu_config.load()
@@ -103,7 +113,7 @@ class Guardian:
             decision = replace(decision, request_id=secrets.token_hex(8))
         try:
             audit.record(self.store, "check", action.name, decision.verdict, tier=decision.tier,
-                         reason=decision.reason, details=action.details, request=decision.request_id)
+                         reason=decision.reason, request=decision.request_id, **logged_details(action))
         except Exception as error:  # an unrecorded decision is not a decision
             return self._deny(action, decision.tier, f"the audit log could not be written ({error})")
         with self._lock:
@@ -165,7 +175,7 @@ class Guardian:
         token, expires = secrets.token_hex(16), time.time() + APPROVAL_SECONDS
         with self._lock:
             self._approved[token] = (fingerprint(action), expires)
-        audit.record(self.store, "approval", action.name, "granted", request=request_id, details=action.details)
+        audit.record(self.store, "approval", action.name, "granted", request=request_id, **logged_details(action))
         return Approval(token, action.name, expires)
 
     def authorize(self, action: Action | str, approval: Approval | None = None) -> Decision:

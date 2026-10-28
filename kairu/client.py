@@ -103,6 +103,20 @@ class GuardianClient:
     def resume(self, confirmation: str, pin: str) -> None:
         self._ok({"op": "resume", "confirmation": confirmation, "pin": pin})
 
+    def link_waiting(self) -> list[dict]:
+        """The High requests from your phone waiting for "yes" and your PIN here. Raises Refused."""
+        waiting = self._ok({"op": "link_waiting"}).get("waiting")
+        if not isinstance(waiting, list):
+            raise Refused("Guardian's answer could not be read")
+        return waiting
+
+    def link_approve(self, number: int, confirmation: str, pin: str) -> dict:
+        """Approve one waiting phone request: Guardian runs it. {"run": id or None, "pid": ...}. Raises Refused."""
+        return self._ok({"op": "link_approve", "number": number, "confirmation": confirmation, "pin": pin})
+
+    def link_refuse(self, number: int) -> None:
+        self._ok({"op": "link_refuse", "number": number})
+
     def set_pin(self, new_pin: str, current_pin: str | None = None) -> None:
         self._ok({"op": "set_pin", "new_pin": new_pin, "current_pin": current_pin})
 
