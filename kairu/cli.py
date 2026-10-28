@@ -761,8 +761,11 @@ def _protect_status(cfg) -> int:
            "security": " (`kairu protect setup-pc`)"}
     for name in ("gmail", "deadlines", "folders", "devices", "security"):
         info = sources.get(name)
-        if info is None or not set_up.get(name, True):
+        if not set_up.get(name, True) or (info is None and name not in set_up):
             print(f"  {name + ':':<10} Not set up{how[name]}")
+            continue
+        if info is None:  # approved, but the monitors have not looked yet
+            print(f"  {name + ':':<10} Starting: the first check comes within a minute")
             continue
         checked = f"; checked {_ago(info['last_checked'])}" if info["last_checked"] else ""
         detail = info["detail"] if not info["detail"].startswith("https://") else "waiting for Google's sign-in"

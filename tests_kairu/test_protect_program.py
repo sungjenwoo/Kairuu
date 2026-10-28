@@ -235,3 +235,36 @@ def test_the_protector_starts_nothing_in_safe_mode(protector, guardian):
         clock[0] += 3600
         keeper.tick()
     assert service.started == []
+
+
+def test_the_check_can_pause_guardian_while_its_monitors_run(program, config, config_path):
+    from kairu import client
+    add_deadline_soon(hours=100)
+    wait_for(lambda: watching(program), timeout=20)
+    assert client.pause_for_check(config) is True  # the monitors do not block the check
+    wait_for(lambda: not alive(program.pid))
+    client.resume_after_check(config, config_path, was_running=True)
+    back = client.GuardianClient(config, start_if_down=False)
+    program.pid = back.status()["pid"]
+    wait_for(lambda: watching(program), timeout=20)  # and they come back with Guardian
+
+
+def test_the_check_still_refuses_while_other_actions_run(program, config):
+    from kairu import client
+    program.client.run(Action("demo.count", {"seconds": 60, "quiet": True}))
+    with pytest.raises(Refused, match="running actions"):
+        client.pause_for_check(config)
+
+
+def test_status_says_starting_until_the_first_check_of_a_newly_approved_source(program, tmp_path, monkeypatch):
+    from pathlib import Path
+    from kairu.protect import actions
+    home = tmp_path / "home"  # on Windows tmp_path is inside AppData, which Kairu refuses to watch
+    home.mkdir()
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    folder = tmp_path / "Downloads"
+    folder.mkdir()
+    actions.watch_pc(str(program.data_dir), str(folder), devices=False, security=False)
+    said = kairu("protect", "status").stdout
+    assert "folders:   Starting" in said or "folders:   Active" in said, said
+    assert "devices:   Not set up" in said
