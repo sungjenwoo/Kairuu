@@ -235,3 +235,22 @@ def test_the_protector_starts_nothing_in_safe_mode(protector, guardian):
         clock[0] += 3600
         keeper.tick()
     assert service.started == []
+
+
+def test_the_check_can_pause_guardian_while_its_monitors_run(program, config, config_path):
+    from kairu import client
+    add_deadline_soon(hours=100)
+    wait_for(lambda: watching(program), timeout=20)
+    assert client.pause_for_check(config) is True  # the monitors do not block the check
+    wait_for(lambda: not alive(program.pid))
+    client.resume_after_check(config, config_path, was_running=True)
+    back = client.GuardianClient(config, start_if_down=False)
+    program.pid = back.status()["pid"]
+    wait_for(lambda: watching(program), timeout=20)  # and they come back with Guardian
+
+
+def test_the_check_still_refuses_while_other_actions_run(program, config):
+    from kairu import client
+    program.client.run(Action("demo.count", {"seconds": 60, "quiet": True}))
+    with pytest.raises(Refused, match="running actions"):
+        client.pause_for_check(config)
