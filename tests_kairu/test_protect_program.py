@@ -254,3 +254,13 @@ def test_the_check_still_refuses_while_other_actions_run(program, config):
     program.client.run(Action("demo.count", {"seconds": 60, "quiet": True}))
     with pytest.raises(Refused, match="running actions"):
         client.pause_for_check(config)
+
+
+def test_status_says_starting_until_the_first_check_of_a_newly_approved_source(program, tmp_path):
+    from kairu.protect import actions
+    folder = tmp_path / "Downloads"
+    folder.mkdir()
+    actions.watch_pc(str(program.data_dir), str(folder), devices=False, security=False)
+    said = kairu("protect", "status").stdout
+    assert "folders:   Starting" in said or "folders:   Active" in said, said
+    assert "devices:   Not set up" in said
