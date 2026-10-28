@@ -445,12 +445,16 @@ kairu/
   demo.py            the harmless counting action
   protect/           Guardian protection: the monitors and alerts for Gmail, deadlines, folders,
                      devices and Windows Security (PROTECTION.md)
+  link/              Kairu Link: messages with your phone through the Gate, pairing, the stand-in phone (LINK.md)
+  mission.py         Mission Mode: awake with the lid closed while charging, the lid setting always put back (LINK.md)
   cli.py             the kairu command
 tests_kairu/         the Guardian tests
 tools/check_guardian.py   install, run all tests, print a short summary
 .github/workflows/guardian.yml   the same check on Windows and Linux in GitHub Actions
 data/                guardian.db and audit.anchor, created on first run; protection.db and
-                     protect-gmail.key once protection is used; not in Git
+                     protect-gmail.key once protection is used; link.db and link-pc.key once a
+                     device is paired; mission-mode.json only while Mission Mode has the lid
+                     setting changed; not in Git
 ```
 
 ## Not built yet, and known limits

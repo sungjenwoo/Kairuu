@@ -3,6 +3,7 @@
 Kairu's Guardian safety core: policy tiers, approvals with a PIN, emergency stop, Safe Mode and a
 hash-chained audit log with an anchor. How it works and how to run it: GUARDIAN.md.
 Guardian protection (Phase J: monitors that watch and alert, never act): PROTECTION.md.
+Kairu Gate & Link and Mission Mode (Phase C: the phone's messages are requests only): LINK.md.
 
 ## The plan (locked 28 Oct 2026)
 
@@ -34,4 +35,8 @@ Guardian protection (Phase J: monitors that watch and alert, never act): PROTECT
 - Guardian's monitors (kairu/protect/) never act, approve or change rules; their only request to
   Guardian is `report`. They read Gmail with the read-only permission only, and never open links or
   attachments. Email text never leaves the PC and never goes into Guardian's audit log.
+- A Kairu Link message (kairu/link/) is a request, never an order: it is decided by Guardian like any
+  other, High still needs "yes" and the PIN typed at the PC, and no message may carry an approval.
+  Its words never go into Guardian's audit log (hashes only). The Guardian program never loads PyNaCl.
+- Mission Mode always puts the lid setting back, on every way it can end (LINK.md).
 - Run the checks before pushing: `python tools/check_guardian.py` (Windows: `py -3.12 tools\check_guardian.py`).
