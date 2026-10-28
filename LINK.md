@@ -10,8 +10,8 @@ Critical is still refused, whatever the phone says.
 **Mission Mode** keeps the PC awake with the lid closed while it charges, so it can answer the phone,
 and always puts your lid setting back.
 
-Built per *Staged Implementation Plan v1.4* (Phase C) and ADR-014, ADR-018 and ADR-023. Parts:
-C1 Link and pairing, C2 Mission Mode, C3 the queue.
+Built per *Staged Implementation Plan v1.5* (Phase C) and ADR-014, ADR-018, ADR-023 and ADR-025
+(the owner's Phase C decisions, 29 Oct 2026). Parts: C1 Link and pairing, C2 Mission Mode, C3 the queue.
 
 ## Set it up
 
@@ -45,7 +45,8 @@ sends. It is one file of plain Python:
 
 - **In a second terminal on this PC:** `kairu-link-test pair "kairu-pair:1:..." 123456 --name "Second terminal"`
   (copy the command `kairu device pair` prints).
-- **On your Android phone, with Termux:** `pkg install python`, copy `kairu\link\testclient.py` to the
+- **On your Android phone, with Termux** (from F-Droid; the Play Store's Termux is out of date):
+  `pkg install python`, copy `kairu\link\testclient.py` to the
   phone (for example through Google Drive or a USB cable, into Termux's home folder), then
   `python testclient.py pair "kairu-pair:1:..." 123456 --name "My phone"`. Type the long text
   exactly; it is easier to send it to yourself, for example in an email to your own address.
@@ -234,9 +235,10 @@ The timings through the real ntfy.sh come from the gate test above.
 
 - **The phone app** (Phase D): scanning the QR code, fingerprint approvals, notifications. Until then the
   stand-in phone is for tests, and High is approved only at the PC.
-- **Wake-up** (listed in the plan's Phase C): not built. A sleeping or switched-off PC cannot read the
-  Gate; Mission Mode keeps it awake instead, and messages wait in the queue. Waking a sleeping PC from
-  the internet (Wake-on-LAN through a home device, or timed wake-ups) needs a plan decision.
+- **Waking a sleeping PC**: not part of Phase C any more. The owner moved it to when the home Gate (an
+  old phone at home) exists (Plan v1.5, ADR-025): a sleeping or switched-off PC cannot read the Gate,
+  and waking it needs a device on the home network. Until then Mission Mode keeps the PC awake while it
+  charges, and messages wait in the queue.
 - **Missions** are acknowledged only: Mission Cards come with Phase B, missions with Phase I.
 - **Heat:** this PC gives no temperature (above); the CPU cap is a stand-in, not a measurement.
 - **Modern Standby:** whether this PC stays reachable with the lid closed is what the gate test shows.

@@ -7,9 +7,9 @@ Kairu Gate & Link and Mission Mode (Phase C: the phone's messages are requests o
 
 ## The plan (locked 28 Oct 2026)
 
-- The governing plan is `Kairu - Staged Implementation Plan v1.4.md`, built on the approved
+- The governing plan is `Kairu - Staged Implementation Plan v1.5.md` (29 Oct 2026; v1.4 is superseded), built on the approved
   `Kairu - Master Plan v2.0.md`. Decisions are in `Kairu - Architecture Decision Records.md`.
-  Order of authority: accepted ADRs, then Plan v1.4, then Master Plan v2.0, then the older documents.
+  Order of authority: accepted ADRs, then Plan v1.5, then Master Plan v2.0, then the older documents.
 - Build only the phase or part the owner approved with GO. Do not change the plan, an ADR or the
   build order without the owner's approval; propose the change instead.
 

@@ -2,6 +2,9 @@
 
 Oct 28, 2026 · @saitej
 
+> **Superseded on 29 Oct 2026 by *Kairu - Staged Implementation Plan v1.5* (ADR-025).** Kept for its
+> history; v1.5 governs. The text below is unchanged.
+
 > **This is Kairu's governing build plan (plan lock, 28 Oct 2026).** It puts the approved
 > *Kairu Master Plan v2.0* (27 Oct 2026) into the plan, records what is really built, and fixes the
 > order of work. v1.3.7 stays in the repository for its detail (tests, technologies, device and

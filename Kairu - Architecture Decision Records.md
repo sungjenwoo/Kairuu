@@ -1,9 +1,9 @@
 # Kairu — Architecture Decision Records
 
-Register updated Oct 28, 2026 (plan lock) · @saitej
+Register updated Oct 29, 2026 (ADR-025, Phase C decisions) · @saitej
 
 This is the central record of Kairu's design decisions. An accepted ADR overrides the other
-documents until they are updated (order of authority: *Staged Implementation Plan v1.4*, section 1).
+documents until they are updated (order of authority: *Staged Implementation Plan v1.5*, section 1).
 New decisions get the next number; an ADR is never edited to mean something else — it is
 superseded by a new one.
 
@@ -39,6 +39,7 @@ superseded by a new one.
 | ADR-022 | Build-order changes after approval | **Accepted** 27–28 Oct 2026 |
 | ADR-023 | Safety tiers and how High is approved | **Accepted** 27 Oct 2026 |
 | ADR-024 | Device and phone choices | **Accepted** 27 Oct 2026 |
+| ADR-025 | Phase C decisions (old messages and the queue, Mission Mode off, Guardian core changes, PyNaCl and segno; wake-up moved out of Phase C) | **Accepted** 29 Oct 2026 |
 
 The full wording of ADR-000 to ADR-011 (19 Oct 2026) is in the appendix. ADR-012's full wording is
 in the live register in Claude Docs; its decision was: The Agency personas as development-time
@@ -195,6 +196,45 @@ Mivi, Android 16, 6–8 GB RAM. Phone-Kairu listens for "Kairu" while charging o
 a button otherwise. SMS and WhatsApp first. A small offline phone model (about 1–3B, compressed),
 chosen in Phase D. One-time phone setup: "Allow restricted settings", microphone permission, no
 battery restriction.
+
+## ADR-025 — Phase C decisions
+
+**Decision (owner, 29 Oct 2026).** The four choices Phase C was built with (PR #7, LINK.md) are
+accepted as built:
+
+1. **Old messages and the queue.** Every Kairu Link message must reach the Gate within 5 minutes of
+   being signed. A command, status or call request must also be at most 5 minutes old when the PC
+   reads it: one that waited in the Gate is refused and never runs late, and the phone is told to send
+   it again. A mission, doubt or report may wait in the Gate for up to 12 hours (ntfy.sh keeps
+   messages that long) and is handled when Guardian next runs. Each message's nonce is kept for
+   13 hours, longer than any message can stay acceptable.
+2. **Mission Mode off needs no PIN.** `kairu mission-mode off` ends the running `mission_mode.on`
+   action, and putting the lid setting back is Guardian's own duty (ADR-018: "always reverted"), so
+   turning it off, a stop and every restore never wait for a PIN. Turning it on stays High.
+3. **Two Guardian core changes.** The details of a request that came in a Kairu Link message are
+   recorded in the audit log only as a hash (`Action.private`); this is about logging only, never part
+   of a decision or of what an approval covers. The runner tells Guardian when any action has ended,
+   after the end is recorded (`Runner.on_end`), so Guardian can put the lid setting back; it is never
+   called while a stop is under way.
+4. **Two dependencies.** PyNaCl (libsodium's Ed25519 signatures and X25519 encryption) and segno (the
+   pairing QR code in the terminal). Only the Link's own processes and `kairu device pair` load them,
+   never the Guardian program.
+
+**Also decided (owner, 29 Oct 2026): waking a sleeping PC moves out of Phase C**, to when the home Gate
+exists (an old phone at home, ADR-018). A sleeping PC cannot read a relay on the internet, and waking it
+needs a device on the home network to do it. Until then Mission Mode keeps the PC awake while it
+charges, and messages wait in the Gate's queue.
+
+**Why.** The owner's Phase C brief asked both for "older than 5 minutes is refused" and for a queue that
+is read after Guardian starts; (1) keeps both without letting a delayed command run. (2) keeps the
+undoing of a High change free of any approval, so it can never be blocked. (3) and (4) are what the
+brief's "log hashes, not content", "ALWAYS restore" and "sign with Ed25519, encrypt with X25519"
+needed, with the smallest change to Guardian. Wake-up depends on hardware at home that does not exist yet.
+
+**Consequences.** *Staged Implementation Plan v1.5* records Phase C without wake-up and adds the line
+"Wake a sleeping PC: with the home Gate (old phone at home)". LINK.md lists wake-up under "Not built yet"
+with this ADR. A limit stays as LINK.md states it: the Gate's time is not signed, so a dishonest relay
+could hold back a mission (never a command) for up to 12 hours; it still cannot read, change or forge it.
 
 ---
 
