@@ -91,6 +91,47 @@ def parent_pid(pid: int) -> int:
     return int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1])
 
 
+def children(pid: int) -> list[int]:
+    """The processes this one started (on Windows a venv's python.exe is a small starter, the real Python its child)."""
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        class Entry(ctypes.Structure):
+            _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                        ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                        ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                        ("pcPriClassBase", wintypes.LONG), ("dwFlags", wintypes.DWORD), ("szExeFile", wintypes.WCHAR * 260)]
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        snapshot, found = kernel32.CreateToolhelp32Snapshot(0x2, 0), []
+        try:
+            entry = Entry(dwSize=ctypes.sizeof(Entry))
+            more = kernel32.Process32FirstW(wintypes.HANDLE(snapshot), ctypes.byref(entry))
+            while more:
+                if entry.th32ParentProcessID == pid:
+                    found.append(entry.th32ProcessID)
+                more = kernel32.Process32NextW(wintypes.HANDLE(snapshot), ctypes.byref(entry))
+        finally:
+            kernel32.CloseHandle(wintypes.HANDLE(snapshot))
+        return found
+    found = []
+    for stat in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            if int(stat.read_text().rsplit(")", 1)[1].split()[1]) == pid:
+                found.append(int(stat.parent.name))
+        except (OSError, ValueError, IndexError):
+            pass
+    return found
+
+
+def family_memory_mib(pid: int) -> tuple[float, float]:
+    """memory_mib of a process and the processes it started, added up."""
+    readings = [memory_mib(member) for member in [pid, *children(pid)]]
+    return sum(now for now, _ in readings), sum(peak for _, peak in readings)
+
+
 def memory_mib(pid: int) -> tuple[float, float]:
     """(working set now, peak working set) of a process, in MiB. Linux: VmRSS and VmHWM."""
     if sys.platform == "win32":

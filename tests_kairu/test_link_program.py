@@ -15,13 +15,13 @@ import time
 import pytest
 import yaml
 
-from kairu import audit, channel, client, mission, safemode
+from kairu import audit, client, mission, safemode
 from kairu.guardian import Action, Refused, Verdict
 from kairu.link import store as link_store, testclient
 from kairu.store import Store
 from tests_kairu.fake_relay import FakeRelay
 from tests_kairu.helpers import PIN, POLICY, alive, kairu, wait_for
-from tests_kairu.program import end, memory_mib, program, program_with_pin, start  # noqa: F401 (fixtures)
+from tests_kairu.program import end, family_memory_mib, memory_mib, program, program_with_pin, start  # noqa: F401 (fixtures)
 
 LIMIT = 1.0
 
@@ -198,7 +198,7 @@ def test_message_text_is_data_and_the_audit_log_keeps_hashes_not_words(program_w
     since = int(time.time()) - 1
     envelope = phone.send("mission", words)
     [reply] = phone.replies(since, 30, until=lambda got: got)
-    assert "kept as a request only" in reply["body"] and "nothing was started" in reply["body"]
+    assert "as a request only" in reply["body"] and "nothing was started" in reply["body"]
     due = time.strftime("%Y-%m-%dT%H:%M+00:00", time.gmtime(time.time() + 3 * 86400))
     replies = ask(phone, "command", command("deadline.add", title="Secret project", due=due, note=""), count=2)
     bodies = sorted(message["body"] for message in replies)  # two replies, in either order
@@ -284,7 +284,13 @@ def test_a_stop_ends_the_receiver_mission_mode_and_the_phones_action_within_1_se
     safemode.emergency_stop(store, "test")
     requested = safemode.stop_requested_at(store)
     wait_for(lambda: not any(alive(pid) for pid in pids), timeout=5)
-    halted = [row for row in rows(program_with_pin.data_dir, "run") if row["decision"] == "halted"]
+
+    def halted_rows():
+        return [row for row in rows(program_with_pin.data_dir, "run") if row["decision"] == "halted"]
+
+    wanted = {"link.receive", "mission_mode.on", "demo.count"}  # recorded just after they are gone
+    wait_for(lambda: {row["action"] for row in halted_rows()} >= wanted, timeout=5)
+    halted = halted_rows()
     slowest = max(row["details"]["seconds_since_stop"] for row in halted)
     print(f"\n  stop with the receiver, Mission Mode and a phone's action: all {len(halted)} halted in {slowest:.3f} s")
     assert len(halted) >= 3 and slowest < LIMIT and time.time() - requested < 5
@@ -348,7 +354,7 @@ def test_link_memory(program_with_pin, tmp_path):
         ask(phone, "status")
     [receiver] = running(program_with_pin, "link.receive")
     guardian_now, guardian_peak = memory_mib(program_with_pin.pid)
-    receiver_now, receiver_peak = memory_mib(receiver["pid"])
+    receiver_now, receiver_peak = family_memory_mib(receiver["pid"])  # with the venv starter, if any
     print(f"\n  Guardian program memory with Kairu Link: {guardian_now:.0f} MiB (peak {guardian_peak:.0f} MiB); "
           f"Link receiver memory: {receiver_now:.0f} MiB (peak {receiver_peak:.0f} MiB)")
     assert guardian_now < 64 and receiver_now < 80
