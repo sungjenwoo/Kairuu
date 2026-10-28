@@ -1,9 +1,13 @@
-"""A secret kept on this PC only: the Gmail sign-in key (data/protect-gmail.key).
+"""A secret kept on this PC only: the Gmail sign-in key (data/protect-gmail.key), and the Kairu Link keys.
 
 On Windows it is sealed with DPAPI for your Windows account, like the audit anchor: another
 account, or a copy taken to another PC, cannot read it. On Linux the file is readable by you only
 (mode 600). It is written atomically. Nothing in Kairu shows it: showing a key is Critical
 (credentials.reveal) and always refused.
+
+`purpose` is mixed into the seal (DPAPI's extra entropy), so a file sealed for one purpose (the
+Link's keys, kairu/link/keys.py) cannot be read as another (the Gmail key). The default is the Gmail
+key's, as before.
 
 The limit is the same as for the anchor (GUARDIAN.md): a program already running as you could
 ask Windows to unseal it.
@@ -21,10 +25,10 @@ class SealBroken(Exception):
     pass
 
 
-def write(path: Path, secret: dict) -> None:
+def write(path: Path, secret: dict, purpose: bytes = ENTROPY) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = _seal(json.dumps(secret).encode())
+    data = _seal(json.dumps(secret).encode(), purpose)
     temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600)
     try:
@@ -37,7 +41,7 @@ def write(path: Path, secret: dict) -> None:
     os.replace(temp, path)
 
 
-def read(path: Path) -> dict | None:
+def read(path: Path, purpose: bytes = ENTROPY) -> dict | None:
     """The secret, or None if there is none. Raises SealBroken if the file cannot be unsealed."""
     try:
         raw = Path(path).read_bytes()
@@ -46,7 +50,7 @@ def read(path: Path) -> dict | None:
     if sys.platform != "win32" and Path(path).stat().st_mode & 0o077:
         raise SealBroken(f"other users can read {Path(path).name}; delete it and connect again")
     try:
-        secret = json.loads(_unseal(raw))
+        secret = json.loads(_unseal(raw, purpose))
     except (ValueError, OSError) as error:
         raise SealBroken(f"{Path(path).name} could not be read ({error})") from None
     if not isinstance(secret, dict):
@@ -62,15 +66,15 @@ def delete(path: Path) -> bool:
         return False
 
 
-def _seal(data: bytes) -> bytes:
-    return _dpapi(data, protect=True) if sys.platform == "win32" else data
+def _seal(data: bytes, purpose: bytes = ENTROPY) -> bytes:
+    return _dpapi(data, protect=True, purpose=purpose) if sys.platform == "win32" else data
 
 
-def _unseal(data: bytes) -> bytes:
-    return _dpapi(data, protect=False) if sys.platform == "win32" else data
+def _unseal(data: bytes, purpose: bytes = ENTROPY) -> bytes:
+    return _dpapi(data, protect=False, purpose=purpose) if sys.platform == "win32" else data
 
 
-def _dpapi(data: bytes, protect: bool) -> bytes:
+def _dpapi(data: bytes, protect: bool, purpose: bytes = ENTROPY) -> bytes:
     """CryptProtectData / CryptUnprotectData for the current Windows user, through ctypes."""
     import ctypes
     from ctypes import wintypes
@@ -90,7 +94,7 @@ def _dpapi(data: bytes, protect: bool) -> bytes:
     function.restype = wintypes.BOOL
     kernel32.LocalFree.argtypes = (ctypes.c_void_p,)
     kernel32.LocalFree.restype = ctypes.c_void_p
-    (source, keep1), (entropy, keep2), result = blob(data), blob(ENTROPY), Blob()
+    (source, keep1), (entropy, keep2), result = blob(data), blob(purpose), Blob()
     if not function(ctypes.byref(source), "Kairu protection key" if protect else None, ctypes.byref(entropy), None, None,
                     0x1, ctypes.byref(result)):
         raise OSError(f"Windows could not {'seal' if protect else 'unseal'} the key (error {ctypes.get_last_error()})")
