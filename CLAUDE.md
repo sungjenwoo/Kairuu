@@ -2,6 +2,7 @@
 
 Kairu's Guardian safety core: policy tiers, approvals with a PIN, emergency stop, Safe Mode and a
 hash-chained audit log with an anchor. How it works and how to run it: GUARDIAN.md.
+Guardian protection (Phase J: monitors that watch and alert, never act): PROTECTION.md.
 
 ## Rules for Claude Code
 
@@ -22,4 +23,7 @@ hash-chained audit log with an anchor. How it works and how to run it: GUARDIAN.
 - Keep memory use low. Prefer the standard library and ctypes; before adding a dependency, say
   why it is needed.
 - The voice and research prototype is not part of this branch; Kairu does not import it.
+- Guardian's monitors (kairu/protect/) never act, approve or change rules; their only request to
+  Guardian is `report`. They read Gmail with the read-only permission only, and never open links or
+  attachments. Email text never leaves the PC and never goes into Guardian's audit log.
 - Run the checks before pushing: `python tools/check_guardian.py` (Windows: `py -3.12 tools\check_guardian.py`).

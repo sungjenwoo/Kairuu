@@ -19,7 +19,7 @@ test = ["pytest>=8"]
 kairu = "kairu.cli:main"
 
 [tool.setuptools]
-packages = ["kairu"]  # only Kairu; the voice prototype, where present, is not part of this package
+packages = ["kairu", "kairu.protect"]  # only Kairu; the voice prototype, where present, is not part of this package
 
 [tool.pytest.ini_options]  # used where there is no pytest.ini (the voice prototype's branches have one)
 testpaths = ["tests_kairu"]

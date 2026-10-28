@@ -12,12 +12,19 @@ Every message is checked before Guardian looks at it. A message that is not a JS
 most 16 KiB, names an unknown request, lacks a field, has a field of the wrong type, or has any
 field beyond those listed in REQUESTS (a "tier", an "override", a "verdict" or a "target" of its
 own) is refused with "deny", and recorded in the audit log. Guardian keeps running whatever arrives.
+
+Protection (Phase J): Guardian's monitors run as the action protect.watch. With protect.enabled in
+config.yaml, Guardian starts it by itself (Protector, below): when Guardian starts, after a resume,
+and again after a crash, waiting longer each time. A monitor's only request is `report`: one alert's
+number, source, kind, severity and fingerprint, from fixed lists (kairu/protect/kinds.py). Guardian
+writes it to the audit log and shows a tray pop-up; it grants nothing and runs nothing.
 """
 
 import argparse
 import json
 import math
 import os
+import re
 import signal
 import sys
 import threading
@@ -27,6 +34,7 @@ from pathlib import Path
 
 from kairu import audit, autostart, channel, config as kairu_config, executors, hotkey, pin as kairu_pin, safemode, session
 from kairu.guardian import Action, Approval, Guardian, Refused
+from kairu.protect import kinds
 from kairu.runner import Run, Runner
 from kairu.store import MissingDatabase
 
@@ -43,7 +51,13 @@ REQUESTS = {  # request -> its fields and their types; a field marked optional m
     "reanchor": YES_PIN,
     "status": {},
     "quit": {},
+    "report": {"source": str, "kind": str, "severity": str, "alert": int, "fingerprint": str},
 }
+FINGERPRINT = re.compile(r"[0-9a-f]{64}")
+WATCH = "protect.watch"
+POPUP_MERGE_SECONDS = 20  # tray pop-ups this close together become one
+RETRY_SECONDS = (30, 120, 600, 1800)  # waits before starting protect.watch again after it failed; the last repeats
+SETTLED_SECONDS = 600  # a protect.watch that ran this long before failing starts the waits again from the first
 LONGEST_TEXT = 2000  # characters in any one field
 MOST_DETAILS = 50
 MOST_RUNNING = 8  # actions running at once
@@ -85,7 +99,7 @@ def parse(body: bytes) -> dict:
             _check_details(name, value)
         elif kind is int:
             if type(value) is not int or not 0 < value < 2**31:
-                raise BadMessage(f"{name}: {field} must be a run number")
+                raise BadMessage(f"{name}: {field} must be a {'run' if field == 'run' else 'whole'} number")
         elif type(value) is not str:
             raise BadMessage(f"{name}: {field} must be text")
         elif len(value) > LONGEST_TEXT:
@@ -152,10 +166,22 @@ class Service:
         self.keeper: hotkey.Keeper | None = None  # Ctrl+Alt+K, when this Service is the Guardian program's
         self.tray = None  # the tray icon (Windows), likewise
         self.quit_requested = False
+        self._runs_lock = threading.Lock()  # the Protector starts protect.watch from its own thread
+        self._popups: list[float] = []  # when recent tray pop-ups were shown
+
+    def supplied(self) -> dict:
+        """What Guardian fills in itself for an action's `supplied` arguments: from its own config.yaml, never a request."""
+        cfg = self.guardian.config
+        return {"data_dir": str(cfg.data_dir), "check_seconds": cfg.protect_check_seconds,
+                "gmail_seconds": cfg.protect_gmail_seconds}
 
     def close(self, why: str = "Guardian quit") -> None:
         """End every action still running, with all its programs."""
+        if self.protector:
+            self.protector.close()  # first, so nothing starts the monitors again while Guardian ends
         self.runner.close(why)
+
+    protector = None  # the Protector, when protect.enabled
 
     def answer(self, body: bytes) -> dict:
         try:
@@ -190,22 +216,55 @@ class Service:
         return decision_reply(self.guardian.authorize(Action(action, details or {}), offered))
 
     def _run(self, action, details=None, approval=None):
-        """Decide, then start the action's own code with exactly these details. Kairu never names the code."""
+        """Decide, then start the action's own code with exactly these details. Kairu never names the code.
+
+        Arguments the executor lists as `supplied` come from Guardian's own settings, after the details.
+        """
         details = details or {}
         executor = executors.EXECUTORS.get(action)
-        problem = (f"Guardian has no code that performs {action!r}, so it runs nothing" if executor is None
-                   else executors.argument_problem(action, executor, details))
-        if not problem and len(self.runner.running()) >= MOST_RUNNING:
-            problem = f"{MOST_RUNNING} actions are already running; wait for one to end"
-        if problem:  # refused before the decision, so an approval is not spent on it
-            audit.record(self.store, "run", action, "refused", reason=problem, details=details)
-            raise Refused(problem)
-        offered = Approval(approval, action, 0.0) if approval is not None else None  # only the token is trusted
-        run = self.runner.run(Action(action, details), executor.target, offered, **details)  # authorizes first
-        self.runs[run.run_id] = run
-        for old in [old for old in self.runs.values() if old.outcome][:max(0, len(self.runs) - REMEMBERED_RUNS)]:
-            del self.runs[old.run_id]
+        with self._runs_lock:
+            problem = (f"Guardian has no code that performs {action!r}, so it runs nothing" if executor is None
+                       else executors.argument_problem(action, executor, details))
+            running = self.runner.running()
+            if not problem and executor.single and any(run.action == action for run in running):
+                problem = f"{action} is already running"
+            if not problem and len(running) >= MOST_RUNNING:
+                problem = f"{MOST_RUNNING} actions are already running; wait for one to end"
+            if problem:  # refused before the decision, so an approval is not spent on it
+                audit.record(self.store, "run", action, "refused", reason=problem, details=details)
+                raise Refused(problem)
+            offered = Approval(approval, action, 0.0) if approval is not None else None  # only the token is trusted
+            supplied = self.supplied()
+            arguments = {**details, **{name: supplied[name] for name in executor.supplied}}
+            run = self.runner.run(Action(action, details), executor.target, offered, **arguments)  # authorizes first
+            self.runs[run.run_id] = run
+            for old in [old for old in self.runs.values() if old.outcome][:max(0, len(self.runs) - REMEMBERED_RUNS)]:
+                del self.runs[old.run_id]
         return {"verdict": "ok", "run": run.run_id, "pid": run.process.pid}
+
+    def _report(self, source, kind, severity, alert, fingerprint):
+        """A monitor's report of one alert: recorded, and shown in the tray. It grants nothing and runs nothing."""
+        if source not in kinds.SOURCES or kind not in kinds.KINDS or severity not in kinds.SEVERITIES:
+            raise Refused(self.refuse(f"report: not a known source, kind or severity ({source[:20]!r}, {kind[:30]!r}, "
+                                      f"{severity[:10]!r})", "report")["reason"])
+        if not FINGERPRINT.fullmatch(fingerprint):
+            raise Refused(self.refuse("report: the fingerprint must be 64 hex digits", "report")["reason"])
+        audit.record(self.store, "alert", f"protect.{source}", kind, severity=severity, alert=alert, fingerprint=fingerprint)
+        if severity != "info":
+            self.popup(kinds.KINDS[kind], severity)
+        return {"verdict": "ok"}
+
+    def popup(self, title: str, severity: str) -> None:
+        """The tray pop-up for an alert (Windows). Several within a short time become one: "3 new alerts"."""
+        now = time.monotonic()
+        self._popups = [moment for moment in self._popups if now - moment < POPUP_MERGE_SECONDS] + [now]
+        many = len(self._popups)
+        heading = f"Kairu: {title}" if many == 1 else f"Kairu: {many} new alerts"
+        self.last_popup = [heading, "Run `kairu alerts` to see what was found. Kairu changed nothing."]
+        if self.tray is not None:
+            self.tray.notify(*self.last_popup, warning=severity == "high" or many > 1)
+
+    last_popup: list | None = None  # what the last pop-up said (shown in the tray on Windows)
 
     def _run_status(self, run):
         known = self.runs.get(run)
@@ -254,6 +313,8 @@ class Service:
         return {"verdict": "ok", **state, "running": running, "pid": os.getpid(),
                 "hotkey": self.keeper.state if self.keeper else "not held by this Guardian",
                 "tray": self.tray.status if self.tray else "Windows only",
+                "last_popup": self.last_popup, "tray_popup": list(self.tray.last_popup or []) if self.tray else None,
+                "protect": "on" if self.protector else "off",
                 "shutdown_level": session.shutdown_level() if sys.platform == "win32" else None,
                 "channel": self.server.address if self.server else ""}
 
@@ -263,6 +324,71 @@ class Service:
         if self.server:
             self.server.stop()
         return {"verdict": "ok"}
+
+
+class Protector:
+    """With protect.enabled in config.yaml: keeps Guardian's monitors (protect.watch) running.
+
+    It starts them when Guardian starts in normal mode and when Safe Mode ends (`kairu resume`).
+    After they fail, it starts them again after 30 s, 2 min, 10 min, then every 30 min. When they end
+    by themselves (nothing to watch) or are halted (a stop, or `end`), it waits: for a resume, or
+    for `kairu protect start` and the commands that give them something to watch. In Safe Mode it
+    starts nothing. Every start goes through Guardian's decision and audit log, like any action.
+    """
+
+    POLL = 1.0
+
+    def __init__(self, service: "Service", log=print):
+        self.service, self.log = service, log
+        self._closed = threading.Event()
+        self._thread = threading.Thread(target=self._loop, name="kairu-protector", daemon=True)
+        self._failures, self._next, self._watch, self._since, self._was_safe = 0, 0.0, None, 0.0, None
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def close(self) -> None:
+        self._closed.set()
+        if self._thread.is_alive() and threading.current_thread() is not self._thread:
+            self._thread.join(5)
+
+    def _loop(self) -> None:
+        while not self._closed.wait(self.POLL):
+            try:
+                self.tick()
+            except Exception as error:  # keep watching over the monitors whatever happens
+                self.log(f"protector: {type(error).__name__}: {error}")
+
+    def tick(self) -> None:
+        service, now = self.service, time.monotonic()
+        safe = safemode.is_safe(service.store)
+        if self._was_safe and not safe:  # resumed: start the monitors again now
+            self._next, self._failures = 0.0, 0
+        self._was_safe = safe
+        running = [run for run in service.runner.running() if run.action == WATCH]
+        if running:
+            if self._watch is not running[0]:
+                self._watch, self._since = running[0], now  # also one started with `kairu protect start`
+            return
+        if self._watch is not None:  # it ended
+            outcome, ran, self._watch = self._watch.outcome, now - self._since, None
+            if outcome == "failed":
+                self._failures = 1 if ran > SETTLED_SECONDS else self._failures + 1
+                wait = RETRY_SECONDS[min(self._failures, len(RETRY_SECONDS)) - 1]
+                self._next = now + wait
+                self.log(f"protect.watch failed after {ran:.0f} s; Guardian starts it again in {wait} s")
+            else:  # finished: nothing to watch; halted: a stop or `end`
+                self._next = math.inf
+        if safe or now < self._next or service.quit_requested or self._closed.is_set():
+            return
+        try:
+            started = service._run(WATCH)
+        except Refused as refusal:
+            self._next = now + 60
+            self.log(f"protect.watch was not started: {refusal}")
+            return
+        # followed from here, even if it ends before the next look
+        self._watch, self._since, self._next = service.runs.get(started["run"]), now, math.inf
 
 
 class OneGuardian:
@@ -453,8 +579,12 @@ def _run(cfg, server: channel.Server, one: OneGuardian) -> int:
                                     lifetime.ending, lifetime.take_back, tray, log)
     window.start()
     signal.signal(signal.SIGTERM, lambda signum, frame: lifetime.interrupt("ended by a signal (kill)"))
+    if cfg.protect_enabled:
+        service.protector = Protector(service, log)
+        service.protector.start()
     log(f"running as process {os.getpid()} on {server.address}; Ctrl+Alt+K: {service.keeper.state}; "
-        f"told early at the end of the session: {early}; tray: {tray.status if tray else 'Windows only'}")
+        f"told early at the end of the session: {early}; tray: {tray.status if tray else 'Windows only'}; "
+        f"protection: {'on' if cfg.protect_enabled else 'off'}")
     try:
         server.serve(service.answer, service.refuse)
     finally:

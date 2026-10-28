@@ -49,6 +49,33 @@ actions:
     feature: voice
     description: Read an answer aloud on this PC
 
+  # Low: Guardian protection (Phase J). The monitors see and report; they cannot act or approve.
+  protect.watch:
+    tier: Low
+    read_only: true
+    description: Run Guardian's monitors, which watch the sources you connected (read-only) and raise alerts
+  protect.pause:
+    tier: Low
+    description: Pause watching one source, or all, within what you already approved
+  protect.resume:
+    tier: Low
+    description: Watch a paused source again, within what you already approved
+  protect.disconnect_email:
+    tier: Low
+    description: Remove Kairu's access to your Gmail and delete its key on this PC
+  protect.remove_folder:
+    tier: Low
+    description: Stop watching a folder
+  alerts.dismiss:
+    tier: Low
+    description: Mark an alert done, or a false alarm (kept as your report; it never changes a rule)
+  deadline.add:
+    tier: Low
+    description: Add a deadline to your own list, for reminders
+  deadline.remove:
+    tier: Low
+    description: Take a deadline off your list, so no more reminders come
+
   # Medium
   files.write:
     tier: Medium
@@ -68,14 +95,23 @@ actions:
   message.send:
     tier: High
     description: Send an email or message for you
-  money.spend:
+  protect.watch_pc:
     tier: High
-    description: Spend money or make a purchase
-  security.change:
+    description: Watch this PC, read-only - a folder such as Downloads, the devices plugged in, and whether Windows Security is on
+  protect.add_folder:
     tier: High
-    description: Change a security setting
+    description: Watch one more folder for risky new files (read-only; system and private folders are refused)
+  protect.connect_email:
+    tier: High
+    description: Give Kairu read-only access to your Gmail (you sign in on Google's own page; Kairu never sees your password)
 
-  # Critical
+  # Critical (Master Plan v2.0: money, banking and security settings are always blocked)
+  money.spend:
+    tier: Critical
+    description: Spend money, pay, make a purchase or use a banking or payment app
+  security.change:
+    tier: Critical
+    description: Change a security setting
   credentials.reveal:
     tier: Critical
     description: Show, copy or send a password, key or token
