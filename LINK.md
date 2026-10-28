@@ -216,11 +216,16 @@ your own network shows only the same envelopes.
 
 ## Measured while building (28 Oct 2026)
 
-On the owner's PC (i5-1135G7, 7.7 GB, Windows 11), with a stand-in relay on the PC:
+`tools/check_guardian.py` on the owner's PC (i5-1135G7, 7.7 GB, Windows 11), with a stand-in relay on
+the PC: 351 passed, 0 failed. GitHub's CI: Windows 351 passed, Linux 335 passed.
 
-- the phone's `status` to the PC's reply: about 2 seconds (most of it starting the `link.send` process);
-- the receiver (`link.receive`, with PyNaCl and HTTPS to ntfy.sh loaded): about 30 MiB;
-- the Guardian program does not load PyNaCl (a test checks it);
+- the phone's `status` to the PC's reply: **0.42 s** (CI: 0.44 s Windows, 0.16 s Linux); most of it is
+  starting the `link.send` process;
+- a stop with the receiver, Mission Mode and an action the phone started all running: all halted in
+  **0.12 s**, and the lid setting back right after;
+- the Guardian program with Kairu Link: **34 MiB** (98 MiB for a moment during a PIN check, as before);
+  it never loads PyNaCl (a test checks it);
+- the receiver (`link.receive`, with PyNaCl and HTTPS loaded): **31 MiB** (26 MiB on Linux);
 - the stand-in phone's own crypto: about 6 ms to sign, 9 ms to encrypt a message.
 
 The timings through the real ntfy.sh come from the gate test above.
