@@ -256,8 +256,12 @@ def test_the_check_still_refuses_while_other_actions_run(program, config):
         client.pause_for_check(config)
 
 
-def test_status_says_starting_until_the_first_check_of_a_newly_approved_source(program, tmp_path):
+def test_status_says_starting_until_the_first_check_of_a_newly_approved_source(program, tmp_path, monkeypatch):
+    from pathlib import Path
     from kairu.protect import actions
+    home = tmp_path / "home"  # on Windows tmp_path is inside AppData, which Kairu refuses to watch
+    home.mkdir()
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
     folder = tmp_path / "Downloads"
     folder.mkdir()
     actions.watch_pc(str(program.data_dir), str(folder), devices=False, security=False)
