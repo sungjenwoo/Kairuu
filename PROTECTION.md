@@ -1,12 +1,13 @@
-# Kairu Guardian protection (Phase J, part J1)
+# Kairu Guardian protection (Phase J, parts J1 and J2)
 
-Guardian's monitors watch your Gmail, read-only, and your deadlines, and raise clear alerts. They
-can see; they cannot act. They never send, delete, move or mark an email, never open a link or an
-attachment, never approve anything and never change a rule. Everything is checked on this PC with
-fixed rules (no AI model, low memory); no email text leaves your PC.
+Guardian's monitors watch your Gmail (read-only), your deadlines, your Downloads folder, the devices
+plugged into your PC and Windows Security, and raise clear alerts. They can see; they cannot act.
+They never send, delete, move or mark an email, never open, run, move or delete a file, never block a
+device or change a security setting, never approve anything and never change a rule. Everything is
+checked on this PC with fixed rules (no AI model, low memory); nothing they read leaves your PC.
 
-This is part J1 of the Phase J plan. J2 adds folders (Downloads), new devices and Windows Security
-status; J3 adds phone notifications, with the phone app (Phase D).
+J1 is email and deadlines; J2 is this PC (folders, devices, Windows Security). J3, phone
+notifications, comes with the phone app (Phase D).
 
 ## Set it up
 
@@ -97,6 +98,24 @@ Kairu protection
   automatic: on (protect.enabled in config.yaml: Guardian starts the monitors by itself)
 ```
 
+### 5. Watch this PC (J2, 1 minute)
+
+```
+kairu protect setup-pc
+```
+
+Kairu lists what it will watch, then asks for `yes` and your PIN (High tier):
+
+- your **Downloads** folder (found where Windows keeps it, also under OneDrive): new programs and
+  disguised files. Kairu sees only file names, sizes and times; it never opens a file.
+- **devices**: a USB or other device this PC has never seen.
+- **Windows Security**: the firewall or the antivirus being turned off.
+
+The first check only learns what is there now, so files and devices you already have give no alerts.
+Plug in nothing new during that first minute. `kairu protect status` then shows `folders`,
+`devices` and `security` as Active. `kairu protect add-folder PATH` watches one more folder (up to 5;
+system and private folders, your whole home folder and Kairu's own data are refused).
+
 ## Commands
 
 | Command | What it does |
@@ -106,8 +125,11 @@ Kairu protection
 | `kairu alerts dismiss N` | Mark it done. `--false-alarm` if it was wrong: kept as your report; it never changes a rule by itself |
 | `kairu protect status` | The monitors, each source (Active, Paused, Disconnected, Permission removed, Not set up), new alerts |
 | `kairu protect start` | Start the monitors now. Guardian normally does this itself |
-| `kairu protect pause [gmail\|deadlines\|all]` | Stop watching until you resume. Shown as Paused, never as watched |
-| `kairu protect resume [gmail\|deadlines\|all]` | Watch again |
+| `kairu protect pause [SOURCE]` | Stop watching `gmail`, `deadlines`, `folders`, `devices`, `security`, or `all` until you resume. Shown as Paused, never as watched |
+| `kairu protect resume [SOURCE]` | Watch again |
+| `kairu protect setup-pc [--folder PATH]` | Watch Downloads (or that folder), devices and Windows Security (High tier: `yes` and your PIN) |
+| `kairu protect add-folder PATH` | Watch one more folder (High tier) |
+| `kairu protect remove-folder PATH` | Stop watching a folder |
 | `kairu protect connect-gmail FILE` | Read-only Gmail (High tier: `yes` and your PIN) |
 | `kairu protect disconnect-gmail` | Cancel the key at Google and delete it here |
 | `kairu deadline add TITLE DATE [TIME]` | A deadline: `2026-11-05`, `05/11/2026`, `5 Nov` or `tomorrow`; time `18:00` or `6pm` (default 11:59 pm) |
@@ -124,7 +146,14 @@ Kairu protection
 | Deadline found in an email | "submit by 30/10", "registrations close tomorrow 6 pm". Read day first (05/11 is 5 November); if it could be read both ways, the alert says so. Not from Promotions or Social, and never from a suspected phishing email | no |
 | Deadline coming up | 3 days, 1 day and 3 hours before each deadline, once each | yes |
 | Deadline passed | Once, then the deadline closes | no |
-| Protection degraded | Gmail could not be reached 3 times in a row, or its permission was removed | yes |
+| A program was downloaded | A new program, script, installer or disk image (.exe, .msi, .bat, .iso, ...) in a watched folder, with the website it came from when Windows recorded it | yes |
+| Disguised file (high) | A new file whose name hides what it is: `invoice.pdf.exe`, a hidden character that reverses its letters, or spaces before `.exe` | yes |
+| Many files changed at once (high) | 40 or more existing files in a watched folder changed, vanished or were renamed within one check, as ransomware does | yes |
+| New device connected | A USB drive, phone, mouse or other device this PC has never seen | yes |
+| New keyboard connected (high) | A keyboard this PC has never seen: a gadget pretending to be a keyboard can type commands by itself | yes |
+| Windows protection is off (high) | Windows Security reports the firewall or the antivirus as off or not working | yes |
+| Windows protection is back on | It is on again | no |
+| Protection degraded | Gmail could not be reached 3 times in a row, its permission was removed, or a PC check failed 3 times in a row | yes |
 | Not monitored from ... to ... | The monitors were not running for a while (PC off, Guardian not running, a stop). Gmail is caught up from where it stopped, and those alerts say "found late" | no |
 
 Phishing signs and their points (3 strong, 2 medium, 1 mild): the sender's name names a company
@@ -142,7 +171,7 @@ means only that nothing was found in the sources being watched; Kairu never call
 
 ## The gate test (about 20 minutes)
 
-Parts 1, 2, 4, 5 and 6 test J1. Part 3 (an unknown new device) comes with J2.
+Parts 1 to 6 test J1 and J2; part 7 is J2's file check. Part 3 needs `kairu protect setup-pc` first.
 
 1. **A test phishing email.** Send an email to your Gmail, from another account or from the same
    one to itself, with:
@@ -160,7 +189,9 @@ Parts 1, 2, 4, 5 and 6 test J1. Part 3 (an unknown new device) comes with J2.
 2. **A deadline tomorrow.** `kairu deadline add "Hackathon submission" tomorrow 18:00`. Within a
    minute: a pop-up **Kairu: Deadline coming up**, and `kairu alerts` shows
    `Due tomorrow at 6:00 pm: Hackathon submission`.
-3. **An unknown new device**: with J2.
+3. **An unknown new device.** Plug in a USB drive (or a phone with a cable, or a mouse) this PC has
+   never had. Within a minute: a pop-up **Kairu: New device connected**, and `kairu alerts` shows
+   `New device connected: ...` with its name. Unplug it and plug it in again: no second alert.
 4. **A gap.** Shut the PC down for an hour, start it and sign in. Within a few minutes
    `kairu alerts --all` shows `Not monitored from ... to ...`, and any email from that hour that
    raised an alert says "found late".
@@ -170,6 +201,16 @@ Parts 1, 2, 4, 5 and 6 test J1. Part 3 (an unknown new device) comes with J2.
    seconds `kairu protect status` shows the monitors running again.
 6. **Nothing changed.** Open Gmail: Kairu moved, deleted, sent and marked nothing. An email you
    have not opened is still unread.
+7. **A disguised file.** In PowerShell:
+
+   ```
+   New-Item "$((New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path)\test.pdf.exe"
+   ```
+
+   Or create an empty text file in Downloads and rename it to `test.pdf.exe` (with file
+   extensions shown in File Explorer: **View**, **Show**, **File name extensions**). Within a minute:
+   a pop-up and a HIGH alert `Disguised file: test.pdf.exe`. The file is empty, so it is harmless;
+   delete it yourself afterwards (Kairu never deletes files).
 
 Please send me the output of `kairu protect status`, `kairu alerts --all` and `kairu audit show -n 15`.
 
@@ -193,13 +234,23 @@ Please send me the output of `kairu protect status`, `kairu alerts --all` and `k
 - **Your controls.** Pause any source or all; disconnect Gmail; dismiss alerts; Guardian's tiers
   still apply: connecting Gmail is High (`yes` and PIN); changes to protection wait while Kairu is in
   Safe Mode (the read-only monitors may still be started with `kairu protect start`).
+- **Files and devices are only looked at.** The folder monitor reads names, sizes and times (and
+  Windows' note of the website a download came from); it never opens, runs, moves or deletes a file.
+  The device monitor reads the list Device Manager shows; it never blocks or ejects anything. The
+  security monitor asks Windows Security Center; changing security settings is Critical, always refused.
 - **The request decides nothing.** Guardian fills in where the monitors keep their files and how often
   they check from its own `config.yaml`; a request that tries to set them is refused.
 
 ## Not built yet, and known limits
 
-- **J2 and J3**: Downloads and other folders, new devices, Windows Security and firewall status (J2);
-  phone notifications and Kairu devices (J3, with Phase D).
+- **J3**: phone notifications and Kairu devices, with the phone app (Phase D).
+- **Folders**: only new files are judged, not what is inside them (Windows Defender does that). Up
+  to 20,000 files and 3 folders deep per watched folder; checked once a minute, so a file that comes
+  and goes within a minute can be missed.
+- **Devices**: a device without a serial number can look new again when plugged into another USB
+  port. Bluetooth devices are not watched yet.
+- **Windows Security**: if Windows Security Center cannot answer (it is not on Windows Server, or its
+  service is stopped), the source shows "Unsupported on this device", never "on".
 - **Only Gmail.** Outlook and other mail later, if you want them.
 - **Fixed rules miss things and make mistakes.** A well-made phishing email can pass with no sign,
   and an honest email can be flagged; that is why alerts say "Suspected", never "safe". Mark wrong
@@ -234,6 +285,9 @@ kairu/protect/
   mailrules.py   the phishing, AI-orders and account-notice rules
   deadlines.py   reading dates, deadlines from emails, reminders
   sealed.py      the sealed Gmail key (DPAPI on Windows, mode 600 on Linux)
-  actions.py     pause, resume, dismiss, deadline add and remove
+  folders.py     the folder monitor: new programs, disguised files, many files changed; the folder fence
+  devices.py     the device monitor: SetupAPI on Windows, /sys/bus/usb on Linux
+  security.py    the Windows Security monitor: firewall and antivirus health
+  actions.py     pause, resume, dismiss, deadlines, watch the PC, add and remove folders
 data/protection.db, data/protect-gmail.key   on this PC only; not in Git
 ```

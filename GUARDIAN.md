@@ -15,7 +15,7 @@ Kairu does not import the voice and research prototype, and `config.yaml` switch
 research off.
 
 **Protection (Phase J).** Guardian's monitors watch your Gmail (read-only) and your deadlines and
-raise alerts; they cannot act. They run as one Guardian action, `protect.watch`, which Guardian
+raise alerts, and (Phase J2) your Downloads folder, new devices and Windows Security; they cannot act. They run as one Guardian action, `protect.watch`, which Guardian
 starts by itself (`protect.enabled` in `config.yaml`). How to set them up and use them:
 [PROTECTION.md](PROTECTION.md).
 
@@ -443,7 +443,8 @@ kairu/
   anchor.py          the audit anchor: atomic writes, DPAPI on Windows, mode 600 on Linux
   store.py           guardian.db; moves the anchor with every audit row
   demo.py            the harmless counting action
-  protect/           Guardian protection: the monitors, alerts, Gmail and deadlines (PROTECTION.md)
+  protect/           Guardian protection: the monitors and alerts for Gmail, deadlines, folders,
+                     devices and Windows Security (PROTECTION.md)
   cli.py             the kairu command
 tests_kairu/         the Guardian tests
 tools/check_guardian.py   install, run all tests, print a short summary

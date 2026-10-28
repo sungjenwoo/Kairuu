@@ -1,6 +1,7 @@
 """protect.watch: the Guardian monitors' one background program. Guardian starts it; a stop ends it.
 
-    every `check_seconds`  deadline reminders
+    every `check_seconds`  deadline reminders; approved folders (kairu/protect/folders.py); devices
+                           plugged in (kairu/protect/devices.py); Windows Security (kairu/protect/security.py)
     every `gmail_seconds`  new emails in the inbox (kairu/protect/gmail.py)
 
 What it finds goes into data/protection.db, then a short report goes to Guardian (report_all): the
@@ -9,8 +10,8 @@ its audit log and shows it in the tray. Reporting is all this program ever asks 
 cannot ask for an action, an approval or a change of rules (tests_kairu/test_protect_rules.py
 checks that no monitor module can).
 
-It ends by itself (exit code 0) when there is nothing to watch: no Gmail connected and no open
-deadline, or everything paused. `kairu deadline add`, `kairu protect connect-gmail` and
+It ends by itself (exit code 0) when there is nothing to watch: no Gmail connected, no open
+deadline, no folder, devices or Windows Security approved (`kairu protect setup-pc`), or everything paused. `kairu deadline add`, `kairu protect connect-gmail` and
 `kairu protect resume` start it again.
 
 Health: each source shows Active, Degraded, Disconnected, Permission removed or Paused. A source
@@ -25,9 +26,15 @@ from datetime import datetime, timedelta
 
 from kairu import channel
 from kairu.protect import deadlines
+from kairu.protect.devices import DeviceMonitor
+from kairu.protect.folders import FolderMonitor
 from kairu.protect.gmail import ACCOUNT, GmailMonitor, PermissionRemoved, Unreachable
 from kairu.protect.store import (ACTIVE, DEGRADED, DISCONNECTED, NOT_SET_UP, PAUSED, PERMISSION_REMOVED, Finding,
                                  ProtectStore, iso, now_utc, parse_iso)
+from kairu.protect.security import SecurityMonitor, Unsupported
+
+UNSUPPORTED = "Unsupported on this device"
+PC_SOURCES = ("folders", "devices", "security")
 
 FAILURES_BEFORE_DISCONNECTED = 3
 LAST_WATCHED = "watch:last"  # when the monitors last ran a round
@@ -41,10 +48,14 @@ def main(data_dir: str, check_seconds: float = 60, gmail_seconds: float = 120) -
 
 
 class Watcher:
-    def __init__(self, data_dir: str, check_seconds: float = 60, gmail_seconds: float = 120, transport=None):
+    def __init__(self, data_dir: str, check_seconds: float = 60, gmail_seconds: float = 120, transport=None,
+                 devices=None, security=None):
         self.data_dir, self.check_seconds, self.gmail_seconds = data_dir, check_seconds, gmail_seconds
         self.store = ProtectStore(data_dir)
         self.gmail = GmailMonitor(self.store, data_dir, transport) if transport else GmailMonitor(self.store, data_dir)
+        self.folders = FolderMonitor(self.store, data_dir)
+        self.devices = DeviceMonitor(self.store, devices) if devices else DeviceMonitor(self.store)
+        self.security = SecurityMonitor(self.store, security) if security else SecurityMonitor(self.store)
         self.next_gmail = 0.0
         self.started = now_utc()
         self.last_cleanup = 0.0
@@ -58,6 +69,9 @@ class Watcher:
             sources.append("gmail")
         if self.store.deadlines() and not self.store.paused("deadlines"):
             sources.append("deadlines")
+        on = {"folders": self.folders.set_up(), "devices": self.store.setting("devices:on") == "1",
+              "security": self.store.setting("security:on") == "1"}
+        sources += [name for name in PC_SOURCES if on[name] and not self.store.paused(name)]
         return sources
 
     def round(self) -> bool:
@@ -73,6 +87,9 @@ class Watcher:
             findings += deadlines.reminders(self.store)
             open_now = len(self.store.deadlines())
             self.store.set_source("deadlines", ACTIVE, f"{open_now} open", checked=True)
+        for monitor in (self.folders, self.devices, self.security):
+            if monitor.name in sources:
+                findings += self._check_pc(monitor)
         if "gmail" in sources and time.monotonic() >= self.next_gmail:
             self.next_gmail = time.monotonic() + self.gmail_seconds
             findings += self._check_gmail()
@@ -110,6 +127,26 @@ class Watcher:
                               checked=True, failures=0)
         return findings
 
+    def _check_pc(self, monitor) -> list[Finding]:
+        """One round of a PC monitor; a failure is shown on its source and never stops the others."""
+        before = self.store.source(monitor.name) or {}
+        try:
+            findings, note = monitor.check()
+        except Unsupported as why:
+            self.store.set_source(monitor.name, UNSUPPORTED, str(why), checked=True)
+            return []
+        except Exception as error:
+            failures = int(before.get("failures") or 0) + 1
+            self.store.set_source(monitor.name, DEGRADED, f"the check failed ({type(error).__name__}: {error})",
+                                  failures=failures)
+            print(f"protect.watch: the {monitor.name} check failed ({type(error).__name__}: {error})", file=sys.stderr)
+            if failures == FAILURES_BEFORE_DISCONNECTED:
+                return [self._degraded(monitor.name, "failing", f"the {monitor.name} check failed {failures} times in a row "
+                                                                f"({error})")]
+            return []
+        self.store.set_source(monitor.name, ACTIVE, note, checked=True, failures=0)
+        return findings
+
     def _degraded(self, source: str, why: str, text: str) -> Finding:
         return Finding(key=f"degraded:{source}:{why}:{iso(now_utc())}", source="protect", kind="protection_degraded",
                        severity="warning", classification="Confirmed fact", title=f"Protection degraded: {source} is "
@@ -128,7 +165,7 @@ class Watcher:
         if silent < max(GAP_AFTER, timedelta(seconds=3 * max(self.check_seconds, self.gmail_seconds))):
             return
         self.gmail.gap = (last, self.started)
-        watched = [name for name in ("gmail", "deadlines") if name in self.watching()]
+        watched = self.watching()
         if not watched:
             return
         self.store.add_alert(Finding(
@@ -136,12 +173,14 @@ class Watcher:
             title=f"Not monitored from {_local(last)} to {_local(self.started)}",
             lines=[("Sources", ", ".join(watched)), ("For", _duration(silent))],
             why=["the monitors were not running (the PC was off or asleep, Guardian was not running, or a stop)"],
-            not_checked=["anything that happened in that time and left no trace in Gmail"],
+            not_checked=["anything that happened in that time and left no trace in Gmail",
+                         "devices plugged in and out again, and files that came and went, during that time"],
             you_can="Nothing. Gmail is caught up from where it stopped; what arrived meanwhile is marked \"found late\". "
-                    "Deadline reminders that fell in the gap come now."))
+                    "Deadline reminders that fell in the gap come now. New files and devices still present are "
+                    "checked on the first round."))
 
     def _show_paused(self) -> None:
-        for name in ("gmail", "deadlines"):
+        for name in ("gmail", "deadlines", *PC_SOURCES):
             if self.store.paused(name):
                 self.store.set_source(name, PAUSED, "paused by you (`kairu protect resume` to watch again)")
             elif name == "gmail" and not self.gmail.set_up():

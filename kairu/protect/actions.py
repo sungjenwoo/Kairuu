@@ -1,6 +1,9 @@
 """The small protection actions Guardian runs for you, each with exactly the details you gave and nothing else.
 
-    protect.pause / protect.resume   one source (gmail, deadlines) or all
+    protect.pause / protect.resume   one source (gmail, deadlines, folders, devices, security) or all
+    protect.watch_pc                 High: watch Downloads (or another folder), devices and Windows Security
+    protect.add_folder               High: watch one more folder (5 at most; system and private folders refused)
+    protect.remove_folder            stop watching a folder
     alerts.dismiss                   mark an alert done, or a false alarm (kept as your report, never a rule change)
     deadline.add / deadline.remove   your own deadlines
 
@@ -13,7 +16,7 @@ from datetime import datetime
 
 from kairu.protect.store import ProtectStore
 
-SOURCES = ("all", "gmail", "deadlines")
+SOURCES = ("all", "gmail", "deadlines", "folders", "devices", "security")
 LONGEST_TITLE = 200
 
 
@@ -58,6 +61,47 @@ def remove_deadline(data_dir: str, deadline: float) -> None:
         _fail(f"deadline must be a whole number, not {deadline}")
     if not _store(data_dir).remove_deadline(int(deadline)):
         _fail(f"there is no open deadline {int(deadline)}")
+
+
+def watch_pc(data_dir: str, folder: str = "", devices: bool = False, security: bool = False) -> None:
+    if not (folder or devices or security):
+        _fail("nothing to watch was chosen")
+    if folder:
+        add_folder(data_dir, folder)
+    store = _store(data_dir)
+    if devices:
+        store.set_setting("devices:on", "1")
+    if security:
+        store.set_setting("security:on", "1")
+
+
+def add_folder(data_dir: str, folder: str) -> None:
+    from kairu.protect.folders import FOLDERS, MOST_FOLDERS, FolderProblem, approved, fence
+    store = _store(data_dir)
+    try:
+        path = fence(folder, data_dir)
+    except FolderProblem as problem:
+        _fail(str(problem))
+    now = approved(store)
+    if path in now:
+        return
+    if len(now) >= MOST_FOLDERS:
+        _fail(f"Kairu watches at most {MOST_FOLDERS} folders; remove one first")
+    store.set_setting(FOLDERS, "\n".join(now + [path]))
+
+
+def remove_folder(data_dir: str, folder: str) -> None:
+    from kairu.protect.folders import FOLDERS, approved
+    store = _store(data_dir)
+    now = approved(store)
+    keep = [path for path in now if path != folder]
+    if keep == now:
+        _fail(f"Kairu does not watch {folder}")
+    store.set_setting(FOLDERS, "\n".join(keep) or None)
+    with store.connect() as db:
+        db.execute("CREATE TABLE IF NOT EXISTS files (folder TEXT NOT NULL, path TEXT PRIMARY KEY, size INTEGER, mtime REAL)")
+        db.execute("DELETE FROM files WHERE folder = ?", (folder,))
+    store.set_setting(f"folder:baseline:{folder}", None)
 
 
 def _store(data_dir: str) -> ProtectStore:

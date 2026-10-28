@@ -21,8 +21,11 @@ Protection (Phase J, PROTECTION.md): Guardian's monitors watch what you connect 
   kairu alerts dismiss N [--false-alarm]  mark it done (or wrong: kept as your report)
   kairu protect status                    each source's health, the monitors, new alerts
   kairu protect start                     start the monitors now (Guardian usually does it itself)
-  kairu protect pause|resume [SOURCE]     gmail, deadlines or all
+  kairu protect pause|resume [SOURCE]     gmail, deadlines, folders, devices, security or all
   kairu protect connect-gmail FILE        read-only Gmail, with Google's sign-in in your browser ("yes" and your PIN)
+  kairu protect setup-pc [--folder PATH]  watch Downloads, devices and Windows Security ("yes" and your PIN)
+  kairu protect add-folder PATH           watch one more folder ("yes" and your PIN)
+  kairu protect remove-folder PATH        stop watching a folder
   kairu protect disconnect-gmail          remove Kairu's Gmail access and delete its key
   kairu deadline add TITLE DATE [TIME]    reminders 3 days, 1 day and 3 hours before
   kairu deadline list | remove N
@@ -110,11 +113,16 @@ def _parser() -> argparse.ArgumentParser:
     protect.add_parser("status", help="each source's health, the monitors and new alerts")
     protect.add_parser("start", help="start the monitors now")
     for name, verb in (("pause", "pause watching"), ("resume", "watch again")):
-        one = protect.add_parser(name, help=f"{verb} gmail, deadlines or all")
-        one.add_argument("source", nargs="?", default="all", choices=("all", "gmail", "deadlines"))
+        one = protect.add_parser(name, help=f"{verb} a source, or all")
+        one.add_argument("source", nargs="?", default="all",
+                         choices=("all", "gmail", "deadlines", "folders", "devices", "security"))
     connect = protect.add_parser("connect-gmail", help="read-only Gmail, with Google's sign-in in your browser")
     connect.add_argument("client_file", help="the OAuth client file (Desktop app) you downloaded from Google Cloud")
     protect.add_parser("disconnect-gmail", help="remove Kairu's Gmail access and delete its key")
+    setup = protect.add_parser("setup-pc", help="watch Downloads, devices and Windows Security, read-only")
+    setup.add_argument("--folder", help="a folder to watch instead of Downloads")
+    protect.add_parser("add-folder", help="watch one more folder for risky new files").add_argument("folder")
+    protect.add_parser("remove-folder", help="stop watching a folder").add_argument("folder")
 
     deadline = commands.add_parser("deadline", help="your deadlines").add_subparsers(dest="deadline_command", required=True)
     add = deadline.add_parser("add", help="add a deadline: reminders 3 days, 1 day and 3 hours before")
@@ -642,11 +650,51 @@ def _protect(args, cfg) -> int:
         return 0
     if command == "connect-gmail":
         return _connect_gmail(args, cfg)
+    if command in ("setup-pc", "add-folder", "remove-folder"):
+        return _watch_pc(args, cfg)
     problem = _act(cfg, "protect.disconnect_email")
     if problem:
         print(f"Not disconnected: {problem}")
         return 1
     print(f"Gmail: {(_protect_store(cfg).source('gmail') or {}).get('detail', 'disconnected')}.")
+    return 0
+
+
+def _watch_pc(args, cfg) -> int:
+    from pathlib import Path
+    from kairu.protect import folders
+    command = args.protect_command
+    if command == "remove-folder":
+        target = str(Path(args.folder).expanduser().resolve())
+        watched = folders.approved(_protect_store(cfg))
+        target = next((path for path in watched if path.lower() == target.lower()), target)
+        problem = _act(cfg, "protect.remove_folder", {"folder": target})
+        print(f"Not removed: {problem}" if problem else f"Kairu no longer watches {target}.")
+        return 1 if problem else 0
+    chosen = getattr(args, "folder", None) or (str(folders.downloads_folder()) if command == "setup-pc" else "")
+    try:
+        folder = folders.fence(chosen, cfg.data_dir)  # checked here first, so a refused folder asks for no PIN
+    except folders.FolderProblem as problem:
+        print(f"Not watched: {problem}.")
+        return 1
+    if command == "add-folder":
+        print(f"Kairu asks Guardian to watch {folder}, read-only: it sees file names, sizes and times, and never opens, "
+              "runs, moves or deletes a file.")
+        problem = _act(cfg, "protect.add_folder", {"folder": folder}, high=True)
+    else:
+        security = sys.platform == "win32"
+        print("Kairu asks Guardian to watch this PC, read-only:")
+        print(f"  - {folder}: new programs and disguised files (names, sizes and times only; files are never opened)")
+        print("  - devices: a USB or other device this PC has never seen")
+        print("  - Windows Security: the firewall or the antivirus turned off" if security
+              else "  - (Windows Security: Windows only, so not on this PC)")
+        problem = _act(cfg, "protect.watch_pc", {"folder": folder, "devices": True, "security": security}, high=True)
+    if problem:
+        print(f"Not watched: {problem}")
+        return 1
+    print("Done. The first check only learns what is already there, so there are no alerts for what you have now. "
+          "`kairu protect status` shows each part.")
+    _start_watch(cfg)
     return 0
 
 
@@ -704,12 +752,17 @@ def _protect_status(cfg) -> int:
         monitors = f"not running: {unavailable(error)}"
     print("Kairu protection")
     print(f"  monitors:  {monitors}")
+    from kairu.protect import folders as protect_folders
     sources = store.sources()
-    for name in ("gmail", "deadlines"):
+    set_up = {"folders": bool(protect_folders.approved(store)), "devices": store.setting("devices:on") == "1",
+              "security": store.setting("security:on") == "1"}
+    how = {"gmail": " (`kairu protect connect-gmail`, see PROTECTION.md)", "deadlines": " (`kairu deadline add`)",
+           "folders": " (`kairu protect setup-pc`)", "devices": " (`kairu protect setup-pc`)",
+           "security": " (`kairu protect setup-pc`)"}
+    for name in ("gmail", "deadlines", "folders", "devices", "security"):
         info = sources.get(name)
-        if info is None:
-            print(f"  {name + ':':<10} Not set up" + (" (`kairu protect connect-gmail`, see PROTECTION.md)" if name == "gmail"
-                                                     else " (`kairu deadline add`)"))
+        if info is None or not set_up.get(name, True):
+            print(f"  {name + ':':<10} Not set up{how[name]}")
             continue
         checked = f"; checked {_ago(info['last_checked'])}" if info["last_checked"] else ""
         detail = info["detail"] if not info["detail"].startswith("https://") else "waiting for Google's sign-in"

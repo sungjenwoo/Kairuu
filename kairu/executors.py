@@ -41,6 +41,10 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     "protect.pause": Executor("kairu.protect.actions:pause", _takes(source=str), ("data_dir",)),
     "protect.resume": Executor("kairu.protect.actions:resume", _takes(source=str), ("data_dir",)),
     "alerts.dismiss": Executor("kairu.protect.actions:dismiss", _takes(alert=float, false_alarm=bool), ("data_dir",)),
+    "protect.watch_pc": Executor("kairu.protect.actions:watch_pc", _takes(folder=str, devices=bool, security=bool),
+                                 ("data_dir",)),
+    "protect.add_folder": Executor("kairu.protect.actions:add_folder", _takes(folder=str), ("data_dir",)),
+    "protect.remove_folder": Executor("kairu.protect.actions:remove_folder", _takes(folder=str), ("data_dir",)),
     "deadline.add": Executor("kairu.protect.actions:add_deadline", _takes(title=str, due=str, note=str), ("data_dir",)),
     "deadline.remove": Executor("kairu.protect.actions:remove_deadline", _takes(deadline=float), ("data_dir",)),
 })
