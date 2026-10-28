@@ -170,10 +170,14 @@ class StandIn:
         self.folder = Path(folder)
 
     def _get(self, name, default=None):
-        try:
-            return json.loads((self.folder / name).read_text())
-        except (FileNotFoundError, ValueError):
-            return default
+        for _ in range(50):
+            try:
+                return json.loads((self.folder / name).read_text())
+            except (FileNotFoundError, ValueError):
+                return default
+            except PermissionError:  # Windows: it is being replaced right now (_put)
+                time.sleep(0.01)
+        return json.loads((self.folder / name).read_text())
 
     def _put(self, name, value) -> None:
         temp = self.folder / f"{name}.{os.getpid()}.{id(value)}.tmp"
