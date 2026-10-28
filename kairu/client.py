@@ -22,7 +22,7 @@ from kairu.config import ROOT
 from kairu.guardian import Action, Approval, Decision, Refused, Verdict
 from kairu.policy import Tier
 
-RESTARTED_WITH_GUARDIAN = ("protect.watch",)  # actions Guardian starts again by itself
+RESTARTED_WITH_GUARDIAN = ("protect.watch", "link.receive")  # actions Guardian starts again by itself
 START_SECONDS = 20  # how long `kairu guardian run` waits for Guardian to answer
 LOG_NAME = "guardian.log"  # in the data folder: what Guardian programs printed, newest last
 LOG_KEEP = 256 * 1024  # bytes; a longer log moves to guardian.log.1 at the next start
@@ -220,8 +220,9 @@ def pause_for_check(cfg, seconds: float = 900) -> bool:
     """tools/check_guardian.py: end your Guardian while the tests run, and keep Task Scheduler from starting it.
 
     True if it was running. Refuses (Refused) if it is running actions, which ending it would end too.
-    Guardian's own monitors (protect.watch) do not count: they start again with Guardian, and the
-    time they were not running is reported as a gap.
+    Guardian's own monitors (protect.watch) and the Link receiver (link.receive) do not count: they start
+    again with Guardian; the monitors report the time they were not running as a gap, and the receiver
+    reads what waited in the Gate meanwhile.
     """
     client = GuardianClient(cfg, start_if_down=False)
     running = client.alive()

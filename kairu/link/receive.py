@@ -52,6 +52,9 @@ def parse_command(body: str) -> tuple[str, dict] | None:
     action, details = data.get("action"), data.get("details") or {}
     if not isinstance(action, str) or len(action) > 100 or not ACTION_NAME.fullmatch(action) or not isinstance(details, dict):
         return None
+    if len(details) > 50 or any(len(key) > 100 or (value is not None and type(value) not in (str, int, float, bool))
+                                or (type(value) is str and len(value) > 2000) for key, value in details.items()):
+        return None  # Guardian takes only short plain details; tell the phone, rather than have Guardian refuse it
     return action, details
 
 
