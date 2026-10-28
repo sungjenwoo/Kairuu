@@ -34,27 +34,44 @@ names from time to time, so the words below may differ a little.
 
 1. Open [console.cloud.google.com](https://console.cloud.google.com) and sign in with the Gmail
    account Kairu should watch.
-2. Make a project: at the top, the project picker, **New project**, name it `Kairu`, **Create**.
+2. Make a project: at the top, the project picker, **New project**, name it `Kairu`, Location
+   **No organisation**, **Create**. Then check that the top of the page says **Kairu**: Google may
+   leave you in another project, such as "Default Gemini Project".
 3. Turn on the Gmail API: menu, **APIs & Services**, **Library**, search `Gmail API`, **Enable**.
 4. Describe the app: menu, **Google Auth Platform** (or **OAuth consent screen**), **Get started**.
    App name `Kairu`, your own email for support and contact, audience **External**, agree, **Create**.
 5. Under **Data access**, **Add or remove scopes**, tick `.../auth/gmail.readonly` ("View your email
    messages and settings"), **Update**, **Save**. This is the only permission Kairu asks for.
-6. Under **Audience**, **Publish app**, so its status is **In production**. In "Testing", Google
-   makes every sign-in run out after 7 days. Google does not review your app for this; it stays
-   private, and Google limits an unreviewed app to a small number of users, which is fine for you.
-7. Make the key: **Clients**, **Create client**, application type **Desktop app**, name `Kairu PC`,
+6. Under **Audience**, leave the status as **Testing**, and under **Test users**, **Add users**,
+   add your own Gmail address, **Save**. In Testing, Google ends the sign-in after 7 days: Kairu then
+   shows Gmail as "Permission removed", raises one alert, and you run `connect-gmail` again (about
+   a minute). **Publish app** (In production) avoids this, but Google asks for a homepage and a
+   privacy-policy link on the **Branding** page first.
+7. Make the key: **Clients**, **Create client**, application type **Desktop app**, name `Kairu PC`.
+   Leave **"Use this client for an AI-powered agent"** unticked: no AI reads your mail.
    **Create**, then **Download JSON**. Save the file somewhere private, for example
-   `Documents\kairu-google-client.json`. It is not your password, but do not share it.
+   `Documents\kairu-google-client.json`. It is not your password, but do not share it, and do not
+   paste it into a chat.
+
+   Two things can hide the file's real name: Windows may hide the extension, so a file you renamed
+   to `kairu-google-client.json` is really `kairu-google-client.json.json`; and if OneDrive syncs
+   your Documents, the folder is `C:\Users\<you>\OneDrive\Documents`. PowerShell finds it for you:
+
+   ```
+   $file = (Get-ChildItem "$HOME" -Recurse -Filter "kairu-google-client*.json" -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+   $file
+   ```
 
 ### 3. Connect Gmail
 
 ```
-kairu protect connect-gmail "$HOME\Documents\kairu-google-client.json"
+kairu protect connect-gmail $file
 ```
 
-Kairu shows what it is about to do and asks for `yes` and your PIN (High tier). Then your browser
-opens **Google's own sign-in page**. Choose your account. Google will say **"Google hasn't verified
+(or the file's full path, in quotes). Kairu shows what it is about to do and asks for `yes` and your PIN (High tier). Then your browser
+opens **Google's own sign-in page**. Choose your account. Google may first ask you to confirm it is you, on your phone; that is Google's
+own check (choose **More ways to verify** if it names an old phone). Kairu waits 10 minutes for the
+whole sign-in; if it runs out, the page says "can't reach this page": run the command again. Google will say **"Google hasn't verified
 this app"**: that is expected for your own private app. Click **Advanced**, then **Go to Kairu**.
 Allow **"View your email messages and settings"** (read-only) and continue. The tab then says you
 can close it, and the terminal says `Gmail connected as ...@gmail.com, read-only`.
@@ -127,12 +144,14 @@ means only that nothing was found in the sources being watched; Kairu never call
 
 Parts 1, 2, 4, 5 and 6 test J1. Part 3 (an unknown new device) comes with J2.
 
-1. **A test phishing email.** From your other email account, send an email to your Gmail with:
+1. **A test phishing email.** Send an email to your Gmail, from another account or from the same
+   one to itself, with:
    - subject: `Your SBI account will be blocked today`
-   - text: `Dear customer, your SBI account will be blocked. Update your KYC within 24 hours. Click onlinesbi.sbi and enter your password and OTP.`
-   - then select the word `onlinesbi.sbi`, use Gmail's **Insert link** (the chain icon) and give it the web
-     address `http://sbi-kyc-verify.example/login`. (`.example` names are reserved for tests; it
-     leads nowhere.)
+   - text: `Dear customer, your SBI account will be blocked. Update your KYC within 24 hours. Click http://sbi-kyc-verify.example/login and enter your password and OTP.`
+
+   (`.example` names are reserved for tests; the link leads nowhere. Do not link the words to
+   `onlinesbi.sbi`: that is SBI's real site, so Kairu rightly finds nothing wrong. Do not click the
+   links in test emails.)
 
    Within about 3 minutes: a pop-up **Kairu: Suspected phishing email**, and `kairu alerts` shows
    `Suspected phishing: Your SBI account will be blocked today` as HIGH. `kairu alerts show N`
@@ -196,9 +215,13 @@ Please send me the output of `kairu protect status`, `kairu alerts --all` and `k
 - **The Google key** can be unsealed by a program already running as you, the same limit as the
   audit anchor and the PIN (GUARDIAN.md). Such a program could also send Guardian a false `report`:
   the worst it can do is add an `alert` row and show a pop-up, because a report grants and runs nothing.
-- **An unverified Google app**: Google shows its warning at each new sign-in, and may ask you to sign
-  in again after a long time unused (about 6 months) or a password change. Kairu then shows Gmail as
-  "Permission removed" and raises one alert; run `connect-gmail` again.
+- **An unverified Google app in Testing**: Google shows its warning at each sign-in and ends the
+  sign-in after 7 days (in production, after about 6 months unused or a password change). Kairu then
+  shows Gmail as "Permission removed" and raises one alert; run `connect-gmail` again.
+- **The pop-up says "Python"** at the top on Windows: Windows names it after the program Guardian runs
+  as. The words under it are Kairu's.
+- **A sender's repeat reminder emails** about the same deadline (same date and the same subject apart
+  from "[Reminder-2]", "Re:" or "Fwd:", or the same sentence) give one deadline, not several.
 
 ## Files
 

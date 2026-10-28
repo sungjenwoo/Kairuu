@@ -98,3 +98,15 @@ def test_an_email_deadline_is_labelled_as_read_from_the_email(tmp_path):
     found = deadlines.reminders(store, NOW)
     assert found[0].classification == "Unknown" and "read this date from an email" in found[0].why[0]
     assert store.add_deadline("Final reminder", NOW + timedelta(hours=20), "email", "gmail:e1") is None  # once per email
+
+
+def test_a_senders_second_reminder_email_does_not_add_the_same_deadline_twice(tmp_path):
+    store = ProtectStore(tmp_path)
+    due = NOW + timedelta(days=4)
+    sentence = "Last date for exam fee - 01 November 2026 (up to 11:50 pm)"
+    assert store.add_deadline("[Reminder-1]: Last date for exam registration", due, "email", "gmail:a", sentence)
+    assert store.add_deadline("[Reminder-2]: Last date for exam registration", due, "email", "gmail:b", "other words") is None
+    assert store.add_deadline("Exam fee", due, "email", "gmail:c", sentence) is None  # same sentence
+    assert store.add_deadline("Hackathon results", due, "email", "gmail:d", "Results on 1 Nov")  # another deadline
+    assert store.add_deadline("[Reminder-1]: Last date for exam registration", due + timedelta(days=1), "email", "gmail:e")
+    assert len(store.deadlines()) == 3

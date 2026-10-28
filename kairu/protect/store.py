@@ -17,6 +17,7 @@ source, time and fingerprint.
 
 import json
 import os
+import re
 import sqlite3
 import sys
 from contextlib import closing, contextmanager
@@ -276,8 +277,17 @@ class ProtectStore:
     # --- deadlines ----------------------------------------------------------------------------
 
     def add_deadline(self, title: str, due: datetime, origin: str, origin_key: str | None = None, note: str = "") -> int | None:
-        """A new deadline's number; None if this one (same origin_key) is already known."""
+        """A new deadline's number; None if this one is already known.
+
+        Already known: the same origin_key (the same email), or, for a deadline found in an email, an open one
+        due at the same minute with the same title or the same sentence (a sender's second reminder email).
+        """
         with self.transaction() as db:
+            if origin == "email":
+                for other_title, other_note in db.execute(
+                        "SELECT title, note FROM deadlines WHERE closed IS NULL AND due = ?", (due.isoformat(timespec="minutes"),)):
+                    if same_title(other_title, title) or (note and other_note == note):
+                        return None
             cursor = db.execute("INSERT OR IGNORE INTO deadlines (title, due, origin, origin_key, note, created) "
                                 "VALUES (?, ?, ?, ?, ?, ?)", (title, due.isoformat(timespec="minutes"), origin, origin_key,
                                                               note, iso(now_utc())))
@@ -300,6 +310,20 @@ class ProtectStore:
         with self.connect() as db:
             cursor = db.execute("UPDATE deadlines SET closed = ? WHERE id = ? AND closed IS NULL", (iso(now_utc()), number))
             return cursor.rowcount == 1
+
+
+_TAGS = re.compile(r"^\s*(\[[^\]]*\]|re|fwd?|fw|reminder(\s*-?\s*\d+)?)\s*[:\-]?\s*", re.I)
+
+
+def same_title(a: str, b: str) -> bool:
+    """True if two email subjects are the same apart from tags such as "[Reminder-1]:", "Re:" or "Fwd:"."""
+    def plain(text: str) -> str:
+        text = (text or "").strip().rstrip("…").lower()
+        while (stripped := _TAGS.sub("", text, count=1)) != text:
+            text = stripped
+        return " ".join(text.split())
+    one, two = plain(a), plain(b)
+    return bool(one) and (one == two or (min(len(one), len(two)) >= 40 and (one.startswith(two) or two.startswith(one))))
 
 
 def _alert(row) -> Alert:
