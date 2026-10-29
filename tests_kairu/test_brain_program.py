@@ -318,6 +318,10 @@ CORE = ("kairu.guardian", "kairu.pin", "kairu.safemode", "kairu.audit", "kairu.s
         "kairu.runner", "kairu.guardian_program", "kairu.executors", "kairu.anchor", "kairu.policy")
 
 
+def source(path) -> str:
+    return path.read_text(encoding="utf-8")  # Kairu's files are UTF-8, whatever Windows' own code page is
+
+
 @pytest.mark.parametrize("path", BRAIN + MISSIONS, ids=[f"{path.parent.name}/{path.name}" for path in BRAIN + MISSIONS])
 def test_the_brain_and_the_missions_hold_no_authority(path):
     text = path.read_text(encoding="utf-8")
@@ -329,13 +333,15 @@ def test_the_brain_and_the_missions_hold_no_authority(path):
 
 def test_the_brain_only_asks_guardian_for_decisions_and_the_missions_only_for_steps():
     """Two brains (ADR-011): the brain only thinks and answers; the missions only ask Guardian to run their steps."""
-    asked = lambda paths: {op for path in paths for op in re.findall(r"[\"']op[\"']\s*:\s*[\"'](\w+)[\"']", path.read_text())}
+    def asked(paths):
+        return {op for path in paths for op in re.findall(r"[\"']op[\"']\s*:\s*[\"'](\w+)[\"']", source(path))}
+
     assert asked(BRAIN) == {"check", "status"}
     assert asked(MISSIONS) == {"run", "run_status", "end"}
     for path in BRAIN:
-        assert "kairu.missions.run" not in path.read_text()
+        assert "kairu.missions.run" not in source(path)
     for path in MISSIONS:
-        assert not re.search(r"^\s*from\s+kairu\.brain\.(gateway|providers|router|privacy)", path.read_text(), re.MULTILINE)
+        assert not re.search(r"^\s*from\s+kairu\.brain\.(gateway|providers|router|privacy)", source(path), re.MULTILINE)
 
 
 def test_the_guardian_program_does_not_load_the_brains_network_code():
