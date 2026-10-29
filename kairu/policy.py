@@ -16,7 +16,7 @@ import yaml
 
 from kairu.config import FEATURES
 
-ENTRY_KEYS = {"tier", "description", "read_only", "feature"}
+ENTRY_KEYS = {"tier", "description", "read_only", "feature", "private"}
 
 
 class PolicyError(Exception):
@@ -37,6 +37,7 @@ class Rule:
     description: str
     read_only: bool = False
     feature: str | None = None
+    private: bool = False  # its details are your own words: the audit log keeps only their hash (never a decision)
 
 
 @dataclass(frozen=True)
@@ -87,11 +88,14 @@ def load(path: Path) -> Policy:
             raise PolicyError(f"{where}: read_only must be true or false")
         if entry.get("feature") not in (None, *FEATURES):
             raise PolicyError(f"{where}: feature must be one of {', '.join(FEATURES)}")
+        if not isinstance(entry.get("private", False), bool):
+            raise PolicyError(f"{where}: private must be true or false")
         rules[action] = Rule(
             action=action,
             tier=tier,
             description=str(entry.get("description", "")),
             read_only=entry.get("read_only", False),
             feature=entry.get("feature"),
+            private=entry.get("private", False),
         )
     return Policy(version=1, rules=MappingProxyType(rules))

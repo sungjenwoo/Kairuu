@@ -2,8 +2,9 @@
 
 Freshness (LINK.md, "Old messages and the queue"):
   - every message must have reached the Gate (the relay) within MAX_AGE_SECONDS of being signed;
-  - a LIVE message (command, status, call_request) must also be at most MAX_AGE_SECONDS old when this
-    PC reads it, so a command that waited in the queue is refused, never run late;
+  - a LIVE message (command, status, call_request, ask) must also be at most MAX_AGE_SECONDS old when
+    this PC reads it, so a command that waited in the queue is refused, never run late, and a question is
+    never answered hours after you asked it (Phase B: the phone is told to ask again);
   - a QUEUED message (mission, doubt, report) may wait in the Gate's queue, up to QUEUE_SECONDS
     (ntfy.sh keeps messages 12 hours), and is handled when Guardian next runs;
   - no message may claim to be from more than FUTURE_SECONDS in the future.
@@ -13,8 +14,8 @@ a message seen once is refused if it comes again.
 
 import re
 
-TYPES = ("command", "mission", "status", "call_request", "doubt", "report")
-LIVE = ("command", "status", "call_request")
+TYPES = ("command", "mission", "status", "call_request", "doubt", "report", "ask")  # ask: a question (Phase B)
+LIVE = ("command", "status", "call_request", "ask")
 QUEUED = ("mission", "doubt", "report")
 TIERS = ("Low", "Medium", "High", "Critical")
 

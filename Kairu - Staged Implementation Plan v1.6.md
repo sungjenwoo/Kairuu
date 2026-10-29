@@ -1,0 +1,139 @@
+# Kairu — Staged Implementation Plan v1.6
+
+Oct 30, 2026 · @saitej
+
+> **This is Kairu's governing build plan.** v1.6 records the owner's decisions of 29 Oct 2026 (ADR-026):
+> Phase C is verified and merged; **Phase B (Brain & AI routing) is built next, before the phone app (Phase D)**;
+> and a question with no personal data may go to a no-training free cloud provider without per-send approval
+> (option A). Everything else is as in v1.5, which stays in the repository, marked superseded. v1.3.7 stays for
+> its detail (tests, technologies, device and security rules); where an older version and this one differ,
+> **this version wins**.
+
+## 1. Order of authority
+
+When two documents disagree, the higher one wins:
+
+1. **Accepted ADRs** in *Kairu - Architecture Decision Records* (ADR-013 onwards are the newest).
+2. **This plan, v1.6** — order of work, status, gate tests.
+3. **Kairu Master Plan v2.0** — what Kairu is and how each part works.
+4. **System Architecture v1.1** and **Staged Implementation Plan v1.3.7** — detailed design and tests,
+   where they do not conflict with 1–3.
+5. **Master Vision & Behavioral Blueprint v0.1** — the original requirements.
+
+**Plan lock rule.** From 28 Oct 2026 this plan changes only when the owner approves the change.
+Every approved change gets a new version of this file (v1.7 …) and, for a design decision, a new ADR.
+Claude Code builds only phases and parts that this plan lists, and never merges to `main`.
+
+## 2. What is really built (30 Oct 2026)
+
+| Part | Status | Evidence |
+| --- | --- | --- |
+| Guardian core: risk tiers, deny by default, approvals with "yes" + PIN, Critical always blocked, emergency stop, Safe Mode, hash-chained audit log with anchor | **Verified** (tested on the owner's PC, merged) | PR #1; `GUARDIAN.md`; `tools/check_guardian.py` |
+| Guardian as its own program: starts at sign-in, holds Ctrl+Alt+K, tray icon with Stop, sign-out/restart handling | **Verified** (hand-tested, merged 27 Oct) | PR #2; `GUARDIAN.md` |
+| Phase A — plan lock: Master Plan v2.0, the plan, the decision register | **Done** (merged 28 Oct) | PR #6 |
+| Phase J1 — Guardian monitors: Gmail (read-only) and deadlines | **Verified** (gate test on the owner's PC, merged 28 Oct) | PR #3; `PROTECTION.md` |
+| Phase J2 — Guardian monitors: Downloads folder, devices, Windows Security | **Verified** (merged 28 Oct) | PR #4, PR #5; `PROTECTION.md` |
+| Phase C — Kairu Gate & Link: Link messages, QR pairing, the Gate client (ntfy.sh), Mission Mode, the queue | **Verified** (gate test passed on the owner's PC, merged 29 Oct) | PR #7; `LINK.md`; ADR-025 |
+| Phase B — Brain & AI routing: Model Gateway (L0–L4), free providers with switching, privacy filter, usage display, asking from the PC and the phone, Mission Cards with checkpoints | **Built** (all checks pass; the gate test is next; not merged) | the Phase B pull request; `BRAIN.md`; ADR-026, ADR-027 (proposed) |
+| Research & speak prototype (voice in/out, web research) | **Prototype, paused** — worked, but slow on the current RAM; not part of `main`; Kairu does not import it | `research_voice/` notes |
+| Everything else in section 4 | **Planned** | — |
+
+CI runs the Guardian checks on every pull request (`.github/workflows/guardian.yml`).
+
+## 3. What changed
+
+| Version | Change | Why |
+| --- | --- | --- |
+| **v1.6** | **B is built before D**: the order is B → D → F → I → E, G, H → K | ADR-026 (owner, 29 Oct 2026): lighter on RAM and time during exams; the phone can ask questions at once; the phone app reuses B's filter and providers |
+| **v1.6** | **Option A**: a question with no personal data goes to a no-training free provider without per-send approval; anything personal still waits for "yes" + PIN; secrets never leave. Switchable in `config.yaml` (`brain.public_to_cloud`) | ADR-026 (owner, 29 Oct 2026) |
+| **v1.6** | Phase C is verified and merged (gate test passed 29 Oct) | PR #7, LINK.md "Gate test result" |
+| **v1.6** | Free cloud providers checked on 29 Oct: Groq first; Cerebras no longer has a free tier (it needs a payment method), so Cloudflare Workers AI is proposed second; OpenRouter stays the spare | BRAIN.md; ADR-027 (proposed, decided at merge) |
+| v1.5 | Phase C's four built choices are accepted; wake-up waits for the home Gate; Gate start option ntfy.sh | ADR-025 |
+| v1.4 | Phases A–K in six stages; the Kairu family; L0–L4 and the five planes; J started early; hackathon set aside | ADR-013 to ADR-024 |
+
+## 4. Build order — Phases A to K
+
+Each stage ends with a gate test that must pass before the next stage starts. Sizes at about
+2–3 hours a day: S ≈ 1 week, M ≈ 2–3 weeks, L ≈ 4–6 weeks.
+
+| Stage | Phase | What gets built | Done when (gate test) | Size | Status |
+| --- | --- | --- | --- | --- | --- |
+| 1 | **A** — Guardian program + plan lock | Guardian at sign-in, tray Stop, logs; Master Plan v2.0 approved; plan merged into the repo | Restart: Guardian starts by itself, Stop works, every action is logged; the plan merged into `main` | S | **Done** (PR #6) |
+| 2 | **B** — Brain & AI routing | Model Gateway (L0–L4), free providers with automatic switching, privacy filter, usage display, asking from the PC and the phone (Link type "ask"), Mission Card store with checkpoints | 20 test requests go to the right level; private test data never reaches the cloud without approval; a secret is never sent; a simulated free limit switches provider and `kairu usage` shows it; the phone gets an answer; a mission resumes after a forced restart without repeating a step; Ctrl+Alt+K under 1 s; the audit log keeps hashes only (BRAIN.md) | M | **Built; gate test next** |
+| 2 | **C** — Kairu Gate & Link | Gate (start option: free encrypted relay, ntfy.sh), Kairu Link messages, QR pairing, Mission Mode switch, the Gate's queue | With the lid closed in Mission Mode, the PC receives a phone message and replies within seconds; a replayed old message is rejected | M | **Done** (PR #7, gate test passed 29 Oct) |
+| 3 | **D** — Phone Guardian app (+ J3) | Android app: L0/L1/L3 brain, SMS, WhatsApp, apps, calls, research, policy pack, fingerprint approvals, memory sync; J3 phone notifications | With the PC off: a WhatsApp message, "open YouTube", a call and a research question all work; a Critical request is refused | L | Planned |
+| 3 | **E** — Voice & Tenmin style | Wake word "Kairu", Tenmin persona, Explain Mode, research-and-speak loop, low-RAM voice | From across the room, "Kairu, who is the prime minister of India?" gets a short, correct spoken answer and one follow-up offer | M | Planned (prototype paused) |
+| 4 | **F** — Presence, Kairu Call, face check | Presence engine, speak-or-call rules, Kairu Call, face check on phone and PC, fingerprint/PIN for High | At the PC Kairu speaks and never calls; away, the phone rings within a minute; someone else unlocking the phone gets Guest Mode | M | Planned |
+| 4 | **G** — Builder powers | The Agency agent squad, coding engine behind the gateway, test ladder, Presenter and World Brief, deep research | From a one-paragraph idea Kairu builds a small website with login, passes its tests, deploys it free, makes 5 slides and explains them | L | Planned |
+| 5 | **H** — Shadow Missions | Repo Mode first, then Shadow app and Guide Mode, Shadow Manager, folder fence, self-removal | Repo Mode PR accepted on a test project; Shadow app finishes a test project, refuses a file outside the folder, Stop works instantly, nothing left behind | L | Planned |
+| 5 | **I** — Trip & long missions | Call-me request, mission by voice, OTP hand-off, page watching, grouped doubts, callbacks, confirmed submission | The "trip test" on a mock hackathon page | M | Planned |
+| 6 | **J** — Guardian wider protection | J1 Gmail + deadlines, J2 folders/devices/Windows Security, J3 phone | A test phishing email, a deadline tomorrow and an unknown device each create a clear alert; nothing changes without approval | M | **J1, J2 done; J3 with D** |
+| 6 | **K** — Hardening | Security tests of every part, speed, Guardian Part 4 (audit improvements), local models (L2) and better voice after the RAM upgrade, backups | Every earlier gate test passes again; answers are faster than before the upgrade | M | Planned (local AI needs RAM) |
+
+**Wake a sleeping PC: with the home Gate (old phone at home).** Moved out of Phase C by ADR-025 (owner,
+29 Oct 2026); it gets its phase when the home Gate is planned. Until then Mission Mode keeps the PC
+awake while it charges, and messages wait in the Gate's queue.
+
+### Order from now (ADR-026)
+
+1. **A** — done (plan lock, PR #6).
+2. **C** — Gate & Link: done (PR #7).
+3. **B** — Brain & AI routing: built; gate test next.
+4. **D** — Phone app, with J3 (it reuses B's privacy filter and providers).
+5. **F** — Kairu Call, presence and face check.
+6. **I** — a short trip mission (the whole "phone asks, PC calls, PC works, PC calls back" story, on B's Mission Cards).
+7. Then **E, G, H** in that order, completing I.
+8. **K** — after the RAM upgrade (16 GB or more).
+
+### How every phase runs
+
+1. Claude Chat writes the phase plan; the owner approves it and says **GO**.
+2. Claude Code builds it on a branch in `sungjenwoo/Kairuu` and runs the checks.
+3. The owner tests it on their own PC.
+4. The owner merges it into `main`.
+5. The progress chart is updated (with the four bars added by Master Plan v2.0: Gate & Link, Calls &
+   presence, Shadow Missions, Trip & long missions).
+
+## 5. Old stages → new phases
+
+| v1.3.7 stage | Now |
+| --- | --- |
+| Stage 0 — setup and decisions | Done in practice: repository, CLAUDE.md rules, CI, Master Plan approval, the plan lock (Phase A) |
+| Stage 1a — safe skeleton | Guardian core + Guardian program (done); grants and sessions come with later phases |
+| Stage 1b — Kairu 0.1 text companion | B (Model Gateway, privacy filter, usage display, `kairu ask`) |
+| Stage 2 — reliable single-device tasks | B (Mission Cards) and G |
+| Stage 2.5 — secure remote access | C (Gate, Link, pairing) |
+| Stage 3 — memory and RecallOps | B (Mission Cards, checkpoints) and D (memory sync); RecallOps detail in K |
+| Stage 4 — voice | E |
+| Stage 5 — Auto Mode | I (long missions) |
+| Stage 6 — device expansion | D (phone); the laptop is the PC, so no second computer |
+| Stage 7 — recognition, proactive help, Guardian monitors | F (face check), J (monitors) |
+| Stage 8 — performance | K |
+
+Tests from v1.3.7 (T-numbers, G-numbers) still apply to the phase that now holds their feature.
+
+## 6. Rules that do not change
+
+- Guardian is the only authority. Monitors watch and report; they never act, approve or change rules.
+  The brain only thinks and answers; missions only ask Guardian to run their steps.
+- Low and Medium go ahead within scope; High needs "yes" + PIN (later: fingerprint on the phone);
+  Critical is always blocked, with no approval path on any device.
+- Secrets and sensitive data stay local; other private data goes to cloud AI only after approval. A question
+  with no personal data may go to a no-training free provider without asking (option A, ADR-026).
+- Free to run: no paid Claude API, free-only calls, no card, no hidden limits, no spending cap unless set.
+- Low RAM for now: RAM-heavy parts wait for the upgrade.
+- Two brains: Reasoning & Decision separate from Orchestration.
+
+## 7. Open decisions
+
+| Decision | Status | Needed by |
+| --- | --- | --- |
+| D1c — what happens to repositories `kairu` and `kairu-claude` | Open; any archiving needs separate approval | Any time |
+| D18 — disk-encryption method | Open; meanwhile keys are sealed with DPAPI (Link keys, Gmail key, provider keys) | Before more secrets are stored |
+| D26 — audit-log retention after memory deletion | Open; interim rule kept in Phase B: hashes only, never content | Phase D (memory sync) |
+| D27 — The Agency personas | Recorded as runtime agents under Guardian by the Master Plan approval; owner to confirm (ADR-012, ADR-016) | Phase G |
+| Free cloud providers | **Checked 29 Oct:** Groq first, Cloudflare Workers AI second (Cerebras needs a card now), OpenRouter spare — ADR-027, **proposed**, decided at the Phase B merge | Phase B merge |
+| Phase B's built choices (privacy key in the policy, the "ask" message, how missions go on) | ADR-027, **proposed**, decided at the Phase B merge | Phase B merge |
+| Reading files in a mission (a folder you approve for reading) | Not in the Phase B plan; proposed for a later phase | When planned |
+| Phone offline model (about 1–3B, compressed) | Chosen in Phase D after testing on the phone | Phase D |
+| Wake a sleeping PC | With the home Gate (old phone at home), ADR-025 | When the home Gate is planned |

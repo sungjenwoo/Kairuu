@@ -42,6 +42,16 @@ Kairu Link and Mission Mode (Phase C, LINK.md): your phone talks to this PC thro
   kairu mission-mode off           end it: the lid setting is put back at once
   kairu mission-mode status        on or off, the lid setting, the limits, how it last ended
 
+Kairu's brain and Mission Cards (Phase B, BRAIN.md): Guardian decides every question and every step.
+  kairu ask QUESTION               a short answer: fixed rules here (L0), or free cloud AI (L3) after the privacy filter
+  kairu ask --dry-run QUESTION     where it would go and what the privacy filter finds; nothing is sent
+  kairu usage                      each provider's questions today, its free limit, and every switch
+  kairu provider add NAME          save a free provider's key, sealed ("yes" and your PIN): groq, cloudflare, openrouter
+  kairu provider list | remove NAME | pause NAME [--minutes M] | resume NAME
+  kairu mission new FILE           a Mission Card from a card file (`kairu mission example` shows one)
+  kairu mission new --practice     the gate test's practice card: it counts, then answers one question
+  kairu mission list | show N | stop N | continue N | remove N
+
 Requests, approvals, actions, resume, the PIN and re-anchoring go to the Guardian program over its
 private channel (kairu/client.py); if it is not running, they are refused. Guardian starts every
 action itself and holds Ctrl+Alt+K. `kairu stop` needs only the database, so it works without Guardian.
@@ -164,6 +174,34 @@ def _parser() -> argparse.ArgumentParser:
     link.add_parser("refuse", help="refuse one").add_argument("number", type=int)
     missions = commands.add_parser("mission-mode", help="the PC stays awake with the lid closed while it charges")
     missions.add_argument("switch", choices=("on", "off", "status"))
+
+    ask = commands.add_parser("ask", help="ask Kairu a question: a short answer")
+    ask.add_argument("words", nargs="+", metavar="QUESTION")
+    ask.add_argument("--dry-run", action="store_true", help="only show where it would go; nothing is sent")
+    commands.add_parser("usage", help="each free provider's questions today, its free limit, and every switch")
+    provider = commands.add_parser("provider", help="the free AI providers").add_subparsers(
+        dest="provider_command", required=True)
+    from kairu.config import PROVIDER_NAMES
+    provider.add_parser("list", help="the providers, which are set up, and their free limits")
+    provider.add_parser("add", help="save a provider's key, sealed (\"yes\" and your PIN)").add_argument(
+        "name", choices=PROVIDER_NAMES)
+    provider.add_parser("remove", help="delete a provider's key from this PC").add_argument("name", choices=PROVIDER_NAMES)
+    pause = provider.add_parser("pause", help="leave a provider alone for a while, as if at its free limit")
+    pause.add_argument("name", choices=PROVIDER_NAMES)
+    pause.add_argument("--minutes", type=float, default=10)
+    provider.add_parser("resume", help="use a paused provider again").add_argument("name", choices=PROVIDER_NAMES)
+    mission = commands.add_parser("mission", help="Mission Cards: long jobs with a checkpoint after every step")
+    mission_commands = mission.add_subparsers(dest="mission_command", required=True)
+    new = mission_commands.add_parser("new", help="save a new Mission Card; Guardian starts it")
+    new.add_argument("file", nargs="?", help="a card file (`kairu mission example` shows one)")
+    new.add_argument("--practice", action="store_true", help="the gate test's practice card")
+    mission_commands.add_parser("example", help="print an example card file, or write it to FILE").add_argument(
+        "file", nargs="?", help="where to write it, for example card.yaml")
+    mission_commands.add_parser("list", help="the missions")
+    for name, text in (("show", "one mission in full"), ("stop", "stop one; it keeps its last checkpoint"),
+                       ("continue", "go on from the last checkpoint (and approve the steps that wait for you)"),
+                       ("remove", "delete a mission that is not running")):
+        mission_commands.add_parser(name, help=text).add_argument("number", type=int)
     return parser
 
 
@@ -309,6 +347,7 @@ def _status(args, cfg) -> int:
           f"{link['devices']} device{'s' if link['devices'] != 1 else ''} paired"
           + (f", {waiting} request{'s' if waiting != 1 else ''} waiting for your PIN (`kairu link waiting`)" if waiting else ""))
     print(f"  mission:   {'ON: the lid setting is changed (`kairu mission-mode status`)' if state['mission_mode'] else 'off'}")
+    print(f"  brain:     {_brain_summary(cfg)}")
     print(f"  data:      {state['data']}")
     return 0
 
@@ -390,8 +429,9 @@ def _request(args, cfg) -> int:
     if decision.verdict is Verdict.DENY:
         return 1
     print("Nothing runs: `kairu request` only asks. Guardian runs only the actions it has code for: demo.count "
-          "(`kairu demo`), the protection commands (`kairu protect`, `kairu alerts`, `kairu deadline`), and Kairu Link "
-          "and Mission Mode (`kairu device`, `kairu link`, `kairu mission-mode`).")
+          "(`kairu demo`), the protection commands (`kairu protect`, `kairu alerts`, `kairu deadline`), Kairu Link "
+          "and Mission Mode (`kairu device`, `kairu link`, `kairu mission-mode`), and the brain (`kairu ask`, "
+          "`kairu provider`, `kairu mission`).")
     return 0
 
 
@@ -1145,6 +1185,400 @@ def _mission_status(cfg, running) -> int:
     return 0
 
 
+# --- Kairu's brain and Mission Cards (Phase B) ---------------------------------------------------------
+
+ANSWER_SECONDS = 150  # a question gets this long, providers switching included
+
+
+def _brain_summary(cfg) -> str:
+    """One line for `kairu status`. Reads only."""
+    from kairu.brain import keys
+    from kairu.missions import store as missions
+    ready = [name for name in cfg.brain_providers if keys.has(cfg.data_dir, name)]
+    open_cards = [card for card in missions.summary(cfg.data_dir) if card["status"] in missions.OPEN]
+    return (f"providers {', '.join(ready) if ready else 'none set up (`kairu provider add groq`)'}; "
+            f"{'public questions go to the cloud without asking (option A)' if cfg.brain_public_to_cloud else 'every cloud send waits for your PIN'}; "
+            f"{len(open_cards)} open mission{'s' if len(open_cards) != 1 else ''}")
+
+
+def _brain_run(cfg, guardian, action, ask: str, approval=None, seconds: float = ANSWER_SECONDS):
+    """Ask Guardian to run a brain action and read its answer: (answer, "") or (None, why not)."""
+    from kairu import channel
+    from kairu.brain.store import BrainStore
+    from kairu.guardian import Refused
+    run = None
+    try:
+        run = guardian.run(action, approval)
+        deadline = time.monotonic() + seconds
+        while (outcome := guardian.run_status(run["run"])["outcome"]) is None:
+            if time.monotonic() > deadline:
+                guardian.end(run["run"])
+                return None, f"no answer within {seconds:g} s, so Kairu stopped waiting"
+            time.sleep(0.1)
+    except KeyboardInterrupt:
+        try:
+            if run:
+                guardian.end(run["run"])
+        except (Refused, channel.ChannelError):
+            pass
+        return None, "cancelled"
+    except Refused as refusal:
+        return None, f"Guardian refused {action.name}: {refusal}"
+    except channel.ChannelError as error:
+        return None, str(error)
+    if outcome != "finished":
+        return None, f"{action.name} {outcome}; Guardian's log ({cfg.data_dir / 'guardian.log'}) says why"
+    answer = BrainStore(cfg.data_dir).take_answer(ask)
+    return (answer, "") if answer else (None, f"the brain gave no answer; Guardian's log ({cfg.data_dir / 'guardian.log'}) "
+                                              "says why")
+
+
+def _show_answer(answer) -> None:
+    from kairu.brain.providers import PROVIDERS
+    print(answer.text)
+    if answer.level == "L0":
+        where = "L0: answered on this PC, nothing sent"
+    elif answer.level == "L4":
+        where = "L4: team mode comes with Phase G"
+    elif answer.status == "answered":
+        label = PROVIDERS[answer.provider].label if answer.provider in PROVIDERS else answer.provider
+        where = f"L3: {label}, {answer.seconds:.1f} s" + (f"; {answer.note}" if answer.note else "")
+    else:
+        where = "L3: nothing was sent"
+    print(f"  ({where})")
+
+
+def _ask(args, cfg) -> int:
+    import secrets
+    from kairu.client import GuardianClient
+    from kairu.guardian import Action
+    question = " ".join(args.words).strip()
+    if args.dry_run:
+        return _ask_dry_run(cfg, question)
+    guardian, ask = GuardianClient(cfg), secrets.token_hex(8)
+    answer, problem = _brain_run(cfg, guardian, Action("brain.ask", {"question": question, "ask": ask, "source": "pc"}),
+                                 ask)
+    if problem:
+        print(f"No answer: {problem}.")
+        return 1
+    if answer.status == "needs_approval":
+        return _ask_approval(cfg, guardian, question, answer)
+    _show_answer(answer)
+    return 0 if answer.status == "answered" else 1
+
+
+def _ask_approval(cfg, guardian, question: str, answer) -> int:
+    """A personal question: the exact text and where it would go, then "yes" and your PIN, or nothing is sent."""
+    import secrets
+    from kairu import approval
+    from kairu.brain.providers import PROVIDERS
+    from kairu.guardian import Action, Verdict
+    why = ", ".join(answer.reasons) or "personal data"
+    if answer.provider not in PROVIDERS:
+        print(f"Not sent: your question has {why}, and no free AI provider is set up yet (`kairu provider add groq`).")
+        return 1
+    provider = PROVIDERS[answer.provider]
+    print(f"Your question has {why}, so Kairu did not send it.")
+    print(f"If you approve, Kairu sends exactly this text, once, to {provider.label} ({provider.host}) and nowhere else:")
+    for line in question.splitlines() or [""]:
+        print(f"  | {line}")
+    ask = secrets.token_hex(8)
+    action = Action("brain.send_private", {"question": question, "provider": answer.provider, "ask": ask, "source": "pc"})
+    decision = guardian.check(action)
+    if decision.verdict is Verdict.DENY:
+        print(f"Not sent: Guardian refused brain.send_private: {decision.reason}")
+        return 1
+    granted = approval.ask(guardian, decision) if decision.verdict is Verdict.NEEDS_APPROVAL else None
+    if decision.verdict is Verdict.NEEDS_APPROVAL and granted is None:
+        print("Not sent.")
+        return 1
+    sent, problem = _brain_run(cfg, guardian, action, ask, granted)
+    if problem:
+        print(f"No answer: {problem}.")
+        return 1
+    _show_answer(sent)
+    return 0 if sent.status == "answered" else 1
+
+
+def _ask_dry_run(cfg, question: str) -> int:
+    from kairu.brain import router
+    from kairu.brain.gateway import Gateway
+    from kairu.brain.providers import PROVIDERS
+    from kairu.brain.store import BrainStore
+    route = router.route(question, BrainStore(cfg.data_dir).context("pc"))
+    what, state = router.LEVELS[route.level]
+    print(f"Level: {route.level} ({what}; {state})")
+    if route.kind == "rule":
+        print(f"  A fixed rule on this PC answers it ({route.name}). Nothing is sent.")
+    elif route.kind == "action":
+        print(f"  A request to do something: Guardian decides it as {route.name}, by its tier. Nothing runs from a "
+              "question.")
+    elif route.kind == "team":
+        print("  Team mode is not built yet (Phase G): Kairu says so. Nothing is sent.")
+    else:
+        verdict = route.privacy
+        first = Gateway(cfg.data_dir, cfg.brain_settings()).first_ready()
+        where = f"{PROVIDERS[first].label} ({PROVIDERS[first].host})" if first in PROVIDERS else "no provider set up yet"
+        if verdict.secret:
+            print(f"  Privacy filter: SECRET ({verdict.why()}). Never sent, not even with your approval.")
+        elif verdict.personal:
+            print(f"  Privacy filter: personal ({verdict.why()}). It waits for your \"yes\" and PIN; then it goes to "
+                  f"{where}.")
+        elif not cfg.brain_public_to_cloud:
+            print(f"  Privacy filter: public. brain.public_to_cloud is false, so it waits for your PIN; then {where}.")
+        else:
+            print(f"  Privacy filter: public. It goes to {where} without asking (option A).")
+        if route.follow_up:
+            print("  It follows the last answer, so the last question and answer go with it.")
+    print("Nothing was sent (dry run).")
+    return 0
+
+
+def _usage(args, cfg) -> int:
+    from kairu.brain import usage
+    for line in usage.report(cfg.data_dir, cfg.brain_settings()):
+        print(line)
+    return 0
+
+
+def _provider(args, cfg) -> int:
+    from kairu.brain import usage
+    from kairu.brain.providers import PROVIDERS
+    from kairu.brain.store import BrainStore
+    command = args.provider_command
+    if command == "list":
+        store = BrainStore(cfg.data_dir)
+        models = dict(cfg.brain_models)
+        print("Free AI providers, in the order Kairu tries them (brain.providers in config.yaml):")
+        for name in cfg.brain_providers:
+            known = PROVIDERS[name]
+            ready, words = usage.state(cfg.data_dir, name, store)
+            print(f"  {known.label:<11} {words}")
+            print(f"              model {models.get(name, known.model)}; free: {known.day_note}")
+            print(f"              does not train on your prompts: {known.terms}")
+        return 0
+    known = PROVIDERS[args.name]
+    if command == "add":
+        return _provider_add(cfg, known)
+    if command == "remove":
+        problem = _act(cfg, "provider.remove", {"provider": known.name})
+        print(f"Not removed: {problem}" if problem else f"Removed: {known.label}'s key is deleted from this PC.")
+        return 1 if problem else 0
+    minutes = 0 if command == "resume" else args.minutes
+    problem = _act(cfg, "provider.pause", {"provider": known.name, "minutes": minutes})
+    if problem:
+        print(f"Not {'resumed' if command == 'resume' else 'paused'}: {problem}")
+        return 1
+    print(f"{known.label} is used again." if command == "resume" else
+          f"{known.label} is paused for {minutes:g} minutes, as if at its free limit: Kairu switches to the next "
+          f"provider. `kairu usage` shows it; `kairu provider resume {known.name}` ends it.")
+    return 0
+
+
+def _provider_add(cfg, known) -> int:
+    from kairu import approval
+    from kairu.brain import keys
+    from kairu.brain.providers import ACCOUNT, valid_key
+    from kairu.client import GuardianClient
+    from kairu.guardian import Action, Verdict
+    print(f"Kairu saves your {known.label} key on this PC, sealed (on Windows with DPAPI, for your account only). It goes "
+          f"only to {known.host}, and is never shown or written in a log.")
+    print(f"  Free account and key: {known.signup}")
+    print(f"  It does not train on your prompts: {known.terms}")
+    account = ""
+    if known.needs_account:
+        account = approval.read_answer(input, "Your Cloudflare account ID (32 letters and digits; Workers AI page, or the "
+                                              "dashboard's URL): ").strip().lower()
+        if not ACCOUNT.fullmatch(account):
+            print("Not saved: an account ID is 32 letters (a-f) and digits.")
+            return 1
+    guardian, action = GuardianClient(cfg), Action("provider.add", {"provider": known.name})
+    decision = guardian.check(action)
+    if decision.verdict is Verdict.DENY:
+        print(f"Not saved: Guardian refused provider.add: {decision.reason}")
+        return 1
+    granted = approval.ask(guardian, decision) if decision.verdict is Verdict.NEEDS_APPROVAL else None
+    if decision.verdict is Verdict.NEEDS_APPROVAL and granted is None:
+        return 1
+    key = approval.read_answer(getpass.getpass, f"Paste your {known.label} key (it is not shown): ").strip()
+    problem = valid_key(known, key)
+    if problem:
+        print(f"Not saved: {problem}.")
+        return 1
+    if known.key_start and not key.startswith(known.key_start):
+        print(f"(Note: {known.label} keys usually start with {known.key_start}; saving it anyway.)")
+    keys.leave_pending(cfg.data_dir, known.name, key, account)
+    try:
+        problem = _act_approved(cfg, guardian, action, granted)
+    finally:
+        keys.pending_path(cfg.data_dir, known.name).unlink(missing_ok=True)  # if the action did not take it
+    if problem:
+        print(f"Not saved: {problem}")
+        return 1
+    print(f"Saved. {known.label} is ready: `kairu usage` shows it, and `kairu ask \"what is 2+2\"` tries the first "
+          "provider that is ready.")
+    return 0
+
+
+def _act_approved(cfg, guardian, action, granted, seconds: float = 30) -> str:
+    """Run an action that is already approved, and wait until it ends. "" if it finished."""
+    from kairu import channel
+    from kairu.guardian import Refused
+    try:
+        run = guardian.run(action, granted)
+        deadline = time.monotonic() + seconds
+        while (outcome := guardian.run_status(run["run"])["outcome"]) is None:
+            if time.monotonic() > deadline:
+                return f"{action.name} is still running after {seconds:g} s"
+            time.sleep(0.1)
+    except Refused as refusal:
+        return f"Guardian refused {action.name}: {refusal}"
+    except channel.ChannelError as error:
+        return str(error)
+    return "" if outcome == "finished" else f"{action.name} {outcome}; Guardian's log ({cfg.data_dir / 'guardian.log'}) says why"
+
+
+def _mission(args, cfg) -> int:
+    from pathlib import Path
+    from kairu.missions import card as cards
+    from kairu.missions.store import MissionStore
+    command = args.mission_command
+    if command == "example":
+        if not args.file:
+            print(cards.EXAMPLE, end="")
+            return 0
+        target = Path(args.file).expanduser()
+        if target.exists():
+            print(f"Not written: {target} already exists.")
+            return 1
+        target.write_text(cards.EXAMPLE, encoding="utf-8")
+        print(f"Wrote an example card to {target}. Change it in Notepad, then `kairu mission new {args.file}`.")
+        return 0
+    store = MissionStore(cfg.data_dir)
+    if command == "new":
+        if bool(args.file) == bool(args.practice):
+            print("Give a card file (`kairu mission example` shows one), or --practice.")
+            return 1
+        details = {"practice": True}
+        if args.file:
+            try:
+                cards.read(args.file)  # a quick look first, so a mistake is shown before Guardian is asked
+            except cards.CardProblem as problem:
+                print(f"Not saved: {problem}.")
+                return 1
+            details = {"file": str(Path(args.file).expanduser().resolve())}
+        before = {card.id for card in store.cards()}
+        problem = _act(cfg, "mission.create", details)
+        added = [card for card in store.cards() if card.id not in before]
+        if problem or not added:
+            print(f"Not saved: {problem or 'no card was added'}")
+            return 1
+        card = added[0]
+        print(f"Mission {card.id} saved: {card.goal} ({len(card.steps)} steps). Guardian starts it within a few "
+              f"seconds and saves a checkpoint after every step. `kairu mission show {card.id}` follows it.")
+        return 0
+    if command == "list":
+        found = store.cards()
+        if not found:
+            print("No missions yet. `kairu mission new --practice` makes the practice one; `kairu mission example` "
+                  "shows a card.")
+            return 0
+        print(f"Missions ({len(found)}):")
+        for card in found:
+            done, total = card.counts()
+            print(f"  #{card.id:<4} {card.status:<8} {done}/{total} steps  {card.goal[:70]}"
+                  + (f"  ({card.reason})" if card.reason else ""))
+        return 0
+    card = store.card(args.number)
+    if card is None:
+        print(f"There is no mission {args.number}.")
+        return 1
+    if command == "show":
+        return _mission_show(card)
+    if command == "stop":
+        problem = _act(cfg, "mission.stop", {"card": card.id})
+        print(f"Not stopped: {problem}" if problem else f"Mission {card.id} stopped; it keeps its last checkpoint. "
+                                                         f"`kairu mission continue {card.id}` goes on from there.")
+        return 1 if problem else 0
+    if command == "remove":
+        problem = _act(cfg, "mission.remove", {"card": card.id})
+        print(f"Not removed: {problem}" if problem else f"Mission {card.id} removed.")
+        return 1 if problem else 0
+    return _mission_continue(cfg, card)
+
+
+def _mission_show(card) -> int:
+    from datetime import datetime
+    done, total = card.counts()
+    print(f"Mission {card.id}: {card.goal}")
+    print(f"  status:    {card.status}" + (f" ({card.reason})" if card.reason else "") + f"; {done} of {total} steps")
+    if card.deadline:
+        print(f"  deadline:  {_when(datetime.fromisoformat(card.deadline))}")
+    print(f"  report:    {dict(pc='the tray and here', phone='your phone', both='the tray and your phone')[card.report]}")
+    for step in card.steps:
+        what = f"ask: {step.text}" if step.kind == "ask" else f"wait: {step.text} s"
+        tries = f", tried {step.tries} times" if step.tries > 1 else ""
+        state = "cut off" if step.status == "running" and card.status != "running" else step.status
+        print(f"  {step.number:>2}. [{state}{tries}] {what}")
+        if step.status == "waiting":
+            print(f"        waits for your approval: it has {', '.join(step.waiting_for.get('reasons', [])) or 'personal data'}")
+        elif step.result and step.kind == "ask":
+            for line in step.result.splitlines():
+                print(f"        {line}")
+        elif step.note and step.status == "failed":
+            print(f"        {step.note}")
+    if card.done:
+        print("  your checklist: " + "; ".join(card.done))
+    return 0
+
+
+def _mission_continue(cfg, card) -> int:
+    """Approve, together, the steps that wait for you (each with "yes" and your PIN); then go on from the checkpoint."""
+    from kairu import approval
+    from kairu.brain.providers import PROVIDERS
+    from kairu.client import GuardianClient
+    from kairu.guardian import Action, Verdict
+    if card.status not in ("stopped", "waiting", "failed"):
+        print(f"Mission {card.id} is {card.status}: there is nothing to continue.")
+        return 1
+    waiting = [step for step in card.steps if step.status == "waiting"]
+    skip = False
+    if waiting:
+        guardian = GuardianClient(cfg)
+        print(f"{'These' if len(waiting) != 1 else 'This'} {len(waiting)} question{'s' if len(waiting) != 1 else ''} of "
+              f"mission {card.id} {'have' if len(waiting) != 1 else 'has'} personal data, so Kairu did not send "
+              f"{'them' if len(waiting) != 1 else 'it'}:")
+        for step in waiting:
+            where = step.waiting_for.get("provider", "")
+            print(f"  {step.number}. {step.text}")
+            print(f"     has {', '.join(step.waiting_for.get('reasons', [])) or 'personal data'}; would go to "
+                  f"{PROVIDERS[where].label + ' (' + PROVIDERS[where].host + ')' if where in PROVIDERS else 'no provider set up'}")
+        print("For each one: approve it (\"yes\" and your PIN) to send it, or refuse it to skip that step.")
+        for step in waiting:
+            where = step.waiting_for.get("provider", "")
+            if where not in PROVIDERS:
+                skip = True
+                continue
+            action = Action("brain.send_private", {"question": step.text, "provider": where, "ask": step.ask,
+                                                   "source": f"mission:{card.id}"})
+            decision = guardian.check(action)
+            granted = approval.ask(guardian, decision) if decision.verdict is Verdict.NEEDS_APPROVAL else None
+            if granted is None:
+                print(f"  Step {step.number} is skipped.")
+                skip = True
+                continue
+            problem = _act_approved(cfg, guardian, action, granted, seconds=ANSWER_SECONDS)
+            print(f"  Step {step.number}: {'sent' if not problem else problem}.")
+    problem = _act(cfg, "mission.continue", {"card": card.id, "skip": skip})
+    if problem:
+        print(f"Not continued: {problem}")
+        return 1
+    print(f"Mission {card.id} goes on from its last checkpoint: steps that finished are not done again. "
+          f"`kairu mission show {card.id}` follows it.")
+    return 0
+
+
 COMMANDS = {"guardian": _guardian, "status": _status, "resume": _resume, "pin": _pin, "request": _request,
             "audit": _audit, "demo": _demo, "hotkey": _hotkey, "alerts": _alerts, "protect": _protect,
-            "deadline": _deadline, "device": _device, "link": _link, "mission-mode": _mission_mode}
+            "deadline": _deadline, "device": _device, "link": _link, "mission-mode": _mission_mode,
+            "ask": _ask, "usage": _usage, "provider": _provider, "mission": _mission}

@@ -7,10 +7,12 @@ paired, and a stop ends it with every other action. It:
   2. checks each message (kairu/link/message.py), remembering its nonce before anything else, so a
      message is handled at most once, even if this program is stopped half-way;
   3. tells Guardian, with the `link` request, only: which device, the message type, the message's
-     hash and, for a command, the action and its details; or that the message was refused, and why.
+     hash and, for a command, the action and its details, for a question (ask, Phase B) its words;
+     or that the message was refused, and why.
 Guardian decides. This program never runs an action and never sends anything: replies go out as
 Guardian's own link.send actions. A message's words never reach Guardian's audit log, and the text of
-a mission, doubt or report never leaves this program: messages are data, never orders to Kairu.
+a mission, doubt or report never leaves this program: messages are data, never orders to Kairu. A
+question's words go to Guardian only to be handed to the brain (brain.ask, kept in the log as a hash).
 
 It ends by itself (exit code 0) when no device is paired. When the relay cannot be reached or says
 "too many requests", it waits (relay.Backoff) and tries again.
@@ -30,6 +32,7 @@ from kairu.link.relay import Backoff, RateLimited, Relay, RelayError
 from kairu.link.store import LinkStore
 
 ACTION_NAME = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+")
+MOST_QUESTION = 2000  # characters; Guardian takes no longer detail
 VERSION_SECONDS = 1.0  # how often a new or removed device is looked for
 
 
@@ -152,6 +155,12 @@ class Receiver:
                 request["problem"] = "malformed"
             else:
                 request["action"], request["details"] = command
+        elif message.type == "ask":
+            question = message.body.strip()
+            if not question or len(question) > MOST_QUESTION:
+                request["problem"] = "malformed"
+            else:
+                request["details"] = {"question": question}
         self.tell(request)
 
     def _tell_guardian(self, request: dict) -> None:

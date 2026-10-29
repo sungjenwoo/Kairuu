@@ -8,6 +8,7 @@ Termux (`pkg install python`) and run `python testclient.py ...` there:
     kairu-link-test send command demo.count seconds=5 quiet=true        ask for an action (Guardian decides)
     kairu-link-test send command security.disable                       Critical: the PC must refuse
     kairu-link-test send mission "Find tomorrow's train times"          kept as a request only
+    kairu-link-test ask "who is the prime minister of India"            ask Kairu's brain, wait for the answer
     kairu-link-test send status --age 600                               dated 10 minutes ago: must be refused
     kairu-link-test replay                                              the last message again: must be refused
     kairu-link-test listen [--seconds 60]                               show what the PC sends
@@ -36,7 +37,7 @@ import urllib.request
 from pathlib import Path
 
 PREFIX = "kairu-pair:1:"
-TYPES = ("command", "mission", "status", "call_request", "doubt", "report")
+TYPES = ("command", "mission", "status", "call_request", "doubt", "report", "ask")
 DEFAULT_STATE = Path.home() / ".kairu-link-test.json"
 
 # --- X25519 (RFC 7748) ------------------------------------------------------------------------------
@@ -464,6 +465,9 @@ def main(argv=None) -> int:
     replay.add_argument("--wait", type=float, default=15)
     listen = commands.add_parser("listen", help="show what the PC sends")
     listen.add_argument("--seconds", type=float, default=60)
+    question = commands.add_parser("ask", help="ask Kairu's brain a question and show the answer")
+    question.add_argument("words", nargs="+", help="the question")
+    question.add_argument("--wait", type=float, default=60, help="seconds to wait for the answer")
     args = parser.parse_args(argv)
     phone = Phone(args.state)
 
@@ -476,6 +480,15 @@ def main(argv=None) -> int:
         print(f"Listening for {args.seconds:g} s ...")
         for message in phone.replies(since, args.seconds):
             _show(message)
+        return 0
+    if args.command == "ask":
+        phone.send("ask", " ".join(args.words))
+        print("Asked. Kairu's answer:")
+        got = phone.replies(since, args.wait, until=lambda messages: bool(messages))
+        for message in got:
+            _show(message)
+        if not got:
+            print(f"  (no answer within {args.wait:g} s: is Guardian running on the PC, and the receiver?)")
         return 0
     if args.command == "replay":
         if not phone.state.get("last"):

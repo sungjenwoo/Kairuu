@@ -4,12 +4,13 @@ Kairu's Guardian safety core: policy tiers, approvals with a PIN, emergency stop
 hash-chained audit log with an anchor. How it works and how to run it: GUARDIAN.md.
 Guardian protection (Phase J: monitors that watch and alert, never act): PROTECTION.md.
 Kairu Gate & Link and Mission Mode (Phase C: the phone's messages are requests only): LINK.md.
+Kairu's brain and Mission Cards (Phase B: the Model Gateway, free cloud AI, the privacy filter): BRAIN.md.
 
 ## The plan (locked 28 Oct 2026)
 
-- The governing plan is `Kairu - Staged Implementation Plan v1.5.md` (29 Oct 2026; v1.4 is superseded), built on the approved
-  `Kairu - Master Plan v2.0.md`. Decisions are in `Kairu - Architecture Decision Records.md`.
-  Order of authority: accepted ADRs, then Plan v1.5, then Master Plan v2.0, then the older documents.
+- The governing plan is `Kairu - Staged Implementation Plan v1.6.md` (30 Oct 2026; v1.5 and v1.4 are superseded), built on
+  the approved `Kairu - Master Plan v2.0.md`. Decisions are in `Kairu - Architecture Decision Records.md`.
+  Order of authority: accepted ADRs, then Plan v1.6, then Master Plan v2.0, then the older documents.
 - Build only the phase or part the owner approved with GO. Do not change the plan, an ADR or the
   build order without the owner's approval; propose the change instead.
 
@@ -39,4 +40,9 @@ Kairu Gate & Link and Mission Mode (Phase C: the phone's messages are requests o
   other, High still needs "yes" and the PIN typed at the PC, and no message may carry an approval.
   Its words never go into Guardian's audit log (hashes only). The Guardian program never loads PyNaCl.
 - Mission Mode always puts the lid setting back, on every way it can end (LINK.md).
+- The brain (kairu/brain/) only thinks and answers: it never runs an action, and its only requests to Guardian are
+  `status` and `check`. Secrets never leave the PC, not even with approval; personal data goes to a cloud AI only
+  after "yes" and the PIN, for that exact text and that one provider; the privacy filter fails closed; free
+  providers only, never the paid Claude API or anything that needs a card. Questions never go into the audit log
+  (hashes only). Mission Cards (kairu/missions/) only ask Guardian to `run`, follow and `end` their steps.
 - Run the checks before pushing: `python tools/check_guardian.py` (Windows: `py -3.12 tools\check_guardian.py`).

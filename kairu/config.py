@@ -12,6 +12,12 @@ link.enabled: Guardian keeps the Kairu Link receiver (link.receive) running whil
 
 mission_mode: the limits Mission Mode keeps (kairu/mission.py): at most max_hours; it ends early when
 Windows reports max_celsius or more, or when the processor stays above cpu_percent for cpu_minutes.
+
+brain (BRAIN.md): public_to_cloud is option A (29 Oct 2026): a question with no personal data goes to a free
+provider that does not train on prompts without asking you; false makes every cloud send wait for "yes" and your
+PIN (option B). Without a brain section it is false: Kairu fails closed. providers is the order Kairu tries
+them in; daily_cap, if more than 0, is how many cloud questions a day you allow (ADR-006: none unless you set
+one); models replaces a provider's model, only if it retires the one Kairu uses.
 """
 
 import os
@@ -26,6 +32,8 @@ DEFAULT_CONFIG = ROOT / "config.yaml"
 FEATURES = ("voice", "research")
 DEFAULT_RELAY = "https://ntfy.sh"
 RELAY = re.compile(r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*")  # scheme, host, port, path; nothing else
+PROVIDER_NAMES = ("groq", "cloudflare", "openrouter")  # kairu/brain/providers.py describes each
+MODEL = re.compile(r"[A-Za-z0-9@._:/-]{1,100}")
 MISSION_LIMITS = {  # setting -> (default, lowest, highest)
     "max_hours": (4, 0.001, 12),
     "cpu_percent": (85, 10, 100),
@@ -54,6 +62,15 @@ class Config:
     mission_cpu_percent: float = 85
     mission_cpu_minutes: float = 10
     mission_max_celsius: float = 85
+    brain_public_to_cloud: bool = False
+    brain_providers: tuple[str, ...] = PROVIDER_NAMES
+    brain_daily_cap: int = 0
+    brain_models: tuple[tuple[str, str], ...] = ()
+
+    def brain_settings(self) -> dict:
+        """What the brain's actions get from Guardian's own config.yaml (never from a request)."""
+        return {"public_to_cloud": self.brain_public_to_cloud, "providers": list(self.brain_providers),
+                "daily_cap": self.brain_daily_cap, "models": dict(self.brain_models)}
 
     def feature_enabled(self, feature: str) -> bool:
         return {"voice": self.voice_enabled, "research": self.research_enabled}.get(feature, False)
@@ -70,8 +87,8 @@ def load(path: Path | None = None) -> Config:
     if path.exists():
         raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     if not isinstance(raw, dict):
-        raise ConfigError(f"{path}: expected sections voice, research, guardian, protect, link and mission_mode")
-    unknown = set(raw) - {*FEATURES, "guardian", "protect", "link", "mission_mode"}
+        raise ConfigError(f"{path}: expected sections voice, research, guardian, protect, link, mission_mode and brain")
+    unknown = set(raw) - {*FEATURES, "guardian", "protect", "link", "mission_mode", "brain"}
     if unknown:
         raise ConfigError(f"{path}: unknown section(s) {', '.join(sorted(unknown))}")
 
@@ -114,6 +131,7 @@ def load(path: Path | None = None) -> Config:
         if type(value) not in (int, float) or not lowest <= value <= highest:
             raise ConfigError(f"{path}: mission_mode.{name} must be a number from {lowest:g} to {highest:g}")
         limits[name] = float(value)
+    brain = _brain(path, raw.get("brain"))
     base = path.resolve().parent
     return Config(
         voice_enabled=switches["voice"],
@@ -130,4 +148,27 @@ def load(path: Path | None = None) -> Config:
         mission_cpu_percent=limits["cpu_percent"],
         mission_cpu_minutes=limits["cpu_minutes"],
         mission_max_celsius=limits["max_celsius"],
+        **brain,
     )
+
+
+def _brain(path, section) -> dict:
+    section = section or {}
+    if not isinstance(section, dict) or set(section) - {"public_to_cloud", "providers", "daily_cap", "models"}:
+        raise ConfigError(f"{path}: brain takes only public_to_cloud, providers, daily_cap and models")
+    public = section.get("public_to_cloud", False)
+    if not isinstance(public, bool):
+        raise ConfigError(f"{path}: brain.public_to_cloud must be true or false")
+    providers = section.get("providers", list(PROVIDER_NAMES))
+    if (not isinstance(providers, list) or not providers or len(set(providers)) != len(providers)
+            or not all(name in PROVIDER_NAMES for name in providers)):
+        raise ConfigError(f"{path}: brain.providers must list some of {', '.join(PROVIDER_NAMES)}, each once")
+    cap = section.get("daily_cap", 0)
+    if type(cap) is not int or not 0 <= cap <= 100000:
+        raise ConfigError(f"{path}: brain.daily_cap must be a whole number (0: no cap)")
+    models = section.get("models") or {}
+    if not isinstance(models, dict) or not all(name in PROVIDER_NAMES and isinstance(model, str) and MODEL.fullmatch(model)
+                                               for name, model in models.items()):
+        raise ConfigError(f"{path}: brain.models maps a provider ({', '.join(PROVIDER_NAMES)}) to a model name")
+    return {"brain_public_to_cloud": public, "brain_providers": tuple(providers), "brain_daily_cap": cap,
+            "brain_models": tuple(sorted(models.items()))}

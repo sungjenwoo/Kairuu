@@ -446,6 +446,8 @@ kairu/
   protect/           Guardian protection: the monitors and alerts for Gmail, deadlines, folders,
                      devices and Windows Security (PROTECTION.md)
   link/              Kairu Link: messages with your phone through the Gate, pairing, the stand-in phone (LINK.md)
+  brain/             Kairu's brain: the Model Gateway, the privacy filter, the free providers (BRAIN.md)
+  missions/          Mission Cards: long jobs with a checkpoint after every step (BRAIN.md)
   mission.py         Mission Mode: awake with the lid closed while charging, the lid setting always put back (LINK.md)
   cli.py             the kairu command
 tests_kairu/         the Guardian tests
@@ -454,7 +456,8 @@ tools/check_guardian.py   install, run all tests, print a short summary
 data/                guardian.db and audit.anchor, created on first run; protection.db and
                      protect-gmail.key once protection is used; link.db and link-pc.key once a
                      device is paired; mission-mode.json only while Mission Mode has the lid
-                     setting changed; not in Git
+                     setting changed; brain.db, brain-keys/ and missions.db once the brain
+                     is used (BRAIN.md); not in Git
 ```
 
 ## Not built yet, and known limits
@@ -495,8 +498,8 @@ data/                guardian.db and audit.anchor, created on first run; protect
   the next start is in Safe Mode.
 - **A Guardian started by hand, when the task is installed**, is not the task's: that does not
   matter, because the task's check only starts Guardian when none answers.
-- **Only `demo.count` and the protection actions have code.** Guardian runs nothing else, and
-  `kairu request` decides and approves but runs nothing.
+- **Only `demo.count`, the protection actions, Kairu Link, Mission Mode, the brain and Mission Cards have code**
+  (`kairu/executors.py`). Guardian runs nothing else, and `kairu request` decides and approves but runs nothing.
 - **No grants, sessions or devices yet** (plan-bound signed grants, AAL levels, per-device
   permissions): Stage 1a and later.
 - **A forgotten PIN** cannot be reset without the old one; see "Starting again".

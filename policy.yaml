@@ -11,6 +11,8 @@
 #   the action is treated as a change, which Safe Mode refuses.
 # feature: voice or research ties the action to a switch in config.yaml; while the switch is off,
 #   the action is refused.
+# private: true means the action's details are your own words (a question, a mission card), so
+#   Guardian's audit log keeps only their hash. It changes no decision.
 #
 # Guardian reads this file once, at start. Nothing in Kairu can change it while it runs; edit it,
 # review the change, and restart.
@@ -83,10 +85,39 @@ actions:
     description: Receive Kairu Link messages from your paired devices through the Gate (each one is only a request)
   link.send:
     tier: Low
+    private: true
     description: Send a signed, encrypted Kairu Link message to one of your paired devices through the Gate
   device.remove:
     tier: Low
     description: Unpair a device, so every message from it is refused
+
+  # Low: Kairu's brain (Phase B, BRAIN.md). The brain only thinks and answers; it never runs an action.
+  brain.ask:
+    tier: Low
+    private: true
+    description: Ask Kairu a question. Fixed rules answer on this PC; a question with no personal data goes to a free cloud AI that does not train on prompts; one with personal data waits for your approval; secrets are never sent
+  provider.remove:
+    tier: Low
+    description: Delete a free AI provider's key from this PC
+  provider.pause:
+    tier: Low
+    description: Leave one free AI provider alone for some minutes, as if at its free limit (0 minutes uses it again)
+  mission.create:
+    tier: Low
+    private: true
+    description: Save a new Mission Card (in Phase B its steps ask Kairu's brain or count seconds)
+  mission.run:
+    tier: Low
+    description: Work through the Mission Cards step by step, with a checkpoint after every step; Guardian decides each step
+  mission.stop:
+    tier: Low
+    description: Stop one mission; its card keeps its last checkpoint
+  mission.continue:
+    tier: Low
+    description: Go on with a stopped, waiting or failed mission from its last checkpoint
+  mission.remove:
+    tier: Low
+    description: Delete a Mission Card that is not running
 
   # Medium
   files.write:
@@ -122,6 +153,13 @@ actions:
   mission_mode.on:
     tier: High
     description: Mission Mode - keep this PC awake with the lid closed while it charges; the lid setting is always put back
+  brain.send_private:
+    tier: High
+    private: true
+    description: Send a question with personal data to the free cloud AI named here (you see the exact text and where it goes); secrets are never sent, even so
+  provider.add:
+    tier: High
+    description: Save a free AI provider's key on this PC, sealed; it goes only to that provider and is never shown
 
   # Critical (Master Plan v2.0: money, banking and security settings are always blocked)
   money.spend:
