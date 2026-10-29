@@ -32,9 +32,10 @@ class FakeRelay:
 
             def do_POST(self):
                 relay.requests.append(("POST", self.path))
+                # read the message first, even to refuse it: closing with it unread makes Windows abort the connection
+                body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode("utf-8")
                 if relay._refusing(self):
                     return
-                body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode("utf-8")
                 kept = relay.publish(self.path.strip("/"), body)
                 self._send(200, json.dumps(kept).encode())
 
