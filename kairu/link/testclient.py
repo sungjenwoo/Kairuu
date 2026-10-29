@@ -305,9 +305,16 @@ class Phone:
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temp = self.path.with_name(self.path.name + ".tmp")
-        with open(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as out:
-            json.dump(self.state, out)
-        os.replace(temp, self.path)
+        for attempt in range(10):  # on Windows a virus scanner may hold the file a moment after it is written
+            try:
+                with open(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as out:
+                    json.dump(self.state, out)
+                os.replace(temp, self.path)
+                return
+            except PermissionError:
+                if attempt == 9:
+                    raise
+                time.sleep(0.1)
 
     @property
     def pc(self) -> dict:
