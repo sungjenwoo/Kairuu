@@ -152,6 +152,46 @@ within seconds; a replayed old message is rejected.*
 Please send me the output of `kairu link status`, `kairu mission-mode status` and
 `kairu audit show -n 40`, and the seconds from step 4.
 
+## Gate test result (29 Oct 2026)
+
+**Passed.** Run by the owner on their own PC (Dell, i5-1135G7, Windows 11, Modern Standby), with the
+Guardian installed in `C:\Users\saitej\Kairu-guardian` on this branch (`tools\check_guardian.py`: 351
+passed, 0 failed, real Ctrl+Alt+K passed), and a Mivi phone with Termux (from F-Droid) as the stand-in
+phone, through the real ntfy.sh. Times are the PC's (IST).
+
+**Step 4: the reply came 1 second after the phone's message, with the lid shut for 8 minutes 55 seconds.**
+A watcher that only recorded Windows' lid notifications logged the lid shut at 19:24:20 and opened at
+19:34:02; ntfy.sh logged the phone's message at 19:33:15 and the PC's reply at 19:33:16. The phone was on
+mobile data (no Wi-Fi), the PC on mains, Mission Mode on, and Windows logged no standby or power change
+in that time.
+
+| Step | Result | Evidence |
+| --- | --- | --- |
+| 1 Mission Mode on | Pass | Approved with "yes" and the PIN at 18:27; lid on mains "Do nothing" (`0x00000000`), battery unchanged |
+| 2 Pair the phone | Pass | Approved with "yes" and the PIN; paired 15:35 with the 6-digit code; the receiver started by itself |
+| 3 Lid closed 5 minutes | Pass | Lid shut 19:24:20 to 19:34:02 (watcher) |
+| 4 Status reply within 10 seconds | Pass | **1 s** (phone 19:33:15, PC 19:33:16 on ntfy.sh); mobile data; PC on mains |
+| 5 Replay | Pass | 18:29:45: refused as `replayed`; no reply |
+| 6 A message dated 10 minutes ago | Pass | 18:30:28: refused as `expired`; the phone was told "too old" |
+| 7 `security.disable` from the phone | Pass | 18:31:22: denied, Critical; its details recorded only as a hash |
+| 8 `device.pair` from the phone | Pass | 18:32:30 and 19:43:04: High, waits for "yes" and the PIN at the PC; nothing ran |
+| 9 `kairu link waiting`, `kairu link refuse` | Pass | 19:45:48: refused at the PC; nothing ran; the phone was told |
+| 10 Mission Mode off, lid setting back | Pass | 19:48:16: ended, lid setting put back 0.15 s later; `powercfg` shows `0x00000001` (Sleep) |
+| 11 Unplug | Pass (unplanned) | 15:51:42 the charger lost power: Mission Mode ended within a second, the lid setting went back to Sleep, the phone was told, and the PC then went to Modern Standby as it normally does |
+
+Replies through ntfy.sh took 1–2 seconds on every step. `kairu audit verify`: 264 rows, intact, anchor
+agrees; the audit rows hold message hashes, never the messages' words.
+
+**Notes.** Steps 5 to 8 were run with the lid open (they test refusals, not the lid); the phone may have been
+on Wi-Fi then. Earlier tries of step 4 did not count: the lid was not fully shut, or not for 5 minutes, which
+the watcher showed. A small fault was seen: the phone's `status` still counted a High request as waiting
+after its 10 minutes had passed, because expired requests are only cleared when the waiting list is read
+(at 18:45 it said "Waiting for your PIN: 1" for a request that ended at 18:42). It changes no decision
+(an expired request can never be approved); a fix is proposed separately.
+
+The Termux phone stays paired (`dev-e66e99310c81c6b6`, "My phone") until the Phase D app replaces it; then
+`kairu device remove dev-e66e99310c81c6b6`.
+
 ## How the safety rules are kept
 
 - **A message is a request, never an order.** The receiver (`link.receive`) tells Guardian only which
