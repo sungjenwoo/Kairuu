@@ -188,3 +188,22 @@ def test_the_receiver_waits_and_tries_again_when_the_relay_says_too_many_request
     run_receiver(tmp_path, relay, told, receivers, sleep=waits.append)
     wait_for(lambda: len(told) == 1, timeout=10)
     assert waits[:2] == [10, 20]  # rate limited: at least 10 s, then longer, never hammering the relay
+
+
+# --- Guardian's side, in this process ---------------------------------------------------------------
+
+def test_the_phones_status_no_longer_counts_a_request_whose_10_minutes_passed(guardian):
+    """Seen in the gate test: at 18:45 the status said "Waiting for your PIN: 1" for a request that ended at 18:42."""
+    from kairu import audit
+    from kairu.guardian_program import PhoneRequest, Service
+    service = Service(guardian)
+    try:
+        phone = "dev-0123456789abcdef"
+        service.phone_waiting[1] = PhoneRequest(1, phone, "device.pair", {}, "a" * 64, "Pair", time.time() - 1)
+        service.phone_waiting[2] = PhoneRequest(2, phone, "device.pair", {}, "b" * 64, "Pair", time.time() + 600)
+        assert "Waiting for your PIN: 1." in service.phone_status()
+        assert list(service.phone_waiting) == [2]
+        ended = [row for row in audit.tail(guardian.store, 50, kind="link") if row["decision"] == "approval expired"]
+        assert [row["details"]["digest"] for row in ended] == ["a" * 64]
+    finally:
+        service.close()

@@ -352,6 +352,7 @@ class Service:
         decision = self.guardian.check(Action("status.show"))
         if not decision.allowed:
             return f"Refused: {decision.reason}"
+        self._expire()  # a request whose 10 minutes have passed is not waiting any more
         mode = f"Safe Mode ({safemode.reason(self.store)})" if safemode.is_safe(self.store) else "normal"
         running = ", ".join(sorted({run.action for run in self.runner.running()} - {RECEIVE, SEND})) or "nothing else"
         on = mission.saved(self.data_dir) is not None
