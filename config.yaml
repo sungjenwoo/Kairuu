@@ -10,6 +10,16 @@ protect:
   check_seconds: 60     # deadline reminders: checked every minute
   gmail_seconds: 120    # Gmail: new emails checked every 2 minutes
 
+link:                   # Kairu Link (LINK.md): your phone and this PC, through the Gate
+  enabled: true         # Guardian reads messages from your paired devices; nothing happens until you pair one
+  relay: https://ntfy.sh  # the Gate's relay (ntfy); a home ntfy server can replace it later
+
+mission_mode:           # the PC stays awake with the lid closed while it charges (`kairu mission-mode on`)
+  max_hours: 4          # it ends after this long
+  max_celsius: 85       # ... or at this temperature, where Windows gives one (this PC gives none)
+  cpu_percent: 85       # ... or when the processor stays above this
+  cpu_minutes: 10       #     for this many minutes in a row
+
 guardian:
   policy: policy.yaml   # relative to this file
   data_dir: data        # guardian.db (audit log, Safe Mode, PIN hash) and audit.anchor go here; relative to this file

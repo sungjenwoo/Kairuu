@@ -7,6 +7,10 @@ terminal, Ctrl+Alt+K, or stop() here, every running action and all its programs 
 to end, then killed 0.3 s later at most. A stop from this process skips the wait for the next read.
 
 After a stop, Guardian is in Safe Mode, so only read-only actions can start until you resume.
+
+on_end, if given, is told about each run once it has ended, however it ended, after it is recorded
+(Guardian uses it to put Mission Mode's lid setting back). It is never called while a run is being
+started or halted, so a stop is never kept waiting by it.
 """
 
 import itertools
@@ -40,8 +44,8 @@ class Run:
 
 
 class Runner:
-    def __init__(self, guardian: Guardian, poll_seconds: float = POLL_SECONDS):
-        self.guardian, self.store, self.poll_seconds = guardian, guardian.store, poll_seconds
+    def __init__(self, guardian: Guardian, poll_seconds: float = POLL_SECONDS, on_end=None):
+        self.guardian, self.store, self.poll_seconds, self.on_end = guardian, guardian.store, poll_seconds, on_end
         self._runs: dict[int, Run] = {}
         self._ids = itertools.count(1)
         self._lock = threading.Lock()
@@ -123,6 +127,7 @@ class Runner:
             audit.record(self.store, "run", run.action, "halted", run=run.run_id, pid=run.process.pid, why=why,
                          seconds_since_stop=round(time.time() - requested, 3) if why == "emergency stop" else None)
             run.done.set()
+        self._ended(halting)
         return halting
 
     def _reap(self) -> None:
@@ -135,3 +140,11 @@ class Runner:
         for run in ended:
             audit.record(self.store, "run", run.action, run.outcome, run=run.run_id, exit_code=run.process.returncode)
             run.done.set()
+        self._ended(ended)
+
+    def _ended(self, runs: list[Run]) -> None:
+        for run in runs if self.on_end else ():
+            try:
+                self.on_end(run)
+            except Exception as error:  # what Guardian does after a run never stops the runner
+                print(f"kairu: after {run.action} ended: {type(error).__name__}: {error}", file=sys.stderr, flush=True)

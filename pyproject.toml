@@ -10,6 +10,14 @@ requires-python = ">=3.12"
 dependencies = [
     "PyYAML>=6",        # reads policy.yaml and config.yaml
     "argon2-cffi>=23",  # hashes the PIN (Argon2id)
+    # Kairu Link (Phase C): Ed25519 signatures and X25519 encryption (crypto_box) for messages between the PC and
+    # the phone. Python's standard library has neither, and hand-written crypto must not guard real messages;
+    # PyNaCl wraps libsodium, which is small, audited and ships as wheels for Windows and Linux. Only the Link's own
+    # processes load it, never the Guardian program.
+    "PyNaCl>=1.5",
+    # The pairing QR code in the terminal (`kairu device pair`). The standard library cannot draw one; segno is pure
+    # Python with no dependencies of its own, and only `kairu device pair` loads it.
+    "segno>=1.5",
 ]
 
 [project.optional-dependencies]
@@ -17,9 +25,10 @@ test = ["pytest>=8"]
 
 [project.scripts]
 kairu = "kairu.cli:main"
+kairu-link-test = "kairu.link.testclient:main"  # a stand-in phone for pairing and sending (standard library only)
 
 [tool.setuptools]
-packages = ["kairu", "kairu.protect"]  # only Kairu; the voice prototype, where present, is not part of this package
+packages = ["kairu", "kairu.protect", "kairu.link"]  # only Kairu; the voice prototype, where present, is not part of this package
 
 [tool.pytest.ini_options]  # used where there is no pytest.ini (the voice prototype's branches have one)
 testpaths = ["tests_kairu"]

@@ -18,9 +18,22 @@ config.yaml, Guardian starts it by itself (Protector, below): when Guardian star
 and again after a crash, waiting longer each time. A monitor's only request is `report`: one alert's
 number, source, kind, severity and fingerprint, from fixed lists (kairu/protect/kinds.py). Guardian
 writes it to the audit log and shows a tray pop-up; it grants nothing and runs nothing.
+
+Kairu Link (Phase C, LINK.md): with link.enabled, Guardian keeps link.receive running while a device is
+paired (Linker, below). The receiver's only request is `link`: which paired device, the message type,
+the message's hash and, for a command, the action and its details; or why it refused the message.
+Guardian treats it as a request from that device and decides as for any other: Low and Medium run if
+Guardian has code for them, High waits for "yes" and your PIN typed at this PC (`kairu link approve N`),
+Critical is refused. The phone's text never reaches the audit log: a command's details are recorded as
+a hash. Every reply goes out as Guardian's own link.send action. A phone can never send a PIN, an
+approval or a rule change: no request carries one.
+
+Mission Mode: whenever mission_mode.on ends, however it ends, Guardian puts the lid setting back
+(kairu/mission.py), and it does so again when it starts, should the PC have crashed while it was on.
 """
 
 import argparse
+import itertools
 import json
 import math
 import os
@@ -29,11 +42,13 @@ import signal
 import sys
 import threading
 import time
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from kairu import audit, autostart, channel, config as kairu_config, executors, hotkey, pin as kairu_pin, safemode, session
-from kairu.guardian import Action, Approval, Guardian, Refused
+from kairu import audit, autostart, channel, config as kairu_config, executors, hotkey, mission, pin as kairu_pin, safemode, session
+from kairu.guardian import Action, Approval, Guardian, Refused, Verdict, logged_details
+from kairu.link import kinds as link_kinds, store as link_store
 from kairu.protect import kinds
 from kairu.runner import Run, Runner
 from kairu.store import MissingDatabase
@@ -52,9 +67,16 @@ REQUESTS = {  # request -> its fields and their types; a field marked optional m
     "status": {},
     "quit": {},
     "report": {"source": str, "kind": str, "severity": str, "alert": int, "fingerprint": str},
+    "link": {"device": str, "type": str, "digest": str, "problem": "str?", "action": "str?", "details": "details?"},
+    "link_waiting": {},
+    "link_approve": {"number": int, **YES_PIN},
+    "link_refuse": {"number": int},
 }
 FINGERPRINT = re.compile(r"[0-9a-f]{64}")
 WATCH = "protect.watch"
+RECEIVE, SEND, PAIR, MISSION = "link.receive", "link.send", "device.pair", "mission_mode.on"
+PHONE_WAIT_SECONDS = 600  # a phone's High request waits this long for "yes" and your PIN at the PC
+HEAVY_ENDINGS = ("heat", "cpu", "time")  # Mission Mode ended for one of these: what the phone started is stopped too
 POPUP_MERGE_SECONDS = 20  # tray pop-ups this close together become one
 RETRY_SECONDS = (30, 120, 600, 1800)  # waits before starting protect.watch again after it failed; the last repeats
 SETTLED_SECONDS = 600  # a protect.watch that ran this long before failing starts the waits again from the first
@@ -150,7 +172,21 @@ def describe(store, cfg, policy, policy_error: str) -> dict:
                   "bad_row": verdict.bad_row},
         "data": str(store.path),
         "autostart": autostart.installed(cfg.data_dir),
+        "link": {"enabled": cfg.link_enabled, "relay": cfg.link_relay, "devices": len(link_store.paired(cfg.data_dir))},
+        "mission_mode": mission.saved(cfg.data_dir) is not None,
     }
+
+
+@dataclass
+class PhoneRequest:
+    """A High-tier request from a paired device, waiting for "yes" and your PIN at the PC."""
+    number: int
+    device: str
+    action: str
+    details: dict
+    digest: str
+    description: str
+    expires: float
 
 
 class Service:
@@ -161,27 +197,35 @@ class Service:
 
     def __init__(self, guardian: Guardian, server: channel.Server | None = None):
         self.guardian, self.store, self.server = guardian, guardian.store, server
-        self.runner = Runner(guardian)
+        self.data_dir = guardian.config.data_dir
+        self.runner = Runner(guardian, on_end=self._run_ended)
         self.runs: dict[int, Run] = {}  # the runs Guardian can still tell about, oldest first
         self.keeper: hotkey.Keeper | None = None  # Ctrl+Alt+K, when this Service is the Guardian program's
         self.tray = None  # the tray icon (Windows), likewise
         self.quit_requested = False
-        self._runs_lock = threading.Lock()  # the Protector starts protect.watch from its own thread
+        self._runs_lock = threading.RLock()  # the Protector starts protect.watch from its own thread
         self._popups: list[float] = []  # when recent tray pop-ups were shown
+        self.phone_waiting: dict[int, PhoneRequest] = {}  # High requests from a phone, in memory only
+        self.phone_runs: dict[int, str] = {}  # run -> the device that asked for it, told when it ends
+        self._phone_numbers = itertools.count(1)
 
     def supplied(self) -> dict:
         """What Guardian fills in itself for an action's `supplied` arguments: from its own config.yaml, never a request."""
         cfg = self.guardian.config
         return {"data_dir": str(cfg.data_dir), "check_seconds": cfg.protect_check_seconds,
-                "gmail_seconds": cfg.protect_gmail_seconds}
+                "gmail_seconds": cfg.protect_gmail_seconds, "relay": cfg.link_relay,
+                "max_hours": cfg.mission_max_hours, "cpu_percent": cfg.mission_cpu_percent,
+                "cpu_minutes": cfg.mission_cpu_minutes, "max_celsius": cfg.mission_max_celsius}
 
     def close(self, why: str = "Guardian quit") -> None:
         """End every action still running, with all its programs."""
-        if self.protector:
-            self.protector.close()  # first, so nothing starts the monitors again while Guardian ends
+        for keeper in (self.protector, self.linker):
+            if keeper:
+                keeper.close()  # first, so nothing starts the monitors or the receiver again while Guardian ends
         self.runner.close(why)
 
     protector = None  # the Protector, when protect.enabled
+    linker = None  # the Linker, when link.enabled
 
     def answer(self, body: bytes) -> dict:
         try:
@@ -215,10 +259,11 @@ class Service:
         offered = Approval(approval, action, 0.0) if approval is not None else None  # only the token is trusted
         return decision_reply(self.guardian.authorize(Action(action, details or {}), offered))
 
-    def _run(self, action, details=None, approval=None):
+    def _run(self, action, details=None, approval=None, private=False):
         """Decide, then start the action's own code with exactly these details. Kairu never names the code.
 
         Arguments the executor lists as `supplied` come from Guardian's own settings, after the details.
+        private: the details came from a Kairu Link message, or are a reply to one; the audit log keeps their hash.
         """
         details = details or {}
         executor = executors.EXECUTORS.get(action)
@@ -231,12 +276,13 @@ class Service:
             if not problem and len(running) >= MOST_RUNNING:
                 problem = f"{MOST_RUNNING} actions are already running; wait for one to end"
             if problem:  # refused before the decision, so an approval is not spent on it
-                audit.record(self.store, "run", action, "refused", reason=problem, details=details)
+                audit.record(self.store, "run", action, "refused", reason=problem,
+                             **logged_details(Action(action, details, private)))
                 raise Refused(problem)
             offered = Approval(approval, action, 0.0) if approval is not None else None  # only the token is trusted
             supplied = self.supplied()
             arguments = {**details, **{name: supplied[name] for name in executor.supplied}}
-            run = self.runner.run(Action(action, details), executor.target, offered, **arguments)  # authorizes first
+            run = self.runner.run(Action(action, details, private), executor.target, offered, **arguments)  # authorizes first
             self.runs[run.run_id] = run
             for old in [old for old in self.runs.values() if old.outcome][:max(0, len(self.runs) - REMEMBERED_RUNS)]:
                 del self.runs[old.run_id]
@@ -265,6 +311,188 @@ class Service:
             self.tray.notify(*self.last_popup, warning=severity == "high" or many > 1)
 
     last_popup: list | None = None  # what the last pop-up said (shown in the tray on Windows)
+
+    def notify(self, heading: str, text: str, warning: bool = False) -> None:
+        """A tray pop-up that is not an alert (Windows); kept for `kairu status` everywhere."""
+        self.last_popup = [heading, text]
+        if self.tray is not None:
+            self.tray.notify(heading, text, warning=warning)
+
+    # --- Kairu Link: requests from a paired device ---------------------------------------------
+
+    def _link(self, device, type, digest, problem=None, action=None, details=None):
+        """One message from the Gate, as link.receive saw it. A request only: Guardian decides, and replies."""
+        if (not link_kinds.DIGEST.fullmatch(digest) or type not in (*link_kinds.TYPES, "?")
+                or (problem is not None and problem not in link_kinds.PROBLEMS)
+                or (device and not link_kinds.DEVICE_ID.fullmatch(device))):
+            raise Refused(self.refuse("link: not a message report Guardian accepts", "link")["reason"])
+        known = link_store.find(self.data_dir, device) if device else None
+        if problem is not None:
+            audit.record(self.store, "link", type, "rejected", device=device if known else "", problem=problem,
+                         digest=digest)
+            if known and problem in link_kinds.TELL_SENDER:
+                self.tell(device, "report", f"Kairu refused your message: {link_kinds.PROBLEMS[problem]}. "
+                                            "Nothing ran. Send it again if you still want it.")
+            return {"verdict": "ok"}
+        if known is None:
+            raise Refused(self.refuse("link: not from a paired device", "link")["reason"])
+        audit.record(self.store, "link", type, "received", device=device, digest=digest)
+        if type == "status":
+            self.tell(device, "status", self.phone_status())
+        elif type == "command":
+            if action is None:
+                raise Refused(self.refuse("link: a command names no action", "link")["reason"])
+            self.tell(device, "report", self.phone_command(device, action, details or {}, digest))
+        else:  # a mission, doubt, report or call request is kept as a request only; its words stay with the receiver
+            self.tell(device, "report", f"Received your {type.replace('_', ' ')}. Kairu keeps it as a request only: "
+                                        "nothing was started (missions run from Phase I).")
+        return {"verdict": "ok"}
+
+    def phone_status(self) -> str:
+        decision = self.guardian.check(Action("status.show"))
+        if not decision.allowed:
+            return f"Refused: {decision.reason}"
+        self._expire()  # a request whose 10 minutes have passed is not waiting any more
+        mode = f"Safe Mode ({safemode.reason(self.store)})" if safemode.is_safe(self.store) else "normal"
+        running = ", ".join(sorted({run.action for run in self.runner.running()} - {RECEIVE, SEND})) or "nothing else"
+        on = mission.saved(self.data_dir) is not None
+        return (f"Kairu on your PC is running. Mode: {mode}. Mission Mode: {'on' if on else 'off'}. "
+                f"Running: {running}. Waiting for your PIN: {len(self.phone_waiting)}. "
+                f"PC time {datetime.now().astimezone().strftime('%H:%M:%S')}.")
+
+    def phone_command(self, device: str, action: str, details: dict, digest: str) -> str:
+        """Decide a phone's request for one action, as for any request; what to tell the phone."""
+        request = Action(action, details, private=True)
+        decision = self.guardian.check(request)
+        if decision.verdict is Verdict.DENY:
+            return f"Refused {action}: {decision.reason}."
+        if decision.verdict is Verdict.NEEDS_APPROVAL:
+            number = next(self._phone_numbers)
+            self.phone_waiting[number] = PhoneRequest(number, device, action, dict(details), digest,
+                                                      decision.description, time.time() + PHONE_WAIT_SECONDS)
+            self.notify(f"Kairu: your phone asks for {action}",
+                        f"High tier. Approve it at this PC within 10 minutes: `kairu link approve {number}` "
+                        f"(yes and your PIN), or `kairu link refuse {number}`.")
+            return (f"{action} is High tier: it waits up to 10 minutes for your \"yes\" and PIN typed at the PC "
+                    f"(`kairu link approve {number}`). Nothing runs before that.")
+        if action not in executors.EXECUTORS:
+            return f"Allowed ({decision.reason}), but Kairu has no code that does {action} yet, so nothing ran."
+        try:
+            started = self._run(action, details, private=True)
+        except Refused as refusal:
+            return f"{action} did not start: {refusal}"
+        self.phone_runs[started["run"]] = device
+        return f"Started {action} (run {started['run']}). Kairu tells you when it ends."
+
+    def _expire(self) -> None:
+        now = time.time()
+        for old in [entry for entry in self.phone_waiting.values() if entry.expires <= now]:
+            del self.phone_waiting[old.number]
+            audit.record(self.store, "link", old.action, "approval expired", device=old.device, digest=old.digest)
+            self.tell(old.device, "report", f"Your request for {old.action} waited 10 minutes without approval at the "
+                                            "PC, so it ended. Nothing ran.")
+
+    def _waiting(self, number: int) -> PhoneRequest:
+        self._expire()
+        if number not in self.phone_waiting:
+            raise Refused(f"no request {number} from a phone is waiting (it may have ended after 10 minutes)")
+        return self.phone_waiting[number]
+
+    def _link_waiting(self):
+        self._expire()
+        now = time.time()
+        names = {device.id: device.name for device in link_store.paired(self.data_dir)}
+        return {"verdict": "ok", "waiting": [
+            {"number": entry.number, "device": entry.device, "name": names.get(entry.device, "a removed device"),
+             "action": entry.action, "details": entry.details, "description": entry.description,
+             "seconds_left": int(entry.expires - now)} for entry in self.phone_waiting.values()]}
+
+    def _link_approve(self, number, confirmation, pin):
+        """Your answer, typed at this PC, to a phone's High request: "yes" and your PIN, then Guardian runs it."""
+        entry = self._waiting(number)
+        if confirmation.strip().lower() != "yes":
+            del self.phone_waiting[number]
+            audit.record(self.store, "link", entry.action, "refused at the PC", device=entry.device, digest=entry.digest)
+            self.tell(entry.device, "report", f"Not approved at the PC: {entry.action} did not run.")
+            raise Refused('not approved: you did not type "yes"')
+        request = Action(entry.action, entry.details, private=True)
+        decision = self.guardian.check(request)  # decided again now: things may have changed, e.g. Safe Mode
+        if decision.verdict is not Verdict.NEEDS_APPROVAL:
+            del self.phone_waiting[number]
+            self.tell(entry.device, "report", f"{entry.action} can no longer be approved: {decision.reason}.")
+            raise Refused(decision.reason)
+        granted = self.guardian.approve(decision.request_id, confirmation, pin)  # a wrong PIN: it keeps waiting
+        del self.phone_waiting[number]
+        if entry.action not in executors.EXECUTORS:
+            self.tell(entry.device, "report", f"Approved at the PC, but Kairu has no code that does {entry.action} yet, "
+                                              "so nothing ran.")
+            return {"verdict": "ok", "run": None, "pid": None}
+        try:
+            started = self._run(entry.action, entry.details, granted.token, private=True)
+        except Refused as refusal:
+            self.tell(entry.device, "report", f"Approved at the PC, but {entry.action} did not start: {refusal}")
+            raise
+        self.phone_runs[started["run"]] = entry.device
+        self.tell(entry.device, "report", f"Approved at the PC with your PIN: {entry.action} started (run {started['run']}).")
+        return started
+
+    def _link_refuse(self, number):
+        entry = self._waiting(number)
+        del self.phone_waiting[number]
+        audit.record(self.store, "link", entry.action, "refused at the PC", device=entry.device, digest=entry.digest)
+        self.tell(entry.device, "report", f"Refused at the PC: {entry.action} did not run.")
+        return {"verdict": "ok"}
+
+    def tell(self, device: str, kind: str, text: str) -> None:
+        """Send a paired device a reply, as Guardian's own link.send action (decided and recorded like any)."""
+        if not self.guardian.config.link_enabled:
+            return
+        try:
+            self._run(SEND, {"device": device, "type": kind, "text": text[:1500]}, private=True)
+        except Refused as refusal:
+            log(f"no reply to {device}: {refusal}")
+
+    def tell_all(self, text: str) -> None:
+        for device in link_store.paired(self.data_dir):
+            self.tell(device.id, "report", text)
+
+    # --- after a run ends ----------------------------------------------------------------------
+
+    def _run_ended(self, run: Run) -> None:
+        """Told by the runner once any run has ended, however it ended."""
+        if run.action == MISSION:
+            put_back = self.put_lid_back(f"mission_mode.on {run.outcome}")
+            ending = mission.last_ending(self.data_dir) or {}
+            ending = ending if run.outcome == "finished" and time.time() - ending.get("at", 0) < 60 else {}
+            if ending.get("reason") in HEAVY_ENDINGS:  # too hot, too busy or too long: what a phone started stops too
+                for run_id in list(self.phone_runs):
+                    self.runner.halt(run_id, f"Mission Mode ended: {mission.ENDINGS[ending['reason']]}")
+            put_back = put_back or ending.get("put_back") or "the lid setting was not changed"
+            if run.outcome == "halted":
+                why = "it was ended at the PC, or by a stop"
+            elif ending:
+                why = mission.ENDINGS.get(ending.get("reason"), "it ended")
+            else:
+                why = "it could not start or it failed (Guardian's log says why; is the PC plugged in?)"
+            self.tell_all(f"Mission Mode ended: {why}. {put_back[:1].upper()}{put_back[1:]}.")
+        if run.action == PAIR:
+            link_store.forget_offer(self.data_dir)
+        device = self.phone_runs.pop(run.run_id, None)
+        if device and run.action != MISSION:  # Mission Mode's ending was told above, to every device
+            self.tell(device, "report", f"{run.action} (run {run.run_id}) {run.outcome}.")
+
+    def put_lid_back(self, why: str) -> str | None:
+        """Mission Mode's lid setting back to yours, if it is changed. What was done, recorded; None if nothing."""
+        try:
+            done = mission.restore(self.data_dir)
+        except mission.MissionError as error:
+            audit.record(self.store, "mission_mode", decision="restore failed", why=why, error=str(error)[:300])
+            log(f"Mission Mode's lid setting could not be put back yet ({error}); trying again at the next start")
+            return None
+        if done:
+            audit.record(self.store, "mission_mode", decision="restored", why=why, note=done)
+            log(f"Mission Mode: {done} ({why})")
+        return done
 
     def _run_status(self, run):
         known = self.runs.get(run)
@@ -315,6 +543,7 @@ class Service:
                 "tray": self.tray.status if self.tray else "Windows only",
                 "last_popup": self.last_popup, "tray_popup": list(self.tray.last_popup or []) if self.tray else None,
                 "protect": "on" if self.protector else "off",
+                "phone_waiting": len(self.phone_waiting),
                 "shutdown_level": session.shutdown_level() if sys.platform == "win32" else None,
                 "channel": self.server.address if self.server else ""}
 
@@ -337,12 +566,17 @@ class Protector:
     """
 
     POLL = 1.0
+    ACTION = WATCH
 
     def __init__(self, service: "Service", log=print):
         self.service, self.log = service, log
         self._closed = threading.Event()
-        self._thread = threading.Thread(target=self._loop, name="kairu-protector", daemon=True)
+        self._thread = threading.Thread(target=self._loop, name=f"kairu-{self.ACTION}", daemon=True)
         self._failures, self._next, self._watch, self._since, self._was_safe = 0, 0.0, None, 0.0, None
+
+    def wanted(self) -> bool:
+        """Whether there is anything for the action to do now (the Linker: a paired device)."""
+        return True
 
     def start(self) -> None:
         self._thread.start()
@@ -365,7 +599,7 @@ class Protector:
         if self._was_safe and not safe:  # resumed: start the monitors again now
             self._next, self._failures = 0.0, 0
         self._was_safe = safe
-        running = [run for run in service.runner.running() if run.action == WATCH]
+        running = [run for run in service.runner.running() if run.action == self.ACTION]
         if running:
             if self._watch is not running[0]:
                 self._watch, self._since = running[0], now  # also one started with `kairu protect start`
@@ -376,19 +610,44 @@ class Protector:
                 self._failures = 1 if ran > SETTLED_SECONDS else self._failures + 1
                 wait = RETRY_SECONDS[min(self._failures, len(RETRY_SECONDS)) - 1]
                 self._next = now + wait
-                self.log(f"protect.watch failed after {ran:.0f} s; Guardian starts it again in {wait} s")
+                self.log(f"{self.ACTION} failed after {ran:.0f} s; Guardian starts it again in {wait} s")
             else:  # finished: nothing to watch; halted: a stop or `end`
                 self._next = math.inf
-        if safe or now < self._next or service.quit_requested or self._closed.is_set():
+        if safe or now < self._next or service.quit_requested or self._closed.is_set() or not self.wanted():
             return
         try:
-            started = service._run(WATCH)
+            started = service._run(self.ACTION)
         except Refused as refusal:
             self._next = now + 60
-            self.log(f"protect.watch was not started: {refusal}")
+            self.log(f"{self.ACTION} was not started: {refusal}")
             return
         # followed from here, even if it ends before the next look
         self._watch, self._since, self._next = service.runs.get(started["run"]), now, math.inf
+
+
+class Linker(Protector):
+    """With link.enabled in config.yaml: keeps link.receive running while a device is paired.
+
+    The same rules as the Protector: it starts the receiver when Guardian starts in normal mode (so the
+    messages waiting in the Gate's queue are read), after a resume, and again after a failure, waiting
+    longer each time; in Safe Mode it starts nothing. It also starts the receiver when a device is
+    paired, and lets it end by itself when the last one is removed.
+    """
+
+    ACTION = RECEIVE
+
+    def __init__(self, service: "Service", log=print):
+        super().__init__(service, log)
+        self._version = None
+
+    def wanted(self) -> bool:
+        return bool(link_store.paired(self.service.data_dir))
+
+    def tick(self) -> None:
+        version = link_store.version(self.service.data_dir)
+        if version != self._version:  # a device was paired or removed: start the receiver now, if it is wanted
+            self._version, self._next, self._failures = version, 0.0, 0
+        super().tick()
 
 
 class OneGuardian:
@@ -563,6 +822,8 @@ def _run(cfg, server: channel.Server, one: OneGuardian) -> int:
     service = Service(guardian, server)
     lifetime = Lifetime(guardian, server, service, one)
     lifetime.begin()
+    service.put_lid_back("found at Guardian's start: the PC or Guardian ended while Mission Mode was on")
+    link_store.forget_offer(cfg.data_dir)  # a pairing offer cannot outlive the Guardian that made it
     service.keeper = lifetime.keeper = hotkey.Keeper(lambda: service.runner.stop(hotkey.NAME))
     service.keeper.start()
     tray = None
@@ -582,9 +843,12 @@ def _run(cfg, server: channel.Server, one: OneGuardian) -> int:
     if cfg.protect_enabled:
         service.protector = Protector(service, log)
         service.protector.start()
+    if cfg.link_enabled:
+        service.linker = Linker(service, log)
+        service.linker.start()
     log(f"running as process {os.getpid()} on {server.address}; Ctrl+Alt+K: {service.keeper.state}; "
         f"told early at the end of the session: {early}; tray: {tray.status if tray else 'Windows only'}; "
-        f"protection: {'on' if cfg.protect_enabled else 'off'}")
+        f"protection: {'on' if cfg.protect_enabled else 'off'}; link: {cfg.link_relay if cfg.link_enabled else 'off'}")
     try:
         server.serve(service.answer, service.refuse)
     finally:

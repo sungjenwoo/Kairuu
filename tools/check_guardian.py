@@ -6,8 +6,8 @@ On Linux:
     python3.12 tools/check_guardian.py
 
 It makes a private Python environment in .venv-guardian (first run only), installs Kairu and its
-three packages from PyPI into it (PyYAML, argon2-cffi, pytest), runs every Guardian test, and
-prints the summary. The full test output goes to guardian-check-report.txt.
+packages from PyPI into it (PyYAML, argon2-cffi, PyNaCl, segno, pytest), runs every Guardian test,
+and prints the summary. The full test output goes to guardian-check-report.txt.
 
 During the run, some tests press Ctrl+Alt+K for you (Windows only). Do not type until it finishes.
 If your own Guardian is running, the check ends it for the tests and starts it again afterwards.
@@ -54,7 +54,7 @@ def main() -> int:
             print("FAILED\n" + made.stderr)
             return 1
         print("done")
-    step("Installing Kairu, PyYAML, argon2-cffi and pytest")
+    step("Installing Kairu, PyYAML, argon2-cffi, PyNaCl, segno and pytest")
     installed = run([venv_python(), "-m", "pip", "install", "--disable-pip-version-check", "-q", "-e", ".[test]"])
     if installed.returncode:
         print("FAILED\n" + installed.stdout + installed.stderr)
@@ -126,14 +126,15 @@ def summarize(results: Path, exit_code: int) -> int:
         if name == HOTKEY_TEST:
             hotkey = outcome
         output = case.findtext("system-out") or ""
-        timings += [line.strip() for line in output.splitlines() if re.search(r"(halted|gone) in|halted \d", line)]
+        timings += [line.strip() for line in output.splitlines()
+                    if re.search(r"(halted|gone) in|halted \d|reply in", line)]
         memory += [line.strip() for line in output.splitlines() if "Guardian program memory" in line]
 
     ok = exit_code == 0 and not failed
     print(f"\n  Result: {'PASSED' if ok else 'FAILED'}   {len(passed)} passed, {len(failed)} failed, {len(skipped)} skipped")
     print(f"  Real Ctrl+Alt+K test: {hotkey}")
     if timings:
-        print("  Stop timings:")
+        print("  Timings (stops, and the phone's reply):")
         for line in timings:
             print(f"    {line}")
     for line in memory:

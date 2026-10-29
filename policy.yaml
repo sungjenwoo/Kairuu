@@ -76,6 +76,18 @@ actions:
     tier: Low
     description: Take a deadline off your list, so no more reminders come
 
+  # Low: Kairu Link (Phase C, LINK.md). A message from your phone is only a request: Guardian decides
+  # each one by this policy, High still needs "yes" and your PIN at this PC, Critical is still refused.
+  link.receive:
+    tier: Low
+    description: Receive Kairu Link messages from your paired devices through the Gate (each one is only a request)
+  link.send:
+    tier: Low
+    description: Send a signed, encrypted Kairu Link message to one of your paired devices through the Gate
+  device.remove:
+    tier: Low
+    description: Unpair a device, so every message from it is refused
+
   # Medium
   files.write:
     tier: Medium
@@ -104,6 +116,12 @@ actions:
   protect.connect_email:
     tier: High
     description: Give Kairu read-only access to your Gmail (you sign in on Google's own page; Kairu never sees your password)
+  device.pair:
+    tier: High
+    description: Pair a new device (your phone) with this PC, with a QR code and a 6-digit code valid 10 minutes
+  mission_mode.on:
+    tier: High
+    description: Mission Mode - keep this PC awake with the lid closed while it charges; the lid setting is always put back
 
   # Critical (Master Plan v2.0: money, banking and security settings are always blocked)
   money.spend:

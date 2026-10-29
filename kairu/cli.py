@@ -30,6 +30,18 @@ Protection (Phase J, PROTECTION.md): Guardian's monitors watch what you connect 
   kairu deadline add TITLE DATE [TIME]    reminders 3 days, 1 day and 3 hours before
   kairu deadline list | remove N
 
+Kairu Link and Mission Mode (Phase C, LINK.md): your phone talks to this PC through the Gate; Guardian decides.
+  kairu device pair                pair your phone: a QR code and a 6-digit code, valid 10 minutes ("yes" and your PIN)
+  kairu device list                the paired devices
+  kairu device remove ID           unpair one: every message from it is refused from then on
+  kairu link status                the Gate, the receiver, the paired devices, requests waiting for you
+  kairu link send ID TEXT          send a paired device a message
+  kairu link waiting               your phone's High requests, waiting for "yes" and your PIN here
+  kairu link approve N | refuse N  answer one ("yes" and your PIN to approve)
+  kairu mission-mode on            keep the PC awake with the lid closed while it charges ("yes" and your PIN)
+  kairu mission-mode off           end it: the lid setting is put back at once
+  kairu mission-mode status        on or off, the lid setting, the limits, how it last ended
+
 Requests, approvals, actions, resume, the PIN and re-anchoring go to the Guardian program over its
 private channel (kairu/client.py); if it is not running, they are refused. Guardian starts every
 action itself and holds Ctrl+Alt+K. `kairu stop` needs only the database, so it works without Guardian.
@@ -41,6 +53,7 @@ import argparse
 import getpass
 import sys
 import time
+from datetime import datetime
 
 from kairu import config as kairu_config
 
@@ -133,6 +146,24 @@ def _parser() -> argparse.ArgumentParser:
     deadline.add_parser("list", help="the open deadlines")
     remove = deadline.add_parser("remove", help="take a deadline off the list")
     remove.add_argument("number", type=int)
+
+    device = commands.add_parser("device", help="your paired devices (Kairu Link)").add_subparsers(
+        dest="device_command", required=True)
+    device.add_parser("pair", help="pair your phone: a QR code and a 6-digit code, valid 10 minutes")
+    device.add_parser("list", help="the paired devices")
+    device.add_parser("remove", help="unpair a device").add_argument("device", help="its id, from `kairu device list`")
+    link = commands.add_parser("link", help="Kairu Link: messages with your phone").add_subparsers(
+        dest="link_command", required=True)
+    link.add_parser("status", help="the Gate, the receiver, the paired devices and the requests waiting for you")
+    send = link.add_parser("send", help="send a paired device a message")
+    send.add_argument("device")
+    send.add_argument("text")
+    send.add_argument("--type", default="report", choices=("report", "status", "doubt", "call_request", "mission", "command"))
+    link.add_parser("waiting", help="your phone's High requests, waiting for \"yes\" and your PIN")
+    link.add_parser("approve", help="approve one (\"yes\" and your PIN): Guardian runs it").add_argument("number", type=int)
+    link.add_parser("refuse", help="refuse one").add_argument("number", type=int)
+    missions = commands.add_parser("mission-mode", help="the PC stays awake with the lid closed while it charges")
+    missions.add_argument("switch", choices=("on", "off", "status"))
     return parser
 
 
@@ -151,7 +182,24 @@ def _stop(args) -> int:
     count = safemode.emergency_stop(_store(cfg), "kairu stop")
     print(f"Emergency stop sent (stop {count}). Every running Kairu action halts within 1 second.")
     print("Kairu is in Safe Mode: read-only actions only, until you run `kairu resume`.")
+    _stop_mission_mode(cfg)
     return 0
+
+
+def _stop_mission_mode(cfg) -> None:
+    """After a stop: Guardian puts Mission Mode's lid setting back as the action halts; without Guardian, do it here."""
+    from kairu import mission
+    if mission.saved(cfg.data_dir) is None:
+        return
+    try:
+        from kairu.client import GuardianClient
+        if GuardianClient(cfg, start_if_down=False).alive():
+            print("Mission Mode ends with the stop; Guardian puts the lid setting back.")
+            return
+        print(f"Mission Mode: {mission.restore(cfg.data_dir) or 'the lid setting was already back'}.")
+    except Exception as error:  # the stop itself has happened; this must not hide it
+        print(f"kairu: Mission Mode's lid setting was not put back here ({error}); Guardian puts it back when it starts.",
+              file=sys.stderr)
 
 
 def _guardian(args, cfg) -> int:
@@ -255,6 +303,12 @@ def _status(args, cfg) -> int:
     print(f"  research:  {on_off(state['research'], 'research')}")
     print(f"  audit log: {chain}")
     print(f"  protection: {_protection_summary(cfg, running_now)}")
+    link = state["link"]
+    waiting = state.get("phone_waiting")
+    print(f"  link:      {'on' if link['enabled'] else 'off (link.enabled: false)'}, Gate {link['relay']}, "
+          f"{link['devices']} device{'s' if link['devices'] != 1 else ''} paired"
+          + (f", {waiting} request{'s' if waiting != 1 else ''} waiting for your PIN (`kairu link waiting`)" if waiting else ""))
+    print(f"  mission:   {'ON: the lid setting is changed (`kairu mission-mode status`)' if state['mission_mode'] else 'off'}")
     print(f"  data:      {state['data']}")
     return 0
 
@@ -336,7 +390,8 @@ def _request(args, cfg) -> int:
     if decision.verdict is Verdict.DENY:
         return 1
     print("Nothing runs: `kairu request` only asks. Guardian runs only the actions it has code for: demo.count "
-          "(`kairu demo`) and the protection commands (`kairu protect`, `kairu alerts`, `kairu deadline`).")
+          "(`kairu demo`), the protection commands (`kairu protect`, `kairu alerts`, `kairu deadline`), and Kairu Link "
+          "and Mission Mode (`kairu device`, `kairu link`, `kairu mission-mode`).")
     return 0
 
 
@@ -818,6 +873,278 @@ def _deadline(args, cfg) -> int:
     return 0
 
 
+# --- Kairu Link and Mission Mode (Phase C) ------------------------------------------------------------
+
+def _clock(moment: float | None) -> str:
+    if not moment:
+        return "never"
+    local = datetime.fromtimestamp(moment).astimezone()
+    return f"{local.day} {local.strftime('%b %H:%M')}"
+
+
+def _device(args, cfg) -> int:
+    from kairu.link import store as link_store
+    if args.device_command == "pair":
+        return _device_pair(cfg)
+    if args.device_command == "remove":
+        known = link_store.find(cfg.data_dir, args.device)
+        if known is None:
+            print(f"There is no paired device {args.device}. `kairu device list` shows them.")
+            return 1
+        problem = _act(cfg, "device.remove", {"device": args.device})
+        if problem:
+            print(f"Not removed: {problem}")
+            return 1
+        print(f"Removed {known.name} ({known.id}): every message from it is refused from now on.")
+        return 0
+    devices = link_store.paired(cfg.data_dir)
+    if not devices:
+        print("No device is paired. `kairu device pair` pairs your phone.")
+        return 0
+    print(f"Paired devices ({len(devices)}):")
+    for device in devices:
+        print(f"  {device.id}  {device.name:<20}  paired {_clock(device.paired_at)}, last message {_clock(device.last_seen)}")
+    print("`kairu device remove ID` unpairs one.")
+    return 0
+
+
+def _device_pair(cfg) -> int:
+    from kairu import approval, channel
+    from kairu.client import GuardianClient
+    from kairu.guardian import Action, Refused, Verdict
+    from kairu.link import kinds as link_kinds, store as link_store
+    guardian, action = GuardianClient(cfg), Action("device.pair")
+    print("Pairing lets one device, your phone, send this PC requests through the Gate. Guardian decides every "
+          "request; High ones still need \"yes\" and your PIN at this PC, and Critical ones are always refused.")
+    decision = guardian.check(action)
+    if decision.verdict is Verdict.DENY:
+        print(f"Guardian refused device.pair: {decision.reason}")
+        return 1
+    granted = approval.ask(guardian, decision) if decision.verdict is Verdict.NEEDS_APPROVAL else None
+    if decision.verdict is Verdict.NEEDS_APPROVAL and granted is None:
+        return 1
+    before, run = {device.id for device in link_store.paired(cfg.data_dir)}, None
+    try:
+        run = guardian.run(action, granted)
+        shown, deadline = False, time.monotonic() + link_kinds.PAIR_SECONDS + 30
+        while (outcome := guardian.run_status(run["run"])["outcome"]) is None and time.monotonic() < deadline:
+            offer = None if shown else link_store.read_offer(cfg.data_dir)
+            if offer:
+                _show_offer(offer)
+                shown = True
+            time.sleep(0.3)
+    except KeyboardInterrupt:
+        try:
+            if run:
+                guardian.end(run["run"])
+        except Refused:
+            pass
+        print("Pairing cancelled.")
+        return 1
+    except (Refused, channel.ChannelError) as error:
+        print(f"Not paired: {error}")
+        return 1
+    new = [device for device in link_store.paired(cfg.data_dir) if device.id not in before]
+    if outcome == "finished" and new:
+        print(f"Paired: {new[0].name} ({new[0].id}). It has its own keys and its own Gate topic.")
+        if not cfg.link_enabled:
+            print("link.enabled is false in config.yaml, so Kairu does not read its messages yet; set it to true and "
+                  "restart Guardian.")
+        return 0
+    print(f"Not paired ({outcome or 'no answer'}): the 10 minutes passed, the code was wrong 5 times, or the Gate could "
+          f"not be reached. Guardian's log ({cfg.data_dir / 'guardian.log'}) says which.")
+    return 1
+
+
+def _show_offer(offer: dict) -> None:
+    import segno
+    print("\nScan this with the Kairu phone app (Phase D). Until then, the stand-in phone takes the text below it:")
+    try:
+        segno.make(offer["text"], error="m").terminal(compact=True, border=2)
+    except (OSError, UnicodeError):
+        print("  (this terminal cannot draw the QR code)")
+    print(f"\n  kairu-link-test pair \"{offer['text']}\" {offer['code']}\n")
+    print(f"Code: {offer['code'][:3]} {offer['code'][3:]}   (not in the QR code; valid until "
+          f"{datetime.fromtimestamp(offer['expires']).strftime('%H:%M')}; 5 wrong codes cancel the pairing)")
+    print("Waiting for the phone ... (Ctrl+C cancels)", flush=True)
+
+
+def _link(args, cfg) -> int:
+    from kairu import approval, channel
+    from kairu.client import GuardianClient, unavailable
+    from kairu.guardian import Refused
+    from kairu.link import store as link_store
+    command, guardian = args.link_command, GuardianClient(cfg)
+    if command == "send":
+        problem = _act(cfg, "link.send", {"device": args.device, "type": args.type, "text": args.text})
+        print(f"Not sent: {problem}" if problem else f"Sent to {args.device} through the Gate.")
+        return 1 if problem else 0
+    if command == "status":
+        devices = link_store.paired(cfg.data_dir)
+        try:
+            state = guardian.status()
+            receiving = [run for run in state["running"] if run["action"] == "link.receive"]
+            receiver = (f"running inside Guardian (process {receiving[0]['pid']})" if receiving
+                        else "not running (it runs while link.enabled is true and a device is paired, outside Safe Mode)")
+            waiting = state.get("phone_waiting", 0)
+        except channel.ChannelError as error:
+            receiver, waiting = f"not running: {unavailable(error)}", 0
+        print("Kairu Link")
+        print(f"  Gate:      {cfg.link_relay} ({'on' if cfg.link_enabled else 'off: link.enabled is false in config.yaml'})")
+        print(f"  receiver:  {receiver}")
+        print(f"  devices:   {len(devices)} paired" + (" (`kairu device list`)" if devices else " (`kairu device pair`)"))
+        print(f"  waiting:   {waiting} request{'s' if waiting != 1 else ''} from your phone" +
+              (" (`kairu link waiting`)" if waiting else ""))
+        return 0
+    try:
+        waiting = guardian.link_waiting()
+    except Refused as refusal:
+        print(f"Kairu cannot tell: {refusal}")
+        return 1
+    if command == "waiting":
+        if not waiting:
+            print("No request from your phone is waiting.")
+            return 0
+        for entry in waiting:
+            _show_phone_request(entry)
+        print("`kairu link approve N` (\"yes\" and your PIN) runs one; `kairu link refuse N` refuses it.")
+        return 0
+    entry = next((entry for entry in waiting if entry["number"] == args.number), None)
+    if entry is None:
+        print(f"No request {args.number} from your phone is waiting (they end after 10 minutes).")
+        return 1
+    if command == "refuse":
+        guardian.link_refuse(args.number)
+        print(f"Refused: {entry['action']} does not run, and your phone is told.")
+        return 0
+    print("\nGuardian: your phone asks for this action, and it needs your approval (High tier).")
+    _show_phone_request(entry)
+    print("  The words came from your phone: approve only what you yourself asked for.")
+    answer = approval.read_answer(input, 'Type "yes" to approve, anything else to refuse: ')
+    secret = approval.read_answer(getpass.getpass, "Your Kairu PIN: ") if answer.strip().lower() == "yes" else ""
+    try:
+        started = guardian.link_approve(args.number, answer, secret)
+    except Refused as refusal:
+        print(f"Refused: {refusal}")
+        return 1
+    print(f"Approved: {entry['action']} " + (f"started (run {started['run']})." if started.get("run") else
+                                             "was allowed, but Kairu has no code for it, so nothing ran."))
+    return 0
+
+
+def _show_phone_request(entry: dict) -> None:
+    print(f"  #{entry['number']}  {entry['action']}  from {entry['name']} ({entry['device']}), "
+          f"{max(0, entry['seconds_left']) // 60} min left")
+    print(f"       what:    {entry['description']}")
+    for key, value in entry["details"].items():
+        print(f"       {key + ':':<8} {value!r}")
+
+
+def _mission_mode(args, cfg) -> int:
+    from kairu import channel, mission
+    from kairu.client import GuardianClient
+    from kairu.guardian import Action, Refused
+    guardian = GuardianClient(cfg)
+    try:
+        running = [run for run in guardian.status()["running"] if run["action"] == "mission_mode.on"]
+    except channel.ChannelError:
+        running = None  # Guardian is not running
+    if args.switch == "status":
+        return _mission_status(cfg, running)
+    if args.switch == "off":
+        if running:
+            try:
+                guardian.end(running[0]["run"])
+            except Refused:
+                pass  # it had just ended
+            for _ in range(50):  # Guardian puts the setting back as the action ends
+                if mission.saved(cfg.data_dir) is None:
+                    break
+                time.sleep(0.1)
+        if mission.saved(cfg.data_dir) is not None:
+            try:
+                print(f"Mission Mode is off: {mission.restore(cfg.data_dir)}.")
+            except mission.MissionError as error:
+                print(f"Mission Mode is off, but {error}. Guardian tries again when it starts.")
+                return 1
+            return 0
+        print("Mission Mode is off; the lid setting is yours again." if running else "Mission Mode was not on.")
+        return 0
+    if running:
+        print("Mission Mode is already on. `kairu mission-mode off` ends it.")
+        return 0
+    pc = mission.power()
+    if pc is None:
+        print("Not started: Mission Mode is for Windows.")
+        return 1
+    if pc.on_mains() is not True:
+        print("Not started: plug the PC in first. Mission Mode runs only while it is charging.")
+        return 1
+    print("Mission Mode keeps this PC awake with the lid closed, only while it charges: \"When I close the lid\" "
+          "becomes \"Do nothing\" on mains power, and is always put back when Mission Mode ends.")
+    problem = _act_and_leave(cfg, Action("mission_mode.on"), until=lambda: mission.saved(cfg.data_dir) is not None)
+    if problem:
+        print(f"Not started: {problem}")
+        return 1
+    print(f"Mission Mode is on. It ends by itself after {cfg.mission_max_hours:g} hours, when the PC is unplugged, at "
+          f"{cfg.mission_max_celsius:g} °C where Windows gives a temperature, or when the processor stays above "
+          f"{cfg.mission_cpu_percent:g}% for {cfg.mission_cpu_minutes:g} minutes. `kairu mission-mode off` ends it now.")
+    return 0
+
+
+def _act_and_leave(cfg, action, until, seconds: float = 15) -> str:
+    """High: show, "yes" and PIN, then start the action and leave it running once until() is true. "" if so."""
+    from kairu import approval, channel
+    from kairu.client import GuardianClient
+    from kairu.guardian import Refused, Verdict
+    guardian = GuardianClient(cfg)
+    decision = guardian.check(action)
+    if decision.verdict is Verdict.DENY:
+        return f"Guardian refused {action.name}: {decision.reason}"
+    granted = approval.ask(guardian, decision) if decision.verdict is Verdict.NEEDS_APPROVAL else None
+    if decision.verdict is Verdict.NEEDS_APPROVAL and granted is None:
+        return "not approved, so nothing was done"
+    try:
+        run = guardian.run(action, granted)
+        deadline = time.monotonic() + seconds
+        while not until():
+            outcome = guardian.run_status(run["run"])["outcome"]
+            if outcome is not None:
+                return f"{action.name} {outcome}; Guardian's log ({cfg.data_dir / 'guardian.log'}) says why"
+            if time.monotonic() > deadline:
+                return f"{action.name} did not start within {seconds:g} s"
+            time.sleep(0.2)
+    except (Refused, channel.ChannelError) as error:
+        return str(error)
+    return ""
+
+
+def _mission_status(cfg, running) -> int:
+    from kairu import mission
+    saved, last, pc = mission.saved(cfg.data_dir), mission.last_ending(cfg.data_dir), mission.power()
+    if running:
+        state = "ON, inside Guardian (process {})".format(running[0]["pid"])
+    elif saved is not None:
+        state = "not running, but the lid setting is still changed: `kairu mission-mode off` puts it back"
+    else:
+        state = "off" if running is not None else "off (Guardian is not running)"
+    print("Mission Mode")
+    print(f"  state:     {state}")
+    if saved:
+        print(f"  lid:       \"Do nothing\" on mains power; yours, \"{mission.LID_ACTIONS.get(saved.get('lid_ac'), '?')}\", "
+              f"comes back when it ends (since {_clock(saved.get('since'))})")
+    if pc is not None:
+        mains = {True: "plugged in", False: "on battery", None: "unknown"}[pc.on_mains()]
+        heat = pc.celsius()
+        print(f"  power:     {mains}; temperature: {f'{heat:.0f} °C' if heat is not None else 'Windows gives none on this PC'}")
+    print(f"  limits:    {cfg.mission_max_hours:g} h; {cfg.mission_max_celsius:g} °C; processor above "
+          f"{cfg.mission_cpu_percent:g}% for {cfg.mission_cpu_minutes:g} min")
+    if last:
+        detail = f" ({last['detail']})" if last.get("detail") else ""
+        print(f"  last time: ended {_clock(last.get('at'))}: {mission.ENDINGS.get(last.get('reason'), '?')}{detail}")
+    return 0
+
+
 COMMANDS = {"guardian": _guardian, "status": _status, "resume": _resume, "pin": _pin, "request": _request,
             "audit": _audit, "demo": _demo, "hotkey": _hotkey, "alerts": _alerts, "protect": _protect,
-            "deadline": _deadline}
+            "deadline": _deadline, "device": _device, "link": _link, "mission-mode": _mission_mode}
