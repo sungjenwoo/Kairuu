@@ -13,6 +13,7 @@ During the run, some tests press Ctrl+Alt+K for you (Windows only). Do not type 
 If your own Guardian is running, the check ends it for the tests and starts it again afterwards.
 """
 
+import os
 import platform
 import re
 import subprocess
@@ -141,6 +142,8 @@ def summarize(results: Path, exit_code: int) -> int:
         print(f"  {line}")
     for name, why in failed:
         print(f"  FAILED  {name}: {why}")
+        if os.environ.get("GITHUB_ACTIONS") == "true":  # shown on the pull request's checks, without the full log
+            print(f"::error title=FAILED {name}::{why.replace('%', '%25').replace(chr(10), ' ')}")
     for name, why in skipped:
         print(f"  skipped {name}: {why}")
     print(f"  Full output: {REPORT}")

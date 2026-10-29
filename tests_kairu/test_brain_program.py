@@ -65,6 +65,26 @@ def brain(program_with_pin):
     return program_with_pin
 
 
+def kairu_typing(monkeypatch, capsys, *args, typed=()):
+    """`kairu ...` run here, with what you would type. On Windows getpass reads the console, never a pipe, so a
+    PIN cannot be typed into a `kairu` started as its own process; here it is read from `typed` instead."""
+    from kairu import approval, cli
+    answers = iter(typed)
+
+    def read(prompt=""):
+        try:
+            return next(answers)
+        except StopIteration:
+            raise EOFError from None
+
+    monkeypatch.setattr("builtins.input", read)
+    monkeypatch.setattr("getpass.getpass", read)
+    monkeypatch.setattr(approval.ask, "__defaults__", (read, read, print))
+    capsys.readouterr()
+    code = cli.main(list(args))
+    return code, capsys.readouterr().out
+
+
 def logged(data_dir) -> str:
     with Store(data_dir).connect() as db:
         return " ".join(str(row) for row in db.execute("SELECT * FROM audit"))
@@ -93,27 +113,30 @@ def test_kairu_ask_answers_short_and_the_audit_log_keeps_no_words(brain, provide
     assert re.match(r"It's \d{1,2}:\d\d [ap]m\.", l0.stdout) and len(providers.heard()) == 1
 
 
-def test_adding_a_key_is_high_and_the_key_never_reaches_a_log(program_with_pin, providers):
+def test_adding_a_key_is_high_and_the_key_never_reaches_a_log(program_with_pin, providers, monkeypatch, capsys):
     data_dir = program_with_pin.data_dir
     with pytest.raises(Refused, match="not approved"):
         program_with_pin.client.run(Action("provider.add", {"provider": "groq"}))
-    added = kairu("provider", "add", "groq", input_text=f"yes\n{PIN}\n{GROQ_KEY}\n", timeout=60)
-    assert added.returncode == 0 and "Saved" in added.stdout, added.stdout + added.stderr
+    code, said = kairu_typing(monkeypatch, capsys, "provider", "add", "groq", typed=["yes", PIN, GROQ_KEY])
+    assert code == 0 and "Saved" in said, said
     assert keys.load(data_dir, "groq") == (GROQ_KEY, "") and not keys.pending_path(data_dir, "groq").exists()
     assert kairu("ask", "what is photosynthesis", timeout=60).returncode == 0
-    for text in (logged(data_dir), (data_dir / "guardian.log").read_text(errors="replace"), added.stdout):
+    for text in (logged(data_dir), (data_dir / "guardian.log").read_text(errors="replace"), said):
         assert GROQ_KEY not in text and "kkkkkkkk" not in text
     refused = kairu("provider", "add", "groq", input_text="no\n", timeout=60)
     assert refused.returncode == 1 and keys.load(data_dir, "groq") == (GROQ_KEY, "")
+    code, said = kairu_typing(monkeypatch, capsys, "provider", "add", "cloudflare",
+                              typed=["0123456789abcdef0123456789abcdef", "yes", PIN, "cf" + "t" * 38])
+    assert code == 0 and keys.load(data_dir, "cloudflare") == ("cf" + "t" * 38, "0123456789abcdef0123456789abcdef")
 
 
-def test_a_personal_question_waits_for_yes_and_the_pin_and_is_sent_only_then(brain, providers):
+def test_a_personal_question_waits_for_yes_and_the_pin_and_is_sent_only_then(brain, providers, monkeypatch, capsys):
     question = "call my friend Ravi on 9876543210 and ask him"
     refused = kairu("ask", question, input_text="no\n", timeout=60)
     assert "a phone number" in refused.stdout and "Not sent" in refused.stdout and refused.returncode == 1
     assert providers.heard() == []
-    sent = kairu("ask", question, input_text=f"yes\n{PIN}\n", timeout=60)
-    assert sent.returncode == 0 and "to Groq (api.groq.com)" in sent.stdout, sent.stdout + sent.stderr
+    code, said = kairu_typing(monkeypatch, capsys, "ask", question, typed=["yes", PIN])
+    assert code == 0 and "to Groq (api.groq.com)" in said and "(L3: Groq" in said, said
     [request] = providers.heard()
     assert request["body"]["messages"][-1]["content"] == question
     checks = [row for row in rows(brain.data_dir, "check") if row["action"] == "brain.send_private"]
