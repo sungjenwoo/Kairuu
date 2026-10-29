@@ -133,6 +133,9 @@ def summarize(results: Path, exit_code: int) -> int:
 
     ok = exit_code == 0 and not failed
     print(f"\n  Result: {'PASSED' if ok else 'FAILED'}   {len(passed)} passed, {len(failed)} failed, {len(skipped)} skipped")
+    if os.environ.get("GITHUB_ACTIONS") == "true":  # the summary on the pull request's checks, without the full log
+        print(f"::notice title=Kairu check ({platform.system()})::{'PASSED' if ok else 'FAILED'}: {len(passed)} passed, "
+              f"{len(failed)} failed, {len(skipped)} skipped")
     print(f"  Real Ctrl+Alt+K test: {hotkey}")
     if timings:
         print("  Timings (stops, and the phone's replies and answers):")
