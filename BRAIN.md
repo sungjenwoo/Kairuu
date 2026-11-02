@@ -272,8 +272,10 @@ Times through the real Groq, Cloudflare and ntfy.sh come from your gate test.
 - **Needs the internet** for L3. With no internet, only L0 works.
 - **No local AI yet.** L1 and L2 wait for the phone (Phase D) and the RAM upgrade (Phase K).
 - **Missions only ask and count** in Phase B. Reading files (the plan's example "summarise the 3 newest files in
-  my Downloads") needs a folder you approve for reading, which is not in the Phase B plan: proposed for later.
-  Missions are made at the PC; from the phone they come with Phase I. Each approved step needs its own PIN.
+  my Downloads") needs a folder you approve for reading, which is not in the Phase B plan: it belongs to Phase I (Plan v1.6, open
+  decisions). Missions are made at the PC; from the phone they come with Phase I. Each approved step needs its own PIN.
+- **Stopping from the phone** is not built: the Stop button on the phone comes with the phone app, Phase D (Plan v1.6,
+  open decisions). Until then a stop is at the PC: Ctrl+Alt+K, the tray or `kairu stop`.
 - **The phone's `ask`** shows the first reply; for a personal question the answer comes after your approval at the
   PC (`python testclient.py listen`).
 - **On Linux only**, a Guardian killed outright (`kill -9`) leaves its actions running (GUARDIAN.md); a mission's

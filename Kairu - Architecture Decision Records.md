@@ -1,6 +1,6 @@
 # Kairu — Architecture Decision Records
 
-Register updated Oct 30, 2026 (ADR-026, Phase B decisions; ADR-027 proposed) · @saitej
+Register updated Nov 2, 2026 (ADR-027 accepted) · @saitej
 
 This is the central record of Kairu's design decisions. An accepted ADR overrides the other
 documents until they are updated (order of authority: *Staged Implementation Plan v1.6*, section 1).
@@ -41,7 +41,7 @@ superseded by a new one.
 | ADR-024 | Device and phone choices | **Accepted** 27 Oct 2026 |
 | ADR-025 | Phase C decisions (old messages and the queue, Mission Mode off, Guardian core changes, PyNaCl and segno; wake-up moved out of Phase C) | **Accepted** 29 Oct 2026 |
 | ADR-026 | Phase B before the phone app; option A for public questions | **Accepted** 29 Oct 2026 |
-| ADR-027 | Phase B as built: the providers (Cloudflare replaces Cerebras), the policy's `private` key, the "ask" message, approvals for personal data, how missions go on | **Proposed** — decided when the owner merges Phase B |
+| ADR-027 | Phase B as built: the providers (Cloudflare replaces Cerebras), the policy's `private` key, the "ask" message, approvals for personal data, how missions go on | **Accepted** 2 Nov 2026 (proposed 29 Oct): the seven decisions the owner named; item 5 is recorded as built, not among them |
 
 The full wording of ADR-000 to ADR-011 (19 Oct 2026) is in the appendix. ADR-012's full wording is
 in the live register in Claude Docs; its decision was: The Agency personas as development-time
@@ -259,9 +259,13 @@ from the phone useless.
 privacy filter fails closed: whatever it is unsure of counts as personal. ADR-005 is unchanged for personal and
 sensitive data.
 
-## ADR-027 — Phase B as built (proposed)
+## ADR-027 — Phase B as built
 
-**Status.** Proposed by Claude Code with the Phase B pull request (BRAIN.md); the owner decides when merging.
+**Status. Accepted by the owner on 2 Nov 2026** (proposed by Claude Code on 29 Oct with the Phase B pull request, BRAIN.md).
+The owner accepted seven decisions, items 1, 2, 3, 4, 6, 7 and 8 below: Cloudflare replaces Cerebras; `private: true`
+logging; the live 5-minute "ask"; an approved personal send goes to that one provider only; missions go on by
+themselves only after Guardian's own end; nothing is answered in Safe Mode; no new dependencies. Item 5 describes
+what was built and was not among the seven the owner named.
 
 1. **Providers, checked on each provider's own pages on 29 Oct 2026.** Groq first (free, no card; its Services
    Agreement forbids training on inputs and outputs). **Cerebras is dropped**: it no longer has a free tier (since

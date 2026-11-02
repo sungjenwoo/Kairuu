@@ -1,6 +1,6 @@
 # Kairu — Staged Implementation Plan v1.6
 
-Oct 30, 2026 · @saitej
+Oct 30, 2026, updated Nov 2, 2026 (ADR-027 accepted) · @saitej
 
 > **This is Kairu's governing build plan.** v1.6 records the owner's decisions of 29 Oct 2026 (ADR-026):
 > Phase C is verified and merged; **Phase B (Brain & AI routing) is built next, before the phone app (Phase D)**;
@@ -34,7 +34,7 @@ Claude Code builds only phases and parts that this plan lists, and never merges 
 | Phase J1 — Guardian monitors: Gmail (read-only) and deadlines | **Verified** (gate test on the owner's PC, merged 28 Oct) | PR #3; `PROTECTION.md` |
 | Phase J2 — Guardian monitors: Downloads folder, devices, Windows Security | **Verified** (merged 28 Oct) | PR #4, PR #5; `PROTECTION.md` |
 | Phase C — Kairu Gate & Link: Link messages, QR pairing, the Gate client (ntfy.sh), Mission Mode, the queue | **Verified** (gate test passed on the owner's PC, merged 29 Oct) | PR #7; `LINK.md`; ADR-025 |
-| Phase B — Brain & AI routing: Model Gateway (L0–L4), free providers with switching, privacy filter, usage display, asking from the PC and the phone, Mission Cards with checkpoints | **Built** (all checks pass; the gate test is next; not merged) | the Phase B pull request; `BRAIN.md`; ADR-026, ADR-027 (proposed) |
+| Phase B — Brain & AI routing: Model Gateway (L0–L4), free providers with switching, privacy filter, usage display, asking from the PC and the phone, Mission Cards with checkpoints | **Built** (all checks pass; the gate test is next; not merged) | the Phase B pull request; `BRAIN.md`; ADR-026, ADR-027 |
 | Research & speak prototype (voice in/out, web research) | **Prototype, paused** — worked, but slow on the current RAM; not part of `main`; Kairu does not import it | `research_voice/` notes |
 | Everything else in section 4 | **Planned** | — |
 
@@ -47,7 +47,7 @@ CI runs the Guardian checks on every pull request (`.github/workflows/guardian.y
 | **v1.6** | **B is built before D**: the order is B → D → F → I → E, G, H → K | ADR-026 (owner, 29 Oct 2026): lighter on RAM and time during exams; the phone can ask questions at once; the phone app reuses B's filter and providers |
 | **v1.6** | **Option A**: a question with no personal data goes to a no-training free provider without per-send approval; anything personal still waits for "yes" + PIN; secrets never leave. Switchable in `config.yaml` (`brain.public_to_cloud`) | ADR-026 (owner, 29 Oct 2026) |
 | **v1.6** | Phase C is verified and merged (gate test passed 29 Oct) | PR #7, LINK.md "Gate test result" |
-| **v1.6** | Free cloud providers checked on 29 Oct: Groq first; Cerebras no longer has a free tier (it needs a payment method), so Cloudflare Workers AI is proposed second; OpenRouter stays the spare | BRAIN.md; ADR-027 (proposed, decided at merge) |
+| **v1.6** | Free cloud providers checked on 29 Oct: Groq first; Cerebras no longer has a free tier (it needs a payment method), so Cloudflare Workers AI is second (accepted 2 Nov); OpenRouter stays the spare | BRAIN.md; ADR-027 (owner, 2 Nov 2026) |
 | v1.5 | Phase C's four built choices are accepted; wake-up waits for the home Gate; Gate start option ntfy.sh | ADR-025 |
 | v1.4 | Phases A–K in six stages; the Kairu family; L0–L4 and the five planes; J started early; hackathon set aside | ADR-013 to ADR-024 |
 
@@ -132,8 +132,9 @@ Tests from v1.3.7 (T-numbers, G-numbers) still apply to the phase that now holds
 | D18 — disk-encryption method | Open; meanwhile keys are sealed with DPAPI (Link keys, Gmail key, provider keys) | Before more secrets are stored |
 | D26 — audit-log retention after memory deletion | Open; interim rule kept in Phase B: hashes only, never content | Phase D (memory sync) |
 | D27 — The Agency personas | Recorded as runtime agents under Guardian by the Master Plan approval; owner to confirm (ADR-012, ADR-016) | Phase G |
-| Free cloud providers | **Checked 29 Oct:** Groq first, Cloudflare Workers AI second (Cerebras needs a card now), OpenRouter spare — ADR-027, **proposed**, decided at the Phase B merge | Phase B merge |
-| Phase B's built choices (privacy key in the policy, the "ask" message, how missions go on) | ADR-027, **proposed**, decided at the Phase B merge | Phase B merge |
-| Reading files in a mission (a folder you approve for reading) | Not in the Phase B plan; proposed for a later phase | When planned |
+| Free cloud providers | **Checked 29 Oct:** Groq first, Cloudflare Workers AI second (Cerebras needs a card now), OpenRouter spare — **accepted 2 Nov** (ADR-027) | Done |
+| Phase B's built choices (privacy key in the policy, the "ask" message, how missions go on) | **Accepted 2 Nov** (ADR-027) | Done |
+| Reading files in a mission (a folder you approve for reading) | Not built in Phase B. Belongs to **Phase I** (long missions, on B's Mission Cards) | Phase I |
+| Stopping from the phone (a Stop button that pauses every mission, Master Plan "Stop buttons") | Not built in Phase B. Belongs to **Phase D** (the phone app) | Phase D |
 | Phone offline model (about 1–3B, compressed) | Chosen in Phase D after testing on the phone | Phase D |
 | Wake a sleeping PC | With the home Gate (old phone at home), ADR-025 | When the home Gate is planned |
