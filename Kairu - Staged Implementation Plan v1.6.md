@@ -1,6 +1,6 @@
 # Kairu — Staged Implementation Plan v1.6
 
-Oct 30, 2026, updated Nov 2, 2026 (ADR-027 accepted) · @saitej
+Oct 30, 2026, updated Nov 2, 2026 (ADR-027 accepted) and Nov 3, 2026 (Phase B verified) · @saitej
 
 > **This is Kairu's governing build plan.** v1.6 records the owner's decisions of 29 Oct 2026 (ADR-026):
 > Phase C is verified and merged; **Phase B (Brain & AI routing) is built next, before the phone app (Phase D)**;
@@ -24,7 +24,7 @@ When two documents disagree, the higher one wins:
 Every approved change gets a new version of this file (v1.7 …) and, for a design decision, a new ADR.
 Claude Code builds only phases and parts that this plan lists, and never merges to `main`.
 
-## 2. What is really built (30 Oct 2026)
+## 2. What is really built (3 Nov 2026)
 
 | Part | Status | Evidence |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ Claude Code builds only phases and parts that this plan lists, and never merges 
 | Phase J1 — Guardian monitors: Gmail (read-only) and deadlines | **Verified** (gate test on the owner's PC, merged 28 Oct) | PR #3; `PROTECTION.md` |
 | Phase J2 — Guardian monitors: Downloads folder, devices, Windows Security | **Verified** (merged 28 Oct) | PR #4, PR #5; `PROTECTION.md` |
 | Phase C — Kairu Gate & Link: Link messages, QR pairing, the Gate client (ntfy.sh), Mission Mode, the queue | **Verified** (gate test passed on the owner's PC, merged 29 Oct) | PR #7; `LINK.md`; ADR-025 |
-| Phase B — Brain & AI routing: Model Gateway (L0–L4), free providers with switching, privacy filter, usage display, asking from the PC and the phone, Mission Cards with checkpoints | **Built** (all checks pass; the gate test is next; not merged) | the Phase B pull request; `BRAIN.md`; ADR-026, ADR-027 |
+| Phase B — Brain & AI routing: Model Gateway (L0–L4), free providers with switching, privacy filter, usage display, asking from the PC and the phone, Mission Cards with checkpoints | **Verified** (gate test passed on the owner's PC, merged 3 Nov) | PR #8; `BRAIN.md`; ADR-026, ADR-027 |
 | Research & speak prototype (voice in/out, web research) | **Prototype, paused** — worked, but slow on the current RAM; not part of `main`; Kairu does not import it | `research_voice/` notes |
 | Everything else in section 4 | **Planned** | — |
 
