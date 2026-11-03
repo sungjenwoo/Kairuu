@@ -29,7 +29,7 @@ def test_every_action_guardian_can_run_is_in_the_policy():
 
 
 def test_a_private_actions_details_never_reach_the_audit_log(guardian, with_pin):
-    question = "call my friend Ravi on 9876543210"
+    question = "my friend Ravi's number is 9876543210, what should I tell him"
     asked = guardian.check(Action("brain.ask", {"question": question, "ask": "0" * 16, "source": "pc"}))
     assert asked.verdict is Verdict.ALLOW
     high = guardian.check(Action("brain.send_private", {"question": question, "provider": "groq", "ask": "1" * 16,

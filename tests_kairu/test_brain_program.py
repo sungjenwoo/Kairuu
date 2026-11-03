@@ -131,7 +131,7 @@ def test_adding_a_key_is_high_and_the_key_never_reaches_a_log(program_with_pin, 
 
 
 def test_a_personal_question_waits_for_yes_and_the_pin_and_is_sent_only_then(brain, providers, monkeypatch, capsys):
-    question = "call my friend Ravi on 9876543210 and ask him"
+    question = "my friend Ravi's number is 9876543210, what should I tell him when I ask him"
     refused = kairu("ask", question, input_text="no\n", timeout=60)
     assert "a phone number" in refused.stdout and "Not sent" in refused.stdout and refused.returncode == 1
     assert providers.heard() == []

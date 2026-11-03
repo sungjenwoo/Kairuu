@@ -198,7 +198,7 @@ Phase B passes when all of these hold.
    `PASSED 20 of 20`. Then ask three for real: `kairu ask "status"`, `kairu ask "what time is it"` (both `L0`) and
    `kairu ask "who is the prime minister of India"` (`L3: Groq`).
 2. **Private test data does not reach the cloud until you approve it.** `kairu usage` (note Groq's count). Then
-   `kairu ask "call my friend Ravi on 9876543210"`: it shows the text and `Groq (api.groq.com)`; type `no`.
+   `kairu ask "my friend Ravi's number is 9876543210, what should I tell him"`: it shows the text and `Groq (api.groq.com)`; type `no`.
    `kairu usage`: the count has not moved. Ask again and type `yes` and your PIN: you get an answer and the count
    goes up by one.
 3. **A secret is never sent, even if you approve.** `kairu ask "my password is Tiger@123, is it strong?"`:

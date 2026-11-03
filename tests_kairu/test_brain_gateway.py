@@ -132,7 +132,7 @@ def test_a_cap_is_there_only_if_you_set_one(data_dir, transport):
 # --- the privacy filter and the backstop ------------------------------------------------------------
 
 def test_a_personal_question_is_not_sent_it_waits_for_approval(data_dir, transport):
-    result = gateway(data_dir, transport).ask("call my friend Ravi on 9876543210", "pc")
+    result = gateway(data_dir, transport).ask("my friend Ravi's number is 9876543210, what should I tell him", "pc")
     assert (result.status, result.provider) == (NEEDS_APPROVAL, "groq") and "a phone number" in result.reasons
     assert transport.sent == []
 
@@ -159,13 +159,13 @@ def test_the_backstop_refuses_text_with_a_secret_whatever_let_it_through(data_di
 
 def test_an_approved_send_goes_only_to_the_approved_provider(data_dir, transport):
     transport.limited("groq")
-    result = gateway(data_dir, transport).send_private("call my friend Ravi on 9876543210", "groq", "pc")
+    result = gateway(data_dir, transport).send_private("my friend Ravi's number is 9876543210, what should I tell him", "groq", "pc")
     assert result.status == NOT_SENT and "only to the provider you approved" in result.text
     assert len(transport.to("groq")) == 1 and transport.to("cloudflare") == []
     BrainStore(data_dir).free_again("groq")
     transport.status.clear()
-    sent = gateway(data_dir, transport).send_private("call my friend Ravi on 9876543210", "groq", "pc")
-    assert sent.status == ANSWERED and transport.to("groq")[-1]["body"]["messages"][-1]["content"].endswith("9876543210")
+    sent = gateway(data_dir, transport).send_private("my friend Ravi's number is 9876543210, what should I tell him", "groq", "pc")
+    assert sent.status == ANSWERED and transport.to("groq")[-1]["body"]["messages"][-1]["content"].endswith("my friend Ravi's number is 9876543210, what should I tell him")
 
 
 def test_a_follow_up_sends_the_last_public_exchange_but_never_a_personal_one(data_dir, transport):
@@ -173,7 +173,7 @@ def test_a_follow_up_sends_the_last_public_exchange_but_never_a_personal_one(dat
     gate.ask("who is the prime minister of India", "pc")
     gate.ask("yes, tell me more", "pc")
     assert [message["role"] for message in transport.sent[-1]["body"]["messages"]] == ["system", "user", "assistant", "user"]
-    gate.ask("call my friend Ravi on 9876543210", "pc")  # personal: not kept
+    gate.ask("my friend Ravi's number is 9876543210, what should I tell him", "pc")  # personal: not kept
     gate.ask("tell me more", "pc")
     assert [message["role"] for message in transport.sent[-1]["body"]["messages"]] == ["system", "user"]
     assert gate.ask("tell me more", "dev-0123456789abcdef").status == ANSWERED  # each place has its own
@@ -256,6 +256,22 @@ def test_an_answer_is_read_once():
     store = BrainStore(tempfile.mkdtemp())
     store.put_answer(Answer("0" * 16, time.time(), "pc", ANSWERED, "L3", "groq", "text", "", (), 0.5))
     assert store.take_answer("0" * 16).text == "text" and store.take_answer("0" * 16) is None
+
+
+@pytest.mark.parametrize("source", ["pc", "dev-0123456789abcdef"])
+def test_a_call_request_gets_a_plain_answer_with_no_approval_and_nothing_sent(data_dir, transport, source):
+    result = gateway(data_dir, transport).ask("call my friend Ravi on 9876543210", source)
+    assert (result.status, result.level, result.provider) == (ANSWERED, "L0", "")
+    assert result.text == "I can't make calls yet; that comes with the phone app."
+    assert transport.sent == []
+
+
+def test_one_space_before_a_follow_up_offer():
+    assert tidy("It is how plants make food.\nWant to know more?") == "It is how plants make food. Want to know more?"
+    assert tidy("Narendra Modi is the PM.  \n\nWould you like more?") == "Narendra Modi is the PM. Would you like more?"
+    assert tidy("Paris.Want to learn more?") == "Paris. Want to learn more?"
+    assert tidy("First line.\nSecond line.") == "First line.\nSecond line."  # other lines stay as they are
+    assert tidy("Want to know?") == "Want to know?"
 
 
 def test_tidy_and_durations():

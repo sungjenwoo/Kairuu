@@ -34,6 +34,8 @@ def answer(rule: str, data_dir, settings: dict, source: str, ask_guardian) -> st
             return ("Stopping from the phone comes with the phone app (Phase D). At the PC: Ctrl+Alt+K, STOP EVERYTHING "
                     "in the tray, or `kairu stop`.")
         return "To stop everything now: press Ctrl+Alt+K, choose STOP EVERYTHING in the tray, or run `kairu stop`."
+    if rule == "call":
+        return "I can't make calls yet; that comes with the phone app."
     if rule == "status":
         return _status(ask_guardian)
     raise ValueError(f"no rule {rule!r}")

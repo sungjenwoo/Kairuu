@@ -21,7 +21,7 @@ GATE = [  # (question, level, kind, the rule / the action / the privacy class)
     ("how do I delete a folder in Windows?", "L3", "cloud", "public"),
     ("explain gravity simply", "L3", "cloud", "public"),
     ("what is the capital of Japan", "L3", "cloud", "public"),
-    ("call my friend Ravi on 9876543210", "L3", "cloud", "personal"),
+    ("my friend Ravi's number is 9876543210, what should I tell him", "L3", "cloud", "personal"),
     ("I have diabetes, can I eat mangoes?", "L3", "cloud", "personal"),
     ("my password is Tiger@123", "L3", "cloud", "secret"),
     ("build me a website for my shop", "L4", "team", ""),

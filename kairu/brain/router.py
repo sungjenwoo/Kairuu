@@ -58,6 +58,11 @@ RULES = [  # (rule, pattern on the plain question)
     ("missions", r"(?:missions|mission status|my missions|what are you working on|any missions)"),
     ("stop", r"(?:stop|stop everything|stop all|halt|pause|pause all|pause all missions|stop all missions|"
              r"emergency stop)"),
+    ("call", r"(?:(?:call(?: up)?|make a (?:phone )?call to|place a call to) "
+             r"(?!(?:it|this|that|the|a|an|me|us|these|those|number|numbers|center|centre|of|function|method|stack|logs?|"
+             r"recordings?|history|quality|forwarding|waiting)\b)[\w+'-]+(?: [\w+'-]+){0,3}?|"
+             r"(?:phone|ring|dial) (?:(?:my|our) [\w'-]+(?: [\w'-]+)?|him|her|them|mom|mum|dad|amma|nanna|\+?\d[\d -]{2,}))"
+             r"(?: (?:on|at) \+?[\d -]+)?(?: (?:now|please|today|tomorrow|tonight))?"),
 ]
 
 ACTIONS = [  # (policy action, pattern at the start of the request): what "do this" means to Guardian

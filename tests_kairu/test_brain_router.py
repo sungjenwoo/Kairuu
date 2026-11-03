@@ -49,6 +49,27 @@ def test_questions_whose_answer_may_have_changed_are_marked():
     assert not router.route("what is photosynthesis").dated
 
 
+@pytest.mark.parametrize("question", [
+    "call Ravi", "call my friend Ravi on 9876543210", "Kairu, please call mom", "call Ravi on +91 98765 43210 now",
+    "dial 9876543210", "phone my brother", "make a call to Priya", "ring my mother tonight",
+])
+def test_a_request_to_make_a_call_is_answered_here_and_nothing_is_sent(question):
+    route = router.route(question)
+    assert (route.level, route.kind, route.name) == ("L0", "rule", "call"), route
+
+
+@pytest.mark.parametrize("question,level", [
+    ("how do I call someone from Windows?", "public"), ("phone repair shops near me", "public"),
+    ("call of duty tips", "public"), ("call center jobs", "public"), ("call logs on my phone", "public"),
+    ("call this function with two arguments", "public"), ("ring a bell", "public"),
+    ("phone number of the police", "public"), ("call me on 9876543210", "personal"),
+    ("my password is Tiger@123, call Ravi", "secret"),
+])
+def test_other_sentences_with_call_or_phone_are_not_call_requests_and_still_pass_the_filter(question, level):
+    route = router.route(question)
+    assert (route.kind, route.privacy.level) == ("cloud", level), route
+
+
 def test_levels_one_and_two_are_off_on_the_pc_in_phase_b():
     assert "off" in router.LEVELS["L1"][1] and "off" in router.LEVELS["L2"][1]
     assert {router.route(question).level for question, *_ in GATE} == {"L0", "L3", "L4"}

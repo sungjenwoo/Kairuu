@@ -96,8 +96,8 @@ def test_a_step_cut_off_again_and_again_is_not_tried_for_ever(tmp_path):
 
 
 def test_a_personal_question_waits_for_approval_together_with_the_others_and_the_rest_goes_on(tmp_path):
-    card = new_card(tmp_path, [{"ask": "call Ravi on 9876543210?"}, {"ask": "two?"}, {"ask": "email sai@example.com?"}])
-    guardian = StandInGuardian(tmp_path, {"call Ravi on 9876543210?": ("needs_approval", ""),
+    card = new_card(tmp_path, [{"ask": "my friend Ravi's number is 9876543210, what should I tell him?"}, {"ask": "two?"}, {"ask": "email sai@example.com?"}])
+    guardian = StandInGuardian(tmp_path, {"my friend Ravi's number is 9876543210, what should I tell him?": ("needs_approval", ""),
                                           "email sai@example.com?": ("needs_approval", "")})
     Conductor(str(tmp_path), guardian, poll=0).run()
     waiting = MissionStore(tmp_path).card(card)

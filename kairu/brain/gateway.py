@@ -41,6 +41,7 @@ LONGEST_QUESTION = 2000
 WAIT_SECONDS = 5  # a provider free again within this long is waited for, once
 LONGEST_ANSWER = 1200
 KEY_REFUSED = 10 * 365 * 86400  # left alone until you add its key again
+OFFER = re.compile(r"(?<=[.!?…])\s*(?=(?:Want|Would you like|Do you want|Shall I|Should I)\b[^\n]*\?$)")
 
 SYSTEM = (
     "You are Kairu, a warm personal assistant who answers like a kind teacher: correct, short and easy to understand.\n"
@@ -250,10 +251,11 @@ class Gateway:
 
 
 def tidy(text: str) -> str:
-    """The answer as Kairu shows it: no hidden reasoning, no markdown stars, short."""
+    """The answer as Kairu shows it: no hidden reasoning, no markdown stars, short; one space before a follow-up offer."""
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
     text = text.replace("**", "").replace("__", "").strip()
     text = re.sub(r"\n{3,}", "\n\n", text)
+    text = OFFER.sub(" ", text)
     if len(text) > LONGEST_ANSWER:
         cut = text[:LONGEST_ANSWER]
         end = max(cut.rfind(". "), cut.rfind(".\n"))
