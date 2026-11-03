@@ -311,7 +311,8 @@ Times through the real Groq, Cloudflare and ntfy.sh come from your gate test.
 
 ## Not built yet, and known limits
 
-- **Answers can be out of date.** No live web search until Phase E; Kairu says so when it matters.
+- **Answers can be out of date.** No live web search until stage R1 of Phase P (Plan v1.7, ADR-028); Kairu says so
+  when it matters.
 - **Free limits change.** Providers can change them at any time; `kairu usage` shows what they report, and Kairu
   switches or waits. Cloudflare's share is an estimate from the answers' length. Cerebras and GitHub Models show
   how fast this happens.

@@ -2,6 +2,9 @@
 
 Oct 30, 2026, updated Nov 2, 2026 (ADR-027 accepted) and Nov 3, 2026 (Phase B verified) · @saitej
 
+> **Superseded on 3 Nov 2026 by *Kairu - Staged Implementation Plan v1.7* (ADR-028).** Kept for its
+> history; v1.7 governs. The text below is unchanged.
+
 > **This is Kairu's governing build plan.** v1.6 records the owner's decisions of 29 Oct 2026 (ADR-026):
 > Phase C is verified and merged; **Phase B (Brain & AI routing) is built next, before the phone app (Phase D)**;
 > and a question with no personal data may go to a no-training free cloud provider without per-send approval
