@@ -1,9 +1,9 @@
 # Kairu — Architecture Decision Records
 
-Register updated Nov 3, 2026 (ADR-028 accepted) · @saitej
+Register updated Nov 3, 2026 (ADR-029 accepted) · @saitej
 
 This is the central record of Kairu's design decisions. An accepted ADR overrides the other
-documents until they are updated (order of authority: *Staged Implementation Plan v1.7*, section 1).
+documents until they are updated (order of authority: *Staged Implementation Plan v1.8*, section 1).
 New decisions get the next number; an ADR is never edited to mean something else — it is
 superseded by a new one.
 
@@ -43,6 +43,7 @@ superseded by a new one.
 | ADR-026 | Phase B before the phone app; option A for public questions | **Accepted** 29 Oct 2026 |
 | ADR-027 | Phase B as built: the providers (Cloudflare replaces Cerebras), the policy's `private` key, the "ask" message, approvals for personal data, how missions go on | **Accepted** 2 Nov 2026 (proposed 29 Oct) |
 | ADR-028 | Kairu App Master Plan v2.0: Phase P (PC Control) next, voice after the RAM upgrade, the phone app after both; decisions K-1 to K-8 | **Accepted** 3 Nov 2026 |
+| ADR-029 | The 4-day sprint (4–7 Nov): PC0 + PC1, light voice before the RAM upgrade, a first phone app, files and web | **Accepted** 3 Nov 2026 |
 
 The full wording of ADR-000 to ADR-011 (19 Oct 2026) is in the appendix. ADR-012's full wording is
 in the live register in Claude Docs; its decision was: The Agency personas as development-time
@@ -341,6 +342,23 @@ before the upgrade, and voice and the phone then plug into one task system inste
 (B → D → F → I → E, G, H → K) is replaced by item 6; option A is unchanged. No Guardian rule changes: High still
 needs "yes" and the PIN, Critical is still blocked on every device, and the emergency stop still ends everything
 in under 1 second.
+
+## ADR-029 — The 4-day sprint
+
+**Decision (owner, 3 Nov 2026, "GO SPRINT").** A working first Kairu on the PC and the phone in 4 days (4–7 Nov),
+as in *Staged Implementation Plan v1.8*, section 4a: Day 1 PC0 + PC1; Day 2 light voice; Day 3 a first phone app;
+Day 4 files, web, simple free-form orders and the end-to-end test.
+
+1. **Voice before the RAM upgrade, light (K-8 option).** A small offline speech model (about 50 MB) and Windows'
+   built-in voice; the voice never leaves the PC. The full voice (V1–V4, your-voice-only check) still comes after
+   the upgrade.
+2. **A first phone app before Phase D.** Pairing over Kairu Link, text and voice, calling a saved contact, opening
+   phone apps, and sending PC orders to the PC task system. Until fingerprint approvals (D2), High steps wait for
+   "yes" + PIN typed at the PC (ADR-023). Calling a saved contact is a phone action the owner starts by asking.
+3. **One Claude Code build per day** to save the owner's weekly usage; Medium effort, High for Day 3.
+4. **Nothing in Guardian changes.** What the sprint leaves out returns to its phase in v1.7's order afterwards.
+
+**Why.** The owner wants to use Kairu on the PC and the phone, doing what they say, within the week's usage.
 
 ---
 
