@@ -2,6 +2,9 @@
 
 Nov 3, 2026 · @saitej
 
+> **Superseded on 3 Nov 2026 by *Kairu - Staged Implementation Plan v1.8* (ADR-029).** Kept for its
+> history; v1.8 governs. The text below is unchanged.
+
 > **This is Kairu's governing build plan.** v1.7 records the owner's decisions of 3 Nov 2026 (ADR-028): the
 > **Kairu App Master Plan v2.0 (PC, Voice, Phone)** is approved; a new **Phase P — PC Control** (R1 live web
 > research, then PC0–PC7) is built next; **voice (Phase E) comes after the RAM upgrade**; and **the phone app
