@@ -1,9 +1,9 @@
 # Kairu — Architecture Decision Records
 
-Register updated Nov 2, 2026 (ADR-027 accepted) · @saitej
+Register updated Nov 3, 2026 (ADR-028 accepted) · @saitej
 
 This is the central record of Kairu's design decisions. An accepted ADR overrides the other
-documents until they are updated (order of authority: *Staged Implementation Plan v1.6*, section 1).
+documents until they are updated (order of authority: *Staged Implementation Plan v1.7*, section 1).
 New decisions get the next number; an ADR is never edited to mean something else — it is
 superseded by a new one.
 
@@ -42,6 +42,7 @@ superseded by a new one.
 | ADR-025 | Phase C decisions (old messages and the queue, Mission Mode off, Guardian core changes, PyNaCl and segno; wake-up moved out of Phase C) | **Accepted** 29 Oct 2026 |
 | ADR-026 | Phase B before the phone app; option A for public questions | **Accepted** 29 Oct 2026 |
 | ADR-027 | Phase B as built: the providers (Cloudflare replaces Cerebras), the policy's `private` key, the "ask" message, approvals for personal data, how missions go on | **Accepted** 2 Nov 2026 (proposed 29 Oct) |
+| ADR-028 | Kairu App Master Plan v2.0: Phase P (PC Control) next, voice after the RAM upgrade, the phone app after both; decisions K-1 to K-8 | **Accepted** 3 Nov 2026 |
 
 The full wording of ADR-000 to ADR-011 (19 Oct 2026) is in the appendix. ADR-012's full wording is
 in the live register in Claude Docs; its decision was: The Agency personas as development-time
@@ -299,6 +300,47 @@ in Safe Mode; no new dependencies.
 
 **Why.** (1) is what the plan's provider check found; the rest keeps Phase B inside the rules already decided
 (ADR-004, ADR-005, ADR-006, ADR-011, ADR-017, ADR-023) with the smallest change to Guardian.
+
+## ADR-028 — The Kairu App Master Plan v2.0: PC control first, then voice, then the phone
+
+**Decision (owner, 3 Nov 2026, with GO).**
+
+1. **The Kairu App Master Plan v2.0 (PC, Voice, Phone) is approved** (*Kairu - App Master Plan v2.0.md*; live copy
+   in Claude Docs). It ranks under this register and *Staged Implementation Plan v1.7*, beside Master Plan v2.0.
+2. **The owner's priorities:** first, Kairu hears the owner and does whatever task they say; second, Kairu has
+   overall control of the PC; only once that works does Kairu go to the phone. Voice is completed after the RAM
+   upgrade.
+3. **New Phase P — PC Control**, built next: R1 live web research, then PC0 the Kairu bar and task core, PC1 apps,
+   windows and system, PC2 files, PC3 browser, PC4 any-app control, PC5 terminal, code and installs, PC6 "do
+   whatever I say", PC7 hardening. Every skill gets a tier in `policy.yaml` in the stage that adds it; anything not
+   in `policy.yaml` stays denied.
+4. **Phase E (voice) comes after P and after the RAM upgrade**, defined as V1–V4. Its standard is the owner's screen
+   recording of 3 Nov: a small floating bar, "Go ahead, I'm listening", live words, each order run as soon as it is
+   complete while the owner keeps talking, several orders in one breath, filler ignored, "it" and "there" meaning
+   what is on screen, "thank you" ending the session. The voice stays on the PC (offline speech-to-text).
+5. **Phase D (the phone app, with J3) comes after P and E**, defined as D0–D9: Kotlin native, built on GitHub's
+   free build machines and installed with ADB (no Android Studio on the 7.7 GB PC); its first job is controlling
+   the PC from the phone through the same task system and Guardian.
+6. **Order from now:** P → E → D + J3 → F → I → G → H → K (*Staged Implementation Plan v1.7*).
+7. **Decisions K-1 to K-8**, all at the recommendation unless the owner changes one before its stage: a Tkinter
+   floating Kairu bar (K-1); Ctrl+Alt+Space opens it, Ctrl+Alt+K stays the emergency stop (K-2); Kairu's own browser
+   profile with no saved logins (K-3, decided by the owner 3 Nov); only `git status`, `git pull`, Kairu's own tests
+   and `kairu` commands run without asking, everything else is High (K-4); Phase B finished first (K-5, done 3 Nov);
+   the phone app is Part 3, Kotlin native (K-6, decided by the owner 3 Nov); Kairu acts quietly with a short line in
+   the bar and speaks only to answer or ask (K-7); no voice trial before the RAM upgrade (K-8).
+8. **R1 runs research as Guardian actions.** `research.web_search` (Medium, already in `policy.yaml`) and a new
+   Medium `research.web_read`; the brain only asks for them and never searches or fetches by itself; page text is
+   quarantined data, never an instruction. The query goes through the privacy filter first (option A, ADR-026).
+   R1 may add one dependency, `ddgs` (DuckDuckGo search, free, no key), justified in `pyproject.toml`; ADR-027's
+   "no new dependencies" was about Phase B.
+
+**Why.** The owner wants Kairu to do whatever they say on the PC first; Phase P is light on RAM, so it can be built
+before the upgrade, and voice and the phone then plug into one task system instead of each building their own.
+
+**Consequences.** *Staged Implementation Plan v1.7* replaces v1.6 (kept, marked superseded). ADR-026's order
+(B → D → F → I → E, G, H → K) is replaced by item 6; option A is unchanged. No Guardian rule changes: High still
+needs "yes" and the PIN, Critical is still blocked on every device, and the emergency stop still ends everything
+in under 1 second.
 
 ---
 

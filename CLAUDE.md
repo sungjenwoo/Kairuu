@@ -8,9 +8,10 @@ Kairu's brain and Mission Cards (Phase B: the Model Gateway, free cloud AI, the 
 
 ## The plan (locked 28 Oct 2026)
 
-- The governing plan is `Kairu - Staged Implementation Plan v1.6.md` (30 Oct 2026; v1.5 and v1.4 are superseded), built on
-  the approved `Kairu - Master Plan v2.0.md`. Decisions are in `Kairu - Architecture Decision Records.md`.
-  Order of authority: accepted ADRs, then Plan v1.6, then Master Plan v2.0, then the older documents.
+- The governing plan is `Kairu - Staged Implementation Plan v1.7.md` (3 Nov 2026; v1.6, v1.5 and v1.4 are superseded),
+  built on the approved `Kairu - Master Plan v2.0.md` and `Kairu - App Master Plan v2.0.md` (Phases P, E and D).
+  Decisions are in `Kairu - Architecture Decision Records.md`.
+  Order of authority: accepted ADRs, then Plan v1.7, then the two master plans, then the older documents.
 - Build only the phase or part the owner approved with GO. Do not change the plan, an ADR or the
   build order without the owner's approval; propose the change instead.
 
