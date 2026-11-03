@@ -44,8 +44,9 @@ class Verdict(StrEnum):
 class Action:
     name: str
     details: Mapping[str, Any] = field(default_factory=dict)  # what you are shown before approving
-    # private: the details came in a Kairu Link message (LINK.md), so the audit log keeps only their hash.
-    # It changes nothing else: not the decision, not what an approval covers.
+    # private: the details came in a Kairu Link message (LINK.md), or the policy marks the action private
+    # (its details are your own words, such as a question for the brain), so the audit log keeps only their
+    # hash. It changes nothing else: not the decision, not what an approval covers.
     private: bool = field(default=False, compare=False)
 
 
@@ -107,7 +108,7 @@ class Guardian:
 
     def check(self, action: Action | str) -> Decision:
         """Decide one request, and record the request and the decision."""
-        action = Action(action) if isinstance(action, str) else action
+        action = self.marked(Action(action) if isinstance(action, str) else action)
         decision = self._decide(action)
         if decision.verdict is Verdict.NEEDS_APPROVAL:
             decision = replace(decision, request_id=secrets.token_hex(8))
@@ -143,6 +144,11 @@ class Guardian:
             return Decision(Verdict.ALLOW, action, rule.tier, f"{rule.tier} tier: allowed", rule.description)
         except Exception as error:  # for example guardian.db unreadable
             return self._deny(action, None, f"Guardian could not decide ({error})")
+
+    def marked(self, action: Action) -> Action:
+        """The action, marked private if the policy says its details are your own words (logging only)."""
+        rule = self.policy.rule(action.name) if self.policy else None
+        return replace(action, private=True) if rule and rule.private and not action.private else action
 
     @staticmethod
     def _deny(action, tier, reason, rule=None) -> Decision:

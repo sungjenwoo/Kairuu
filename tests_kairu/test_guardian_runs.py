@@ -54,7 +54,10 @@ def test_kairu_stop_halts_every_action_running_inside_guardian_within_1_second(p
     elapsed = time.monotonic() - started
     stopper.wait(10)
     assert elapsed < LIMIT, f"took {elapsed:.3f} s"
-    assert [program.client.run_status(run["run"])["outcome"] for run in runs] == ["halted"] * 3
+    # the programs are gone; Guardian notes their outcome just after (the 1-second limit above is unchanged)
+    outcomes = lambda: [program.client.run_status(run["run"])["outcome"] for run in runs]
+    wait_for(lambda: None not in outcomes())
+    assert outcomes() == ["halted"] * 3
     halts = lambda: [details for action, decision, details in rows(program) if decision == "halted"]
     wait_for(lambda: len(halts()) == 3)  # the rows are written just after the actions end
     assert all(details["seconds_since_stop"] < LIMIT for details in halts())

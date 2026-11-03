@@ -2,6 +2,9 @@
 
 Oct 29, 2026 · @saitej
 
+> **Superseded on 30 Oct 2026 by *Kairu - Staged Implementation Plan v1.6* (ADR-026).** Kept for its
+> history; v1.6 governs. The text below is unchanged.
+
 > **This is Kairu's governing build plan.** v1.5 records the owner's Phase C decisions of 29 Oct 2026
 > (ADR-025): Phase C is built as described in LINK.md, and waking a sleeping PC moves out of Phase C
 > to when the home Gate exists. Everything else is as in v1.4 (plan lock, 28 Oct 2026), which stays in

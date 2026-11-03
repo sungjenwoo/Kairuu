@@ -1,9 +1,9 @@
 # Kairu — Architecture Decision Records
 
-Register updated Oct 29, 2026 (ADR-025, Phase C decisions) · @saitej
+Register updated Nov 2, 2026 (ADR-027 accepted) · @saitej
 
 This is the central record of Kairu's design decisions. An accepted ADR overrides the other
-documents until they are updated (order of authority: *Staged Implementation Plan v1.5*, section 1).
+documents until they are updated (order of authority: *Staged Implementation Plan v1.6*, section 1).
 New decisions get the next number; an ADR is never edited to mean something else — it is
 superseded by a new one.
 
@@ -40,6 +40,8 @@ superseded by a new one.
 | ADR-023 | Safety tiers and how High is approved | **Accepted** 27 Oct 2026 |
 | ADR-024 | Device and phone choices | **Accepted** 27 Oct 2026 |
 | ADR-025 | Phase C decisions (old messages and the queue, Mission Mode off, Guardian core changes, PyNaCl and segno; wake-up moved out of Phase C) | **Accepted** 29 Oct 2026 |
+| ADR-026 | Phase B before the phone app; option A for public questions | **Accepted** 29 Oct 2026 |
+| ADR-027 | Phase B as built: the providers (Cloudflare replaces Cerebras), the policy's `private` key, the "ask" message, approvals for personal data, how missions go on | **Accepted** 2 Nov 2026 (proposed 29 Oct) |
 
 The full wording of ADR-000 to ADR-011 (19 Oct 2026) is in the appendix. ADR-012's full wording is
 in the live register in Claude Docs; its decision was: The Agency personas as development-time
@@ -235,6 +237,68 @@ needed, with the smallest change to Guardian. Wake-up depends on hardware at hom
 "Wake a sleeping PC: with the home Gate (old phone at home)". LINK.md lists wake-up under "Not built yet"
 with this ADR. A limit stays as LINK.md states it: the Gate's time is not signed, so a dishonest relay
 could hold back a mission (never a command) for up to 12 hours; it still cannot read, change or forge it.
+
+## ADR-026 — Phase B before the phone app; option A for public questions
+
+**Decision (owner, 29 Oct 2026).**
+
+1. **Phase B (Brain & AI routing) is built before Phase D (the phone app).** The order from now is
+   B → D → F → I → E, G, H → K (*Staged Implementation Plan v1.6*). This pulls B forward, as v1.5 section 4
+   allowed with the owner's approval.
+2. **Option A.** A question with no personal data may go to a free cloud provider that does not train on
+   prompts without a per-send approval. Anything personal still waits for "yes" and the PIN on a screen that
+   shows the exact text and where it goes; secrets and sensitive data never leave (ADR-005). The owner can
+   switch option A off in `config.yaml` (`brain.public_to_cloud: false`), which makes every cloud send wait.
+
+**Why.** B is lighter on RAM and time during the owner's exams; with B the phone can ask questions straight
+away through the Gate (Phase C), and the phone app (Phase D) reuses B's privacy filter and providers. Under
+option B every question from the phone would wait for "yes" and the PIN typed at the PC, which makes asking
+from the phone useless.
+
+**Consequences.** *Staged Implementation Plan v1.6* records the new order and marks Phase C verified. The
+privacy filter fails closed: whatever it is unsure of counts as personal. ADR-005 is unchanged for personal and
+sensitive data.
+
+## ADR-027 — Phase B as built
+
+**Status. Accepted by the owner on 2 Nov 2026** (proposed by Claude Code on 29 Oct with the Phase B pull request, BRAIN.md).
+The owner accepted all eight items below: Cloudflare replaces Cerebras; `private: true` logging; the live 5-minute
+"ask"; an approved personal send goes to that one provider only; a request to do something, asked as a question, is
+decided by Guardian as that action; missions go on by themselves only after Guardian's own end; nothing is answered
+in Safe Mode; no new dependencies.
+
+1. **Providers, checked on each provider's own pages on 29 Oct 2026.** Groq first (free, no card; its Services
+   Agreement forbids training on inputs and outputs). **Cerebras is dropped**: it no longer has a free tier (since
+   July 2026 a $5, 30-day trial that needs a verified payment method), which ADR-017 rules out. **Cloudflare
+   Workers AI** replaces it as second (10,000 free neurons a day; Cloudflare states it does not train on Workers AI
+   content). OpenRouter stays the spare, every request saying `data_collection: deny`. GitHub Models is retired;
+   Google AI Studio and Mistral's free tier may train on prompts and are not used. Kairu tries each provider once
+   per question, switches at a free limit, waits a few seconds once if one is free again that soon, or says when
+   to ask again; there is no cap unless the owner sets `brain.daily_cap`.
+2. **A Guardian core change, about logging only.** `policy.yaml` gains an optional `private: true`: the audit log
+   keeps only a hash of that action's details (`brain.ask`, `brain.send_private`, `mission.create`, `link.send`).
+   It is the same mechanism as ADR-025's `Action.private`, now also for requests typed at the PC; it never changes
+   a decision or what an approval covers.
+3. **The Link message type "ask".** A question from a paired device is "live" (refused when more than 5 minutes
+   old, the phone told to ask again). Its words go to Guardian only to be handed to `brain.ask`; the audit log
+   keeps their hash.
+4. **Personal data needs an approval for one provider.** `brain.send_private` is High; the approval covers that
+   exact text and that provider; if that provider is at its limit, nothing is sent elsewhere. From the phone, the
+   request waits up to 10 minutes at the PC like any High request (`kairu link approve N`). Secrets are refused
+   even then, and a backstop scanner reads the exact text that leaves.
+5. **A request to do something, asked as a question** ("pay my bill", "delete this folder") is recognised by fixed
+   rules and decided by Guardian as that action (`check`), and the decision is reported. Nothing runs from a
+   question; the brain's only requests to Guardian are `status` and `check`.
+6. **Missions go on by themselves only after Guardian's own end.** A card cut off by a restart, a crash or
+   `kairu guardian quit` goes on when Guardian runs again (after `kairu resume` if the end was unclean); a card
+   stopped by the owner or by an emergency stop waits for `kairu mission continue`. A step cut off is run again
+   from its start, at most 3 times. Phase B steps are only `ask` (`brain.ask`) and `wait` (`demo.count`).
+7. **In Safe Mode Kairu answers nothing:** `brain.ask` is not read-only, because answering can send words to the
+   cloud.
+8. **No new dependencies:** the standard library only.
+
+**Why.** (1) is what the plan's provider check found; the rest keeps Phase B inside the rules already decided
+(ADR-004, ADR-005, ADR-006, ADR-011, ADR-017, ADR-023) with the smallest change to Guardian.
 
 ---
 

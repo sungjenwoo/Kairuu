@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "kairu"
 version = "0.0.1"
-description = "Kairu's Guardian safety core: policy tiers, approvals with a PIN, emergency stop, Safe Mode, hash-chained audit log"
+description = "Kairu: the Guardian safety core (policy tiers, approvals with a PIN, emergency stop, Safe Mode, hash-chained audit log), protection, Kairu Link and the brain"
 requires-python = ">=3.12"
 dependencies = [
     "PyYAML>=6",        # reads policy.yaml and config.yaml
@@ -28,7 +28,7 @@ kairu = "kairu.cli:main"
 kairu-link-test = "kairu.link.testclient:main"  # a stand-in phone for pairing and sending (standard library only)
 
 [tool.setuptools]
-packages = ["kairu", "kairu.protect", "kairu.link"]  # only Kairu; the voice prototype, where present, is not part of this package
+packages = ["kairu", "kairu.protect", "kairu.link", "kairu.brain", "kairu.missions"]  # only Kairu; the voice prototype, where present, is not part of this package
 
 [tool.pytest.ini_options]  # used where there is no pytest.ini (the voice prototype's branches have one)
 testpaths = ["tests_kairu"]

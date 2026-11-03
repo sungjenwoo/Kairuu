@@ -9,6 +9,7 @@ import pytest
 from kairu import audit, hotkey, safemode
 from kairu.config import ROOT
 from kairu.guardian import Action, Refused, Verdict
+from kairu.runner import Runner
 from tests_kairu.helpers import PIN, heartbeat_stopped, kairu, wait_for
 
 LIMIT = 1.0  # seconds
@@ -154,8 +155,94 @@ def test_the_stop_and_the_halts_are_in_the_audit_log(guardian, runner, tmp_path)
     runner.stop("test")
     for run in runs:
         run.wait(LIMIT)
+        assert run.recorded.wait(10)  # the rows are written just after the programs are gone
     rows = audit.tail(guardian.store, 10)
     kinds = [(row["kind"], row["decision"]) for row in rows]
     assert ("emergency_stop", "stopped") in kinds
     assert kinds.count(("run", "halted")) == 2
     assert all(row["details"]["seconds_since_stop"] < LIMIT for row in rows if row["decision"] == "halted")
+
+
+# --- nothing that follows a run's end can keep a stop waiting ---------------------------------------
+
+def test_a_stop_is_not_kept_waiting_by_the_work_after_another_action_ended(guardian, tmp_path):
+    """Found while checking a CI flake: the watcher itself did this work, so a stop waited behind it."""
+    busy = []
+
+    def on_end(run):
+        if run.action == "chat.reply":
+            busy.append(True)
+            time.sleep(1.5)  # far longer than a stop may take
+
+    runner = Runner(guardian, on_end=on_end)
+    try:
+        runs, beats = start_actions(runner, tmp_path)
+        runner.run("chat.reply", "kairu.demo:count", seconds=0.1, quiet=True)  # ends by itself
+        wait_for(lambda: busy, timeout=30)
+        started = time.monotonic()
+        runner.stop("test")
+        for run in runs:
+            run.wait(LIMIT)
+        elapsed = time.monotonic() - started
+        assert elapsed < LIMIT, f"took {elapsed:.3f} s"
+        assert_all_halted(runs, beats)
+        print(f"\n  stop while the work after another action runs: {len(runs)} actions halted in {elapsed:.3f} s")
+    finally:
+        runner.close()
+
+
+def test_a_slow_disk_neither_delays_a_stop_nor_changes_the_time_it_records(guardian, runner, tmp_path, monkeypatch):
+    """The other half of that flake: seconds_since_stop was taken while the rows were being written."""
+    real = audit.record
+
+    def slow(store, kind, action=None, decision=None, db=None, **details):
+        if decision == "halted":
+            time.sleep(0.6)  # a disk that stalls on each of these rows
+        return real(store, kind, action, decision, db, **details)
+
+    runs, beats = start_actions(runner, tmp_path)
+    monkeypatch.setattr(audit, "record", slow)
+    started = time.monotonic()
+    runner.stop("test")
+    for run in runs:
+        run.wait(LIMIT)
+    elapsed = time.monotonic() - started
+    assert elapsed < LIMIT, f"took {elapsed:.3f} s"
+    assert_all_halted(runs, beats)
+    assert all(run.recorded.wait(10) for run in runs)
+    recorded = [row["details"]["seconds_since_stop"] for row in audit.tail(guardian.store, 10) if row["decision"] == "halted"]
+    assert len(recorded) == len(runs) and all(0 <= seconds < LIMIT for seconds in recorded), recorded
+
+
+def test_closing_the_runner_waits_for_the_work_after_the_last_action(guardian, tmp_path):
+    """So Mission Mode's lid setting is put back before Guardian ends."""
+    finished = []
+
+    def on_end(run):
+        time.sleep(0.5)
+        finished.append(run.action)
+
+    runner = Runner(guardian, on_end=on_end)
+    runs, _ = start_actions(runner, tmp_path, count=1)
+    runner.close("test")
+    assert finished == ["demo.count"] and runs[0].outcome == "halted" and runs[0].recorded.is_set()
+    rows = [row for row in audit.tail(guardian.store, 5, kind="run") if row["decision"] == "halted"]
+    assert len(rows) == 1
+
+
+def test_a_failure_after_one_run_ended_does_not_stop_the_next_run_being_recorded(guardian, tmp_path):
+    told = []
+
+    def on_end(run):
+        told.append(run.run_id)
+        raise RuntimeError("on purpose")
+
+    runner = Runner(guardian, on_end=on_end)
+    try:
+        for _ in range(2):
+            run = runner.run("demo.count", "kairu.demo:count", seconds=0.05, quiet=True)
+            assert run.wait(30) == "finished" and run.recorded.wait(10)
+    finally:
+        runner.close()
+    assert told == [1, 2]
+    assert [row["decision"] for row in audit.tail(guardian.store, 10, kind="run")].count("finished") == 2

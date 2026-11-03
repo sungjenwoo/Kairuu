@@ -20,6 +20,14 @@ mission_mode:           # the PC stays awake with the lid closed while it charge
   cpu_percent: 85       # ... or when the processor stays above this
   cpu_minutes: 10       #     for this many minutes in a row
 
+brain:                  # Kairu's brain (BRAIN.md): the Model Gateway, free cloud AI, Mission Cards
+  public_to_cloud: true # option A (29 Oct): a question with no personal data goes to a free provider that does not
+                        # train on prompts, without asking; false: every cloud send waits for "yes" and your PIN
+  providers: [groq, cloudflare, openrouter]  # tried in this order; one at its free limit is skipped
+  daily_cap: 0          # cloud questions a day, all providers together; 0: no cap (ADR-006)
+  # models:             # only if a provider retires the model Kairu uses: the model to use instead
+  #   groq: openai/gpt-oss-120b
+
 guardian:
   policy: policy.yaml   # relative to this file
   data_dir: data        # guardian.db (audit log, Safe Mode, PIN hash) and audit.anchor go here; relative to this file

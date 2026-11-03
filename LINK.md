@@ -84,6 +84,7 @@ Within a few seconds: `PC status: Kairu on your PC is running. Mode: normal. Mis
 | `send command security.disable` | Critical: always refused |
 | `send command device.pair` | High: waits for `kairu link approve N` at the PC |
 | `send mission "Find tomorrow's train times"` | kept as a request only (missions run from Phase I) |
+| `ask "who is the prime minister of India"` | ask Kairu's brain (Phase B, BRAIN.md): a short answer back |
 | `send status --age 600` | dated 10 minutes ago: refused as too old |
 | `replay` | the last message again, unchanged: refused as a replay |
 | `listen --seconds 60` | show what the PC sends |
@@ -196,7 +197,8 @@ The Termux phone stays paired (`dev-e66e99310c81c6b6`, "My phone") until the Pha
 
 - **A message is a request, never an order.** The receiver (`link.receive`) tells Guardian only which
   paired device, the message type, the message's SHA-256 and, for a command, the action and its
-  details. Guardian decides by `policy.yaml` as for any request. A mission's, doubt's or report's
+  details; for a question (type `ask`, Phase B) its words, which Guardian hands only to `brain.ask`
+  (BRAIN.md). Guardian decides by `policy.yaml` as for any request. A mission's, doubt's or report's
   words never leave the receiver; Kairu acts on none of them in Phase C.
 - **The phone cannot approve.** No request from the receiver carries a PIN, a "yes" or an approval:
   Guardian refuses any field it does not expect. High waits up to 10 minutes for `kairu link approve N`,

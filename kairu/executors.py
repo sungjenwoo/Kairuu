@@ -54,6 +54,18 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     "device.remove": Executor("kairu.link.devices:remove", _takes(device=str), ("data_dir",)),
     "mission_mode.on": Executor("kairu.mission:run", NONE,
                                 ("data_dir", "max_hours", "cpu_percent", "cpu_minutes", "max_celsius"), single=True),
+    # Kairu's brain and Mission Cards (Phase B, BRAIN.md): the brain's settings come from Guardian's config.yaml
+    "brain.ask": Executor("kairu.brain.ask:main", _takes(question=str, ask=str, source=str), ("data_dir", "brain")),
+    "brain.send_private": Executor("kairu.brain.ask:private", _takes(question=str, provider=str, ask=str, source=str),
+                                   ("data_dir", "brain")),
+    "provider.add": Executor("kairu.brain.actions:add", _takes(provider=str), ("data_dir",), single=True),
+    "provider.remove": Executor("kairu.brain.actions:remove", _takes(provider=str), ("data_dir",)),
+    "provider.pause": Executor("kairu.brain.actions:pause", _takes(provider=str, minutes=float), ("data_dir",)),
+    "mission.create": Executor("kairu.missions.actions:create", _takes(file=str, practice=bool), ("data_dir",)),
+    "mission.run": Executor("kairu.missions.run:main", NONE, ("data_dir",), single=True),
+    "mission.stop": Executor("kairu.missions.actions:stop", _takes(card=float), ("data_dir",)),
+    "mission.continue": Executor("kairu.missions.actions:resume", _takes(card=float, skip=bool), ("data_dir",)),
+    "mission.remove": Executor("kairu.missions.actions:remove", _takes(card=float), ("data_dir",)),
 })
 
 _KINDS = {str: "text", float: "a number", bool: "true or false"}

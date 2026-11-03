@@ -30,6 +30,14 @@ approval or a rule change: no request carries one.
 
 Mission Mode: whenever mission_mode.on ends, however it ends, Guardian puts the lid setting back
 (kairu/mission.py), and it does so again when it starts, should the PC have crashed while it was on.
+
+Kairu's brain (Phase B, BRAIN.md): a question from your phone (Link type "ask") is run as brain.ask, like a
+question typed here, and its answer goes back as Guardian's own link.send. A question with personal data
+is not sent: it becomes a High request for brain.send_private that waits for "yes" and your PIN at this PC
+(`kairu link approve N`), showing the exact text and where it would go. Mission Cards: with a card queued,
+Guardian keeps mission.run going (Missioner, below), after a restart too; a card that was running when a
+stop halted it is marked stopped and keeps its checkpoint; when a card ends, you are told in the tray
+and/or on your phone, as the card asks.
 """
 
 import argparse
@@ -38,6 +46,7 @@ import json
 import math
 import os
 import re
+import secrets
 import signal
 import sys
 import threading
@@ -48,7 +57,9 @@ from pathlib import Path
 
 from kairu import audit, autostart, channel, config as kairu_config, executors, hotkey, mission, pin as kairu_pin, safemode, session
 from kairu.guardian import Action, Approval, Guardian, Refused, Verdict, logged_details
+from kairu.brain.store import BrainStore
 from kairu.link import kinds as link_kinds, store as link_store
+from kairu.missions import store as missions_store
 from kairu.protect import kinds
 from kairu.runner import Run, Runner
 from kairu.store import MissingDatabase
@@ -75,6 +86,7 @@ REQUESTS = {  # request -> its fields and their types; a field marked optional m
 FINGERPRINT = re.compile(r"[0-9a-f]{64}")
 WATCH = "protect.watch"
 RECEIVE, SEND, PAIR, MISSION = "link.receive", "link.send", "device.pair", "mission_mode.on"
+ASK, SEND_PRIVATE, RUN_MISSIONS = "brain.ask", "brain.send_private", "mission.run"
 PHONE_WAIT_SECONDS = 600  # a phone's High request waits this long for "yes" and your PIN at the PC
 HEAVY_ENDINGS = ("heat", "cpu", "time")  # Mission Mode ended for one of these: what the phone started is stopped too
 POPUP_MERGE_SECONDS = 20  # tray pop-ups this close together become one
@@ -207,7 +219,9 @@ class Service:
         self._popups: list[float] = []  # when recent tray pop-ups were shown
         self.phone_waiting: dict[int, PhoneRequest] = {}  # High requests from a phone, in memory only
         self.phone_runs: dict[int, str] = {}  # run -> the device that asked for it, told when it ends
+        self.phone_asks: dict[int, tuple[str, str, str, str]] = {}  # run -> (device, answer id, question, digest)
         self._phone_numbers = itertools.count(1)
+        self.ending = False  # Guardian is ending: a mission cut off now goes on when it starts again
 
     def supplied(self) -> dict:
         """What Guardian fills in itself for an action's `supplied` arguments: from its own config.yaml, never a request."""
@@ -215,17 +229,20 @@ class Service:
         return {"data_dir": str(cfg.data_dir), "check_seconds": cfg.protect_check_seconds,
                 "gmail_seconds": cfg.protect_gmail_seconds, "relay": cfg.link_relay,
                 "max_hours": cfg.mission_max_hours, "cpu_percent": cfg.mission_cpu_percent,
-                "cpu_minutes": cfg.mission_cpu_minutes, "max_celsius": cfg.mission_max_celsius}
+                "cpu_minutes": cfg.mission_cpu_minutes, "max_celsius": cfg.mission_max_celsius,
+                "brain": cfg.brain_settings()}
 
     def close(self, why: str = "Guardian quit") -> None:
         """End every action still running, with all its programs."""
-        for keeper in (self.protector, self.linker):
+        self.ending = True  # first: a mission halted now was cut off by Guardian's end, not stopped by you
+        for keeper in (self.protector, self.linker, self.missioner):
             if keeper:
                 keeper.close()  # first, so nothing starts the monitors or the receiver again while Guardian ends
         self.runner.close(why)
 
     protector = None  # the Protector, when protect.enabled
     linker = None  # the Linker, when link.enabled
+    missioner = None  # the Missioner: Mission Cards
 
     def answer(self, body: bytes) -> dict:
         try:
@@ -266,6 +283,7 @@ class Service:
         private: the details came from a Kairu Link message, or are a reply to one; the audit log keeps their hash.
         """
         details = details or {}
+        private = self.guardian.marked(Action(action, details, private)).private  # the policy may keep them as a hash
         executor = executors.EXECUTORS.get(action)
         with self._runs_lock:
             problem = (f"Guardian has no code that performs {action!r}, so it runs nothing" if executor is None
@@ -343,6 +361,13 @@ class Service:
             if action is None:
                 raise Refused(self.refuse("link: a command names no action", "link")["reason"])
             self.tell(device, "report", self.phone_command(device, action, details or {}, digest))
+        elif type == "ask":
+            question = (details or {}).get("question")
+            if action is not None or not isinstance(question, str) or not question.strip():
+                raise Refused(self.refuse("link: a question has no words", "link")["reason"])
+            problem = self.phone_ask(device, question, digest)
+            if problem:
+                self.tell(device, "report", problem)
         else:  # a mission, doubt, report or call request is kept as a request only; its words stay with the receiver
             self.tell(device, "report", f"Received your {type.replace('_', ' ')}. Kairu keeps it as a request only: "
                                         "nothing was started (missions run from Phase I).")
@@ -383,6 +408,45 @@ class Service:
             return f"{action} did not start: {refusal}"
         self.phone_runs[started["run"]] = device
         return f"Started {action} (run {started['run']}). Kairu tells you when it ends."
+
+    def phone_ask(self, device: str, question: str, digest: str) -> str:
+        """A question from your phone: brain.ask, as for one typed here. "" once it runs; otherwise why not."""
+        ask = secrets.token_hex(8)
+        try:
+            started = self._run(ASK, {"question": question, "ask": ask, "source": device}, private=True)
+        except Refused as refusal:
+            return f"Kairu could not answer: {refusal}"
+        self.phone_asks[started["run"]] = (device, ask, question, digest)
+        return ""
+
+    def answer_phone(self, run: Run, device: str, ask: str, question: str, digest: str) -> None:
+        """A question from your phone was answered (or not): tell the phone. Personal: wait for you at the PC."""
+        answer = BrainStore(self.data_dir).take_answer(ask) if run.outcome == "finished" else None
+        if run.outcome == "halted":
+            self.tell(device, "report", "Your question was stopped at the PC (a stop, or Guardian ending). Nothing more "
+                                        "was sent.")
+        elif answer is None:
+            self.tell(device, "report", "Kairu could not answer that (Guardian's log on the PC says why).")
+        elif answer.status != "needs_approval" or run.action != ASK:
+            self.tell(device, "report", answer.text)
+        elif not answer.provider:
+            self.tell(device, "report", "Not sent: your question has personal data, and no free AI provider is set up "
+                                        "yet (`kairu provider add groq` at the PC).")
+        else:
+            details = {"question": question, "provider": answer.provider, "ask": secrets.token_hex(8), "source": device}
+            decision = self.guardian.check(Action(SEND_PRIVATE, details, private=True))
+            if decision.verdict is not Verdict.NEEDS_APPROVAL:
+                self.tell(device, "report", f"Not sent: {decision.reason}.")
+                return
+            number = next(self._phone_numbers)
+            self.phone_waiting[number] = PhoneRequest(number, device, SEND_PRIVATE, details, digest, decision.description,
+                                                      time.time() + PHONE_WAIT_SECONDS)
+            self.notify("Kairu: your phone's question has personal data",
+                        f"It goes to {answer.provider} only if you approve it here within 10 minutes: "
+                        f"`kairu link approve {number}` (yes and your PIN), or `kairu link refuse {number}`.")
+            self.tell(device, "report", f"Your question has {', '.join(answer.reasons) or 'personal data'}, so it was "
+                                        f"not sent. It waits up to 10 minutes for your \"yes\" and PIN at the PC "
+                                        f"(`kairu link approve {number}`) to go to {answer.provider}.")
 
     def _expire(self) -> None:
         now = time.time()
@@ -432,6 +496,11 @@ class Service:
         except Refused as refusal:
             self.tell(entry.device, "report", f"Approved at the PC, but {entry.action} did not start: {refusal}")
             raise
+        if entry.action == SEND_PRIVATE:  # its answer goes to the phone when it comes
+            self.phone_asks[started["run"]] = (entry.device, entry.details["ask"], entry.details["question"], entry.digest)
+            self.tell(entry.device, "report", f"Approved at the PC with your PIN: your question goes to "
+                                              f"{entry.details['provider']}.")
+            return started
         self.phone_runs[started["run"]] = entry.device
         self.tell(entry.device, "report", f"Approved at the PC with your PIN: {entry.action} started (run {started['run']}).")
         return started
@@ -477,9 +546,31 @@ class Service:
             self.tell_all(f"Mission Mode ended: {why}. {put_back[:1].upper()}{put_back[1:]}.")
         if run.action == PAIR:
             link_store.forget_offer(self.data_dir)
+        asked = self.phone_asks.pop(run.run_id, None)
+        if asked:
+            self.answer_phone(run, *asked)
+        if run.action == RUN_MISSIONS and run.outcome == "halted" and not self.ending:
+            why = "an emergency stop" if safemode.is_safe(self.store) else "it was ended at the PC"
+            for card in missions_store.MissionStore(self.data_dir).halt_running(
+                    f"stopped by {why}; `kairu mission continue` goes on from its last checkpoint"):
+                audit.record(self.store, "mission", RUN_MISSIONS, "card stopped", card=card, why=why)
         device = self.phone_runs.pop(run.run_id, None)
         if device and run.action != MISSION:  # Mission Mode's ending was told above, to every device
             self.tell(device, "report", f"{run.action} (run {run.run_id}) {run.outcome}.")
+
+    def report_missions(self) -> None:
+        """Tell you about each Mission Card that ended since: the tray, your phone, or both, as the card asks."""
+        if not missions_store.exists(self.data_dir) or safemode.is_safe(self.store):
+            return
+        store = missions_store.MissionStore(self.data_dir)
+        for card in store.unreported():
+            text = missions_store.report_text(card)
+            if card.report in ("pc", "both"):
+                self.notify(f"Kairu: mission {card.id} {card.status}", text.splitlines()[0][:200], warning=card.status != "done")
+            if card.report in ("phone", "both"):
+                self.tell_all(text)
+            store.mark_reported(card.id)
+            audit.record(self.store, "mission", RUN_MISSIONS, f"card {card.status}", card=card.id, told=card.report)
 
     def put_lid_back(self, why: str) -> str | None:
         """Mission Mode's lid setting back to yours, if it is changed. What was done, recorded; None if nothing."""
@@ -648,6 +739,32 @@ class Linker(Protector):
         if version != self._version:  # a device was paired or removed: start the receiver now, if it is wanted
             self._version, self._next, self._failures = version, 0.0, 0
         super().tick()
+
+
+class Missioner(Protector):
+    """Keeps mission.run going while a Mission Card is queued, or was cut off half-way (BRAIN.md, B3).
+
+    The same rules as the Protector: it starts mission.run when Guardian starts in normal mode (so a mission
+    that a restart or a crash cut off goes on from its last checkpoint), after a resume, when a card is
+    queued or continued, and again after a failure, waiting longer each time; in Safe Mode it starts
+    nothing. When a card ends, it tells you as the card asks: the tray (pc), your phone (phone), or both.
+    """
+
+    ACTION = RUN_MISSIONS
+
+    def __init__(self, service: "Service", log=print):
+        super().__init__(service, log)
+        self._version = None
+
+    def wanted(self) -> bool:
+        return missions_store.runnable(self.service.data_dir)
+
+    def tick(self) -> None:
+        version = missions_store.version(self.service.data_dir)
+        if version != self._version:  # a card was queued, continued or stopped: look again now
+            self._version, self._next, self._failures = version, 0.0, 0
+        super().tick()
+        self.service.report_missions()
 
 
 class OneGuardian:
@@ -846,6 +963,8 @@ def _run(cfg, server: channel.Server, one: OneGuardian) -> int:
     if cfg.link_enabled:
         service.linker = Linker(service, log)
         service.linker.start()
+    service.missioner = Missioner(service, log)
+    service.missioner.start()
     log(f"running as process {os.getpid()} on {server.address}; Ctrl+Alt+K: {service.keeper.state}; "
         f"told early at the end of the session: {early}; tray: {tray.status if tray else 'Windows only'}; "
         f"protection: {'on' if cfg.protect_enabled else 'off'}; link: {cfg.link_relay if cfg.link_enabled else 'off'}")

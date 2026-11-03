@@ -8,13 +8,17 @@ to end, then killed 0.3 s later at most. A stop from this process skips the wait
 
 After a stop, Guardian is in Safe Mode, so only read-only actions can start until you resume.
 
-on_end, if given, is told about each run once it has ended, however it ended, after it is recorded
-(Guardian uses it to put Mission Mode's lid setting back). It is never called while a run is being
-started or halted, so a stop is never kept waiting by it.
+The watcher does nothing else that can take time. Whatever follows a run's end (its audit row, then on_end,
+which Guardian uses to put Mission Mode's lid setting back and to answer your phone) happens on a thread of its
+own, in order, so a slow disk or a slow on_end never keeps a stop waiting. A run's `done` means its programs are
+gone; `recorded` means its row is written and on_end has returned. close() waits for all of that, so the lid
+setting is put back before Guardian ends. seconds_since_stop is the time the programs were really gone, taken
+before any row is written.
 """
 
 import itertools
 import json
+import queue
 import subprocess
 import sys
 import threading
@@ -36,7 +40,8 @@ class Run:
     action: str
     process: ActionProcess
     outcome: str | None = None  # finished, failed or halted
-    done: threading.Event = field(default_factory=threading.Event)
+    done: threading.Event = field(default_factory=threading.Event)  # its programs are gone
+    recorded: threading.Event = field(default_factory=threading.Event)  # its audit row is written, on_end has returned
 
     def wait(self, timeout: float | None = None) -> str | None:
         self.done.wait(timeout)
@@ -51,6 +56,9 @@ class Runner:
         self._lock = threading.Lock()
         self._wake, self._closed = threading.Event(), threading.Event()
         self._stops_seen = safemode.stop_count(self.store)
+        self._after: queue.SimpleQueue = queue.SimpleQueue()  # (run, row) to record once a run has ended; None: finish
+        self._writer = threading.Thread(target=self._write_after, name="kairu-after-run", daemon=True)
+        self._writer.start()
         self._watcher = threading.Thread(target=self._watch, name="kairu-stop-watcher", daemon=True)
         self._watcher.start()
 
@@ -88,6 +96,8 @@ class Runner:
         self._wake.set()
         self._watcher.join()
         self._halt_all(why)
+        self._after.put(None)
+        self._writer.join()
 
     # --- the watcher ---------------------------------------------------------------------------
 
@@ -122,12 +132,9 @@ class Runner:
                 run.process.close()
                 run.outcome = "halted"
                 del self._runs[run.run_id]
-        requested = safemode.stop_requested_at(self.store) or 0.0
-        for run in halting:
-            audit.record(self.store, "run", run.action, "halted", run=run.run_id, pid=run.process.pid, why=why,
-                         seconds_since_stop=round(time.time() - requested, 3) if why == "emergency stop" else None)
-            run.done.set()
-        self._ended(halting)
+                row = {"decision": "halted", "pid": run.process.pid, "why": why, "gone_at": time.time()}
+                run.done.set()
+                self._after.put((run, row))
         return halting
 
     def _reap(self) -> None:
@@ -137,14 +144,26 @@ class Runner:
                 run.process.close()  # anything the action left running ends with it
                 run.outcome = "finished" if run.process.returncode == 0 else "failed"
                 del self._runs[run.run_id]
-        for run in ended:
-            audit.record(self.store, "run", run.action, run.outcome, run=run.run_id, exit_code=run.process.returncode)
-            run.done.set()
-        self._ended(ended)
+                run.done.set()
+                self._after.put((run, {"decision": run.outcome, "exit_code": run.process.returncode}))
 
-    def _ended(self, runs: list[Run]) -> None:
-        for run in runs if self.on_end else ():
+    # --- after a run has ended, off the watcher -----------------------------------------------
+
+    def _write_after(self) -> None:
+        while (item := self._after.get()) is not None:
+            run, row = item
             try:
-                self.on_end(run)
+                self._record_end(run, row)
+                if self.on_end:
+                    self.on_end(run)
             except Exception as error:  # what Guardian does after a run never stops the runner
                 print(f"kairu: after {run.action} ended: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
+            finally:
+                run.recorded.set()
+
+    def _record_end(self, run: Run, row: dict) -> None:
+        decision, gone_at = row.pop("decision"), row.pop("gone_at", None)
+        if gone_at is not None:
+            requested = safemode.stop_requested_at(self.store) or 0.0
+            row["seconds_since_stop"] = round(gone_at - requested, 3) if row["why"] == "emergency stop" else None
+        audit.record(self.store, "run", run.action, decision, run=run.run_id, **row)

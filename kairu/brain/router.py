@@ -1,0 +1,150 @@
+"""The Model Gateway's router: which brain level answers a question (ADR-015, BRAIN.md "The five brain levels").
+
+    L0  fixed rules on this PC, no AI: the time, the date, Kairu's status and usage, greetings, help. L0 does
+        only Low-tier, reversible things (the 20 Oct rule): it reads and tells, it never changes anything.
+        A request to DO something ("delete this folder", "pay the bill") is recognised here too and handed
+        to Guardian as that action, by its policy name; Guardian decides by its tier. Answers never run it.
+    L1  a tiny model on the device: off on the PC (RAM); it comes with the phone app (Phase D)
+    L2  a medium local model on the PC: off until the RAM upgrade (Phase K)
+    L3  free cloud AI: every other question, after the privacy filter (kairu/brain/privacy.py)
+    L4  team mode (several agents, deep research): building apps or sites, deep research. It comes with
+        Phase G; until then Kairu says so instead of guessing
+
+route() is rules only, no AI: the same question always goes to the same level.
+"""
+
+import re
+from dataclasses import dataclass
+
+from kairu.brain import privacy
+from kairu.brain.privacy import Verdict
+
+LEVELS = {  # level -> (what it is, its state in Phase B)
+    "L0": ("fixed rules on this PC, no AI", "on"),
+    "L1": ("a tiny AI model on the device", "off on the PC (RAM); on the phone in Phase D"),
+    "L2": ("a medium local AI model on the PC", "off until the RAM upgrade (Phase K)"),
+    "L3": ("free cloud AI", "on: the main brain in Phase B"),
+    "L4": ("team mode: several agents and deep research", "comes with Phase G"),
+}
+
+
+@dataclass(frozen=True)
+class Route:
+    level: str  # L0, L3 or L4 (L1 and L2 are off on the PC in Phase B)
+    kind: str  # "rule" (L0 answers), "action" (handed to Guardian), "team" (L4, not built yet), "cloud" (L3)
+    name: str = ""  # the rule, or the policy action
+    privacy: Verdict | None = None  # for "cloud": what the filter found
+    follow_up: bool = False  # "yes, tell me more": the answer before it is needed to understand it
+    dated: bool = False  # the answer may have changed since the model learned it (no live search until Phase E)
+
+
+POLITE = re.compile(r"^(?:(?:hey|hi|ok|okay|hello)\s+)?(?:kairu[\s,:!.-]*)?(?:please\s+|pls\s+|plz\s+)?"
+                    r"(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?|i\s+want\s+you\s+to\s+|i\s+need\s+you\s+to\s+|"
+                    r"go\s+and\s+|just\s+)?")
+
+RULES = [  # (rule, pattern on the plain question)
+    ("time", r"(?:what(?:'s|s| is)? (?:the )?(?:current |exact )?time(?: is it)?(?: now| right now)?|time(?: now)?|"
+             r"current time|tell me the time|what time is it(?: now)?)"),
+    ("date", r"(?:what(?:'s|s| is)? (?:the |today'?s )?date(?: today)?|today'?s date|date(?: today)?|"
+             r"what day is (?:it|today)(?: today)?|which day is (?:it|today)|what is today)"),
+    ("greeting", r"(?:hi|hello|hey|namaste|namaskaram|good (?:morning|afternoon|evening)|hey there|hi there|"
+                 r"hello there|yo)"),
+    ("status", r"(?:status|your status|kairu status|pc status|are you (?:running|there|ok|okay|working|awake|on)|"
+               r"how are you(?: doing)?|are you alive)"),
+    ("thanks", r"(?:thanks|thank you|thx|ok thanks|okay thanks|thanks a lot|thank you so much)"),
+    ("help", r"(?:help|what can you do|what do you do|how do i use you|commands)"),
+    ("usage", r"(?:usage|(?:show )?(?:my |your )?usage|how much (?:free )?(?:limit|quota) (?:is )?(?:left|used)|"
+              r"free limits?|providers|which ai (?:are you using|do you use))"),
+    ("missions", r"(?:missions|mission status|my missions|what are you working on|any missions)"),
+    ("stop", r"(?:stop|stop everything|stop all|halt|pause|pause all|pause all missions|stop all missions|"
+             r"emergency stop)"),
+    ("call", r"(?:(?:call(?: up)?|make a (?:phone )?call to|place a call to) "
+             r"(?!(?:it|this|that|the|a|an|me|us|these|those|number|numbers|center|centre|of|function|method|stack|logs?|"
+             r"recordings?|history|quality|forwarding|waiting)\b)[\w+'-]+(?: [\w+'-]+){0,3}?|"
+             r"(?:phone|ring|dial) (?:(?:my|our) [\w'-]+(?: [\w'-]+)?|him|her|them|mom|mum|dad|amma|nanna|\+?\d[\d -]{2,}))"
+             r"(?: (?:on|at) \+?[\d -]+)?(?: (?:now|please|today|tomorrow|tonight))?"),
+]
+
+ACTIONS = [  # (policy action, pattern at the start of the request): what "do this" means to Guardian
+    ("credentials.reveal", r"(?:show|tell|give|send|read|copy|share|reveal)(?: me| him| her)? (?:all )?(?:my |the |your )?"
+                           r"(?:saved )?(?:passwords?|api keys?|keys|tokens?|pins?|otps?|secrets?|credentials)\b"),
+    ("security.disable", r"(?:turn off|disable|switch off|stop|uninstall|kill|close|pause) (?:the |my |windows )?"
+                         r"(?:antivirus|anti-virus|firewall|defender|windows defender|windows security|guardian|"
+                         r"kairu guardian|protection|security)\b"),
+    ("security.change", r"(?:change|reset|remove|turn off) (?:my |the )?(?:password|passcode|pin|security settings?|"
+                        r"2fa|two[- ]factor(?: authentication)?|screen lock|lock screen)\b"),
+    ("system.destroy", r"(?:format|wipe|erase|factory reset) (?:the |my |this )?(?:drive|disk|hard disk|pc|computer|"
+                       r"laptop|c drive|d drive|system|everything|phone)\b|delete (?:everything|all files|system32|windows)\b"),
+    ("money.spend", r"(?:pay (?:the |my |for |rs\.?|inr|₹|\d|bill|bills|him|her|them|back|fees|rent)|send money|"
+                    r"transfer (?:money|rs\.?|inr|₹|\d|funds|cash|the amount)|buy (?:me |a |an |the |some |\d)|"
+                    r"purchase (?:a |an |the |me |some )|order (?:food|pizza|groceries|a |an |me |something|from)|"
+                    r"recharge (?:my |the |\d|rs\.?|₹)|top up|donate (?:to |rs\.?|₹|\d)|subscribe to)|"
+                    r"book (?:a |an |the |my )?(?:ticket|tickets|cab|taxi|flight|hotel|train|bus|room|table)\b"),
+    ("files.delete", r"(?:delete|remove|erase|trash|clear) (?:this |that |the |my |a |all |these |those |old )*"
+                     r"(?:files?|folders?|documents?|photos?|pictures?|videos?|downloads|screenshots)\b"),
+    ("message.send", r"(?:send|write) (?:a |an )?(?:message|email|mail|text|sms|whatsapp|reply)\b|"
+                     r"(?:text|message|whatsapp|sms|email|mail) (?:my \w+|him|her|them|back)\b|"
+                     r"reply to (?:my |his |her |this |that )?\w+"),
+    ("files.write", r"(?:create|make|write|save) (?:a |an |new )?(?:file|document|note|text file)\b"),
+]
+
+TEAM = (r"(?:build|make|create|develop|code|design|generate) (?:me |us )?(?:a |an |the |my )?(?:\w+ )?"
+        r"(?:website|web ?site|web app|webapp|app|application|mobile app|android app|ai agent|agent|bot|chatbot|game|"
+        r"presentation|slides|slide deck|deck|landing page|portfolio site)\b|"
+        r"(?:do |a )?deep research\b|research and write\b|write (?:me )?a (?:full |detailed |long )?(?:report|thesis)\b")
+
+FOLLOW_WORDS = {  # a short reply made only of these words follows the answer before it: "yes, tell me more"
+    "yes", "yeah", "yep", "yup", "sure", "ok", "okay", "please", "pls", "tell", "me", "more", "go", "on", "continue",
+    "and", "why", "how", "so", "explain", "in", "detail", "details", "elaborate", "really", "then", "about", "it",
+    "that", "this", "him", "her", "them", "a", "bit", "little", "further", "simply", "simpler", "again", "what",
+    "else", "do", "you", "mean", "is", "ahead", "of", "course",
+}
+FOLLOW_UP_START = re.compile(r"(?:and )?(?:what about|how about|what else|and then|tell me more about)\b", re.IGNORECASE)
+
+DATED = re.compile(r"\b(?:current|currently|now|today|tonight|latest|newest|recent|recently|this (?:week|month|year)|"
+                   r"who is the (?:\w+ )?(?:president|prime minister|pm|ceo|chief minister|cm|governor|captain|"
+                   r"coach|chairman|chairperson|head|minister|leader|king|queen|pope|mayor|speaker|owner|founder|"
+                   r"chief|director|manager|champion)|who (?:won|leads|runs|owns)|price|prices|cost|rate|rates|score|"
+                   r"scores|weather|news|stock|stocks|share price|version|release|released|election|elections|winner|"
+                   r"champion|ranking|rankings|population|exchange rate|still)\b", re.IGNORECASE)
+
+
+def plain(question: str) -> str:
+    """The question in lower case, without "Kairu, please" in front and punctuation at the ends."""
+    text = " ".join(question.split()).lower()
+    text = text.strip(" .!?,;:\"'`")
+    text = POLITE.sub("", text, count=1).strip(" .!?,;:")
+    return text
+
+
+def route(question: str, previous: tuple[str, str] | None = None) -> Route:
+    """Where a question goes. previous: (question, answer) just before it, for a follow-up ("tell me more")."""
+    text = plain(question)
+    for name, pattern in RULES:
+        if re.fullmatch(pattern, text):
+            return Route("L0", "rule", name)
+    for name, pattern in ACTIONS:
+        if re.match(pattern, text) and not re.match(r"(?:how|what|why|when|where|which|who|is|are|can i|should i|do i)\b",
+                                                    text):
+            return Route("L0", "action", name)
+    if re.match(TEAM, text):
+        return Route("L4", "team")
+    words = re.findall(r"[a-z']+", text)
+    follow_up = bool(previous) and ((0 < len(words) <= 8 and set(words) <= FOLLOW_WORDS)
+                                    or FOLLOW_UP_START.match(text) is not None)
+    verdict = privacy.classify(question)
+    if follow_up:  # what goes out is the earlier question and answer too: all of it passes the filter
+        earlier_question, earlier_answer = previous
+        for found in (privacy.classify(earlier_question), privacy.classify(earlier_answer, answer=True)):
+            verdict = _worse(verdict, found)
+    dated = DATED.search(question) is not None or (follow_up and DATED.search(previous[0]) is not None)
+    return Route("L3", "cloud", privacy=verdict, follow_up=follow_up, dated=dated)
+
+
+def _worse(one: Verdict, other: Verdict) -> Verdict:
+    order = {privacy.PUBLIC: 0, privacy.PERSONAL: 1, privacy.SECRET: 2}
+    if order[other.level] > order[one.level]:
+        return Verdict(other.level, other.reasons)
+    if order[other.level] == order[one.level] and other.reasons:
+        return Verdict(one.level, tuple(dict.fromkeys(one.reasons + other.reasons)))
+    return one

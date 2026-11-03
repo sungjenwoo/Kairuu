@@ -1,4 +1,4 @@
-"""One command to install Kairu's Guardian core and run all its tests, with a short pass/fail summary.
+"""One command to install Kairu (Guardian, protection, Kairu Link, the brain) and run all its tests, with a short summary.
 
 On Windows (PowerShell or Command Prompt), in the project folder:
     py -3.12 tools\\check_guardian.py
@@ -13,6 +13,7 @@ During the run, some tests press Ctrl+Alt+K for you (Windows only). Do not type 
 If your own Guardian is running, the check ends it for the tests and starts it again afterwards.
 """
 
+import os
 import platform
 import re
 import subprocess
@@ -127,20 +128,25 @@ def summarize(results: Path, exit_code: int) -> int:
             hotkey = outcome
         output = case.findtext("system-out") or ""
         timings += [line.strip() for line in output.splitlines()
-                    if re.search(r"(halted|gone) in|halted \d|reply in", line)]
+                    if re.search(r"(halted|gone) in|halted \d|reply in|answer in", line)]
         memory += [line.strip() for line in output.splitlines() if "Guardian program memory" in line]
 
     ok = exit_code == 0 and not failed
     print(f"\n  Result: {'PASSED' if ok else 'FAILED'}   {len(passed)} passed, {len(failed)} failed, {len(skipped)} skipped")
+    if os.environ.get("GITHUB_ACTIONS") == "true":  # the summary on the pull request's checks, without the full log
+        print(f"::notice title=Kairu check ({platform.system()})::{'PASSED' if ok else 'FAILED'}: {len(passed)} passed, "
+              f"{len(failed)} failed, {len(skipped)} skipped")
     print(f"  Real Ctrl+Alt+K test: {hotkey}")
     if timings:
-        print("  Timings (stops, and the phone's reply):")
+        print("  Timings (stops, and the phone's replies and answers):")
         for line in timings:
             print(f"    {line}")
     for line in memory:
         print(f"  {line}")
     for name, why in failed:
         print(f"  FAILED  {name}: {why}")
+        if os.environ.get("GITHUB_ACTIONS") == "true":  # shown on the pull request's checks, without the full log
+            print(f"::error title=FAILED {name}::{why.replace('%', '%25').replace(chr(10), ' ')}")
     for name, why in skipped:
         print(f"  skipped {name}: {why}")
     print(f"  Full output: {REPORT}")
