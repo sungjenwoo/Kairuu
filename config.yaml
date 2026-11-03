@@ -3,7 +3,7 @@
 voice:
   enabled: false   # speech in and out is off: Guardian refuses every voice.* action
 research:
-  enabled: false   # web research is off: Guardian refuses every research.* action
+  enabled: false   # web research is off: Guardian refuses every research.* action; true turns on live search (RESEARCH.md)
 
 protect:
   enabled: true         # Guardian starts its monitors by itself (protect.watch); they watch only what you connected

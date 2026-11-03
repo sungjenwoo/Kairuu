@@ -34,7 +34,9 @@ Mission Mode: whenever mission_mode.on ends, however it ends, Guardian puts the 
 Kairu's brain (Phase B, BRAIN.md): a question from your phone (Link type "ask") is run as brain.ask, like a
 question typed here, and its answer goes back as Guardian's own link.send. A question with personal data
 is not sent: it becomes a High request for brain.send_private that waits for "yes" and your PIN at this PC
-(`kairu link approve N`), showing the exact text and where it would go. Mission Cards: with a card queued,
+(`kairu link approve N`), showing the exact text and where it would go, and the words it would search for if it
+needs the web (stage R1, RESEARCH.md: the question asks Guardian for research.web_search and research.web_read
+itself, and Guardian decides those like any other action). Mission Cards: with a card queued,
 Guardian keeps mission.run going (Missioner, below), after a restart too; a card that was running when a
 stop halted it is marked stopped and keeps its checkpoint; when a card ends, you are told in the tray
 and/or on your phone, as the card asks.
@@ -434,6 +436,8 @@ class Service:
                                         "yet (`kairu provider add groq` at the PC).")
         else:
             details = {"question": question, "provider": answer.provider, "ask": secrets.token_hex(8), "source": device}
+            if answer.search:
+                details["search"] = answer.search
             decision = self.guardian.check(Action(SEND_PRIVATE, details, private=True))
             if decision.verdict is not Verdict.NEEDS_APPROVAL:
                 self.tell(device, "report", f"Not sent: {decision.reason}.")

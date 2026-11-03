@@ -56,7 +56,8 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
                                 ("data_dir", "max_hours", "cpu_percent", "cpu_minutes", "max_celsius"), single=True),
     # Kairu's brain and Mission Cards (Phase B, BRAIN.md): the brain's settings come from Guardian's config.yaml
     "brain.ask": Executor("kairu.brain.ask:main", _takes(question=str, ask=str, source=str), ("data_dir", "brain")),
-    "brain.send_private": Executor("kairu.brain.ask:private", _takes(question=str, provider=str, ask=str, source=str),
+    "brain.send_private": Executor("kairu.brain.ask:private",
+                                   _takes(question=str, provider=str, ask=str, source=str, search=str),
                                    ("data_dir", "brain")),
     "provider.add": Executor("kairu.brain.actions:add", _takes(provider=str), ("data_dir",), single=True),
     "provider.remove": Executor("kairu.brain.actions:remove", _takes(provider=str), ("data_dir",)),
@@ -66,6 +67,9 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     "mission.stop": Executor("kairu.missions.actions:stop", _takes(card=float), ("data_dir",)),
     "mission.continue": Executor("kairu.missions.actions:resume", _takes(card=float, skip=bool), ("data_dir",)),
     "mission.remove": Executor("kairu.missions.actions:remove", _takes(card=float), ("data_dir",)),
+    # Live web research (stage R1, RESEARCH.md): a question asks for these; each ends with a stop
+    "research.web_search": Executor("kairu.research.search:main", _takes(query=str, job=str, recent=str), ("data_dir", "brain")),
+    "research.web_read": Executor("kairu.research.pages:main", _takes(job=str, url1=str, url2=str, url3=str), ("data_dir",)),
 })
 
 _KINDS = {str: "text", float: "a number", bool: "true or false"}

@@ -45,6 +45,8 @@ Kairu Link and Mission Mode (Phase C, LINK.md): your phone talks to this PC thro
 Kairu's brain and Mission Cards (Phase B, BRAIN.md): Guardian decides every question and every step.
   kairu ask QUESTION               a short answer: fixed rules here (L0), or free cloud AI (L3) after the privacy filter
   kairu ask --dry-run QUESTION     where it would go and what the privacy filter finds; nothing is sent
+  kairu ask "search ..."           look it up on the web first (RESEARCH.md), as for questions that need fresh facts
+  kairu ask "sources?"             the page titles and links the last answer used
   kairu usage                      each provider's questions today, its free limit, and every switch
   kairu provider add NAME          save a free provider's key, sealed ("yes" and your PIN): groq, cloudflare, openrouter
   kairu provider list | remove NAME | pause NAME [--minutes M] | resume NAME
@@ -1278,12 +1280,20 @@ def _ask_approval(cfg, guardian, question: str, answer) -> int:
         print(f"Not sent: your question has {why}, and no free AI provider is set up yet (`kairu provider add groq`).")
         return 1
     provider = PROVIDERS[answer.provider]
-    print(f"Your question has {why}, so Kairu did not send it.")
-    print(f"If you approve, Kairu sends exactly this text, once, to {provider.label} ({provider.host}) and nowhere else:")
+    details = {"question": question, "provider": answer.provider, "ask": secrets.token_hex(8), "source": "pc"}
+    if answer.search:
+        details["search"] = answer.search
+        print(f"Your question has {why}, so Kairu did not search for it or send it.")
+        print("If you approve, Kairu searches the web once, on DuckDuckGo, for exactly these words (they leave this PC):")
+        print(f"  | {answer.search}")
+        print("It reads the top pages found (their addresses leave this PC), then sends what they say and exactly this "
+              f"text, once, to {provider.label} ({provider.host}) and nowhere else:")
+    else:
+        print(f"Your question has {why}, so Kairu did not send it.")
+        print(f"If you approve, Kairu sends exactly this text, once, to {provider.label} ({provider.host}) and nowhere else:")
     for line in question.splitlines() or [""]:
         print(f"  | {line}")
-    ask = secrets.token_hex(8)
-    action = Action("brain.send_private", {"question": question, "provider": answer.provider, "ask": ask, "source": "pc"})
+    action = Action("brain.send_private", details)
     decision = guardian.check(action)
     if decision.verdict is Verdict.DENY:
         print(f"Not sent: Guardian refused brain.send_private: {decision.reason}")
@@ -1292,7 +1302,7 @@ def _ask_approval(cfg, guardian, question: str, answer) -> int:
     if decision.verdict is Verdict.NEEDS_APPROVAL and granted is None:
         print("Not sent.")
         return 1
-    sent, problem = _brain_run(cfg, guardian, action, ask, granted)
+    sent, problem = _brain_run(cfg, guardian, action, details["ask"], granted)
     if problem:
         print(f"No answer: {problem}.")
         return 1
@@ -1330,6 +1340,14 @@ def _ask_dry_run(cfg, question: str) -> int:
             print(f"  Privacy filter: public. It goes to {where} without asking (option A).")
         if route.follow_up:
             print("  It follows the last answer, so the last question and answer go with it.")
+        if route.research and not verdict.secret:
+            if cfg.research_enabled:
+                print("  It needs fresh facts, so Guardian searches DuckDuckGo first, for these words (they leave this "
+                      "PC), and reads the top pages:")
+                print(f"    {route.query}")
+            else:
+                print("  It needs fresh facts, but web research is off (research.enabled in config.yaml), so the AI "
+                      "answers from what it knows.")
     print("Nothing was sent (dry run).")
     return 0
 
@@ -1553,14 +1571,18 @@ def _mission_continue(cfg, card) -> int:
             print(f"  {step.number}. {step.text}")
             print(f"     has {', '.join(step.waiting_for.get('reasons', [])) or 'personal data'}; would go to "
                   f"{PROVIDERS[where].label + ' (' + PROVIDERS[where].host + ')' if where in PROVIDERS else 'no provider set up'}")
+            if step.waiting_for.get("search"):
+                print(f"     and first to DuckDuckGo, as a search for: {step.waiting_for['search']}")
         print("For each one: approve it (\"yes\" and your PIN) to send it, or refuse it to skip that step.")
         for step in waiting:
             where = step.waiting_for.get("provider", "")
             if where not in PROVIDERS:
                 skip = True
                 continue
-            action = Action("brain.send_private", {"question": step.text, "provider": where, "ask": step.ask,
-                                                   "source": f"mission:{card.id}"})
+            details = {"question": step.text, "provider": where, "ask": step.ask, "source": f"mission:{card.id}"}
+            if step.waiting_for.get("search"):
+                details["search"] = step.waiting_for["search"]
+            action = Action("brain.send_private", details)
             decision = guardian.check(action)
             granted = approval.ask(guardian, decision) if decision.verdict is Verdict.NEEDS_APPROVAL else None
             if granted is None:

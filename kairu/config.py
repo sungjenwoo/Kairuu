@@ -70,7 +70,7 @@ class Config:
     def brain_settings(self) -> dict:
         """What the brain's actions get from Guardian's own config.yaml (never from a request)."""
         return {"public_to_cloud": self.brain_public_to_cloud, "providers": list(self.brain_providers),
-                "daily_cap": self.brain_daily_cap, "models": dict(self.brain_models)}
+                "daily_cap": self.brain_daily_cap, "models": dict(self.brain_models), "research": self.research_enabled}
 
     def feature_enabled(self, feature: str) -> bool:
         return {"voice": self.voice_enabled, "research": self.research_enabled}.get(feature, False)

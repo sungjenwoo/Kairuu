@@ -11,7 +11,7 @@
 #   the action is treated as a change, which Safe Mode refuses.
 # feature: voice or research ties the action to a switch in config.yaml; while the switch is off,
 #   the action is refused.
-# private: true means the action's details are your own words (a question, a mission card), so
+# private: true means the action's details are your own words (a question, a mission card, a search), so
 #   Guardian's audit log keeps only their hash. It changes no decision.
 #
 # Guardian reads this file once, at start. Nothing in Kairu can change it while it runs; edit it,
@@ -129,7 +129,13 @@ actions:
   research.web_search:
     tier: Medium
     feature: research
+    private: true
     description: Send a search query to a web search engine (the query leaves this PC)
+  research.web_read:
+    tier: Medium
+    feature: research
+    private: true
+    description: Read a web page's text; the address leaves this PC
 
   # High
   files.delete:

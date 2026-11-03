@@ -6,7 +6,9 @@
         to Guardian as that action, by its policy name; Guardian decides by its tier. Answers never run it.
     L1  a tiny model on the device: off on the PC (RAM); it comes with the phone app (Phase D)
     L2  a medium local model on the PC: off until the RAM upgrade (Phase K)
-    L3  free cloud AI: every other question, after the privacy filter (kairu/brain/privacy.py)
+    L3  free cloud AI: every other question, after the privacy filter (kairu/brain/privacy.py). A question that
+        needs fresh facts (today, latest, who holds an office now, scores, news, prices, weather, dates) or says
+        "search" is marked `research`: with research on, Guardian's search and page reads come first (RESEARCH.md)
     L4  team mode (several agents, deep research): building apps or sites, deep research. It comes with
         Phase G; until then Kairu says so instead of guessing
 
@@ -35,7 +37,9 @@ class Route:
     name: str = ""  # the rule, or the policy action
     privacy: Verdict | None = None  # for "cloud": what the filter found
     follow_up: bool = False  # "yes, tell me more": the answer before it is needed to understand it
-    dated: bool = False  # the answer may have changed since the model learned it (no live search until Phase E)
+    dated: bool = False  # the answer may have changed since the model learned it
+    research: bool = False  # it needs fresh facts, or you said "search": the web comes first, when research is on
+    query: str = ""  # for research: the words to search for (the Gateway writes out "today" as a date)
 
 
 POLITE = re.compile(r"^(?:(?:hey|hi|ok|okay|hello)\s+)?(?:kairu[\s,:!.-]*)?(?:please\s+|pls\s+|plz\s+)?"
@@ -58,6 +62,9 @@ RULES = [  # (rule, pattern on the plain question)
     ("missions", r"(?:missions|mission status|my missions|what are you working on|any missions)"),
     ("stop", r"(?:stop|stop everything|stop all|halt|pause|pause all|pause all missions|stop all missions|"
              r"emergency stop)"),
+    ("sources", r"(?:sources?|your sources?|(?:show|list|give|tell)(?: me)? (?:the |your )?(?:sources?|links?)|"
+                r"what (?:are|were|is|was) (?:the |your )?sources?|where did you (?:get|find|read) (?:that|this|it)|"
+                r"which (?:pages|sites|websites)(?: did you (?:use|read))?)"),
     ("call", r"(?:(?:call(?: up)?|make a (?:phone )?call to|place a call to) "
              r"(?!(?:it|this|that|the|a|an|me|us|these|those|number|numbers|center|centre|of|function|method|stack|logs?|"
              r"recordings?|history|quality|forwarding|waiting)\b)[\w+'-]+(?: [\w+'-]+){0,3}?|"
@@ -107,6 +114,18 @@ DATED = re.compile(r"\b(?:current|currently|now|today|tonight|latest|newest|rece
                    r"chief|director|manager|champion)|who (?:won|leads|runs|owns)|price|prices|cost|rate|rates|score|"
                    r"scores|weather|news|stock|stocks|share price|version|release|released|election|elections|winner|"
                    r"champion|ranking|rankings|population|exchange rate|still)\b", re.IGNORECASE)
+FRESH = re.compile(r"\b(?:today|tonight|yesterday|tomorrow|now|currently|current|latest|newest|recent|recently|"
+                   r"this (?:morning|afternoon|evening|week|month|year)|last (?:night|week|weekend|month|year)|"
+                   r"at the moment|these days|"
+                   r"who(?:'s| is) the (?:\w+ )?(?:president|prime minister|pm|ceo|chief minister|cm|governor|captain|coach|"
+                   r"chairman|chairperson|head|minister|leader|king|queen|pope|mayor|speaker|owner|chief|director|manager|"
+                   r"champion)|who (?:won|leads|runs|owns)|who(?:'s| is) (?:winning|leading)|"
+                   r"scores?|scorecard|news|headlines?|prices?|costs?|share price|stocks?|exchange rate|weather|forecast|"
+                   r"temperature in|elections?|winner|champion|rankings?|schedule|fixtures?|"
+                   r"when(?:'s| is)|what date|which date)\b", re.IGNORECASE)
+SEARCH = re.compile(r"(?:web |internet |online )?(?:search|google|look up)(?: (?:on )?(?:the )?(?:web|internet|online))?"
+                    r"(?: (?:for|about))?\s+(?P<words>\S.*)")
+LONGEST_QUERY = 300
 
 
 def plain(question: str) -> str:
@@ -138,7 +157,24 @@ def route(question: str, previous: tuple[str, str] | None = None) -> Route:
         for found in (privacy.classify(earlier_question), privacy.classify(earlier_answer, answer=True)):
             verdict = _worse(verdict, found)
     dated = DATED.search(question) is not None or (follow_up and DATED.search(previous[0]) is not None)
-    return Route("L3", "cloud", privacy=verdict, follow_up=follow_up, dated=dated)
+    query = _search_words(question, text, previous if follow_up else None)
+    return Route("L3", "cloud", privacy=verdict, follow_up=follow_up, dated=dated, research=bool(query), query=query)
+
+
+def _search_words(question: str, text: str, previous: tuple[str, str] | None) -> str:
+    """What to search for, if this question wants the web; "" if not. A follow-up searches for what it follows."""
+    said = SEARCH.fullmatch(text)
+    if said:
+        return said["words"][:LONGEST_QUERY].strip()
+    if previous:
+        before = plain(previous[0].split(" / ")[0])
+        searched = SEARCH.fullmatch(before)
+        if searched or FRESH.search(before) or FRESH.search(question):
+            words = searched["words"] if searched else before
+            only_follows = set(re.findall(r"[a-z']+", text)) <= FOLLOW_WORDS
+            return (words if only_follows else f"{words} {text}")[:LONGEST_QUERY].strip()
+        return ""
+    return text[:LONGEST_QUERY].strip() if FRESH.search(question) else ""
 
 
 def _worse(one: Verdict, other: Verdict) -> Verdict:

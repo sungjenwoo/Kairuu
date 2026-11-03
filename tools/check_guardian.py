@@ -1,4 +1,4 @@
-"""One command to install Kairu (Guardian, protection, Kairu Link, the brain) and run all its tests, with a short summary.
+"""One command to install Kairu (Guardian, protection, Kairu Link, the brain, research) and run all its tests, with a short summary.
 
 On Windows (PowerShell or Command Prompt), in the project folder:
     py -3.12 tools\\check_guardian.py
@@ -6,7 +6,7 @@ On Linux:
     python3.12 tools/check_guardian.py
 
 It makes a private Python environment in .venv-guardian (first run only), installs Kairu and its
-packages from PyPI into it (PyYAML, argon2-cffi, PyNaCl, segno, pytest), runs every Guardian test,
+packages from PyPI into it (PyYAML, argon2-cffi, PyNaCl, segno, ddgs, pytest), runs every Guardian test,
 and prints the summary. The full test output goes to guardian-check-report.txt.
 
 During the run, some tests press Ctrl+Alt+K for you (Windows only). Do not type until it finishes.
@@ -55,7 +55,7 @@ def main() -> int:
             print("FAILED\n" + made.stderr)
             return 1
         print("done")
-    step("Installing Kairu, PyYAML, argon2-cffi, PyNaCl, segno and pytest")
+    step("Installing Kairu, PyYAML, argon2-cffi, PyNaCl, segno, ddgs and pytest")
     installed = run([venv_python(), "-m", "pip", "install", "--disable-pip-version-check", "-q", "-e", ".[test]"])
     if installed.returncode:
         print("FAILED\n" + installed.stdout + installed.stderr)
