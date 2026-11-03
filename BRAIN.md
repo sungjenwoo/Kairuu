@@ -224,6 +224,56 @@ Phase B passes when all of these hold.
 Please send me the output of `tools\brain_gate.py`, `kairu usage`, `kairu mission show 1`, `kairu audit show -n 80`,
 and how many seconds the phone's answer took.
 
+## Gate test result (3 Nov 2026)
+
+**Passed.** Run by the owner on 2 and 3 Nov 2026 on their own PC (Dell, i5-1135G7, Windows 11, Modern Standby),
+with the Guardian installed in `C:\Users\saitej\Kairu-guardian` on this branch, and a Mivi phone with Termux as the
+stand-in phone, through the real ntfy.sh, Groq and Cloudflare. Times are the PC's (IST). `tools\check_guardian.py` on that PC at `6d17970`, the last code change: 595 passed,
+0 failed, 5 skipped, real Ctrl+Alt+K passed.
+
+**The phone's answer took 4 seconds:** ntfy.sh logged the phone's question at 15:42:34 and the PC's answer at
+15:42:38 on 2 Nov, with the phone on mobile data.
+
+| Step | Result | Evidence |
+| --- | --- | --- |
+| 1 Questions go to the right level | Pass | `brain_gate.py`: `PASSED 20 of 20`. `status` and `what time is it`: L0. The prime minister: L3 Groq, 1.0 s, with one follow-up offer and the dated note |
+| 2 Private data waits for approval | Pass | `no`: "Not sent", Groq's count stayed at 4. `yes` and the PIN: answered, count 3 to 4 (done in the opposite order). Audit rows show `details_sha256` |
+| 3 A secret is never sent | Pass | "Not sent ... not even with your approval"; not asked; count stayed at 4; the password is not in the audit log |
+| 4 The switch at a free limit | Pass | Groq paused: Cloudflare answered in 1.1 s, `Groq paused by you -> switched to Cloudflare`; `kairu usage` showed the switch at 3:38 pm; Groq resumed and answered in 0.9 s |
+| 5 The phone, on mobile data | Pass | **4 s** on ntfy.sh (15:42:34 to 15:42:38), with a short answer |
+| 6 A mission cut off by a restart | Pass | Both ways, below |
+| 7 Ctrl+Alt+K under 1 second | Pass | 3 Nov 15:41:43: all four running actions, the mission's step among them, `halted` at **0.029 to 0.030 s**. Mission 7 said `stopped`; after `kairu resume` and `kairu mission continue 7` it ended 6 of 6, only the cut-off step `tried 2 times` |
+| 8 Hashes, not questions | Pass | No question or answer anywhere in the whole log (searched all rows, not only the last 80, including the phone's). `brain.send_private` rows show `details_sha256`. `kairu audit verify`: 682 rows, intact, anchor agrees |
+
+**Step 6, both restarts.**
+- A normal Restart (mission 5, 2 Nov): step 5 was cut at 15:50:48, the PC booted at 15:51:22 and Guardian was back at
+  15:51:44 in normal mode. The mission went on by itself and ended 6 of 6, with only that step `tried 2 times`.
+- A forced power-off (mission 6, 2 Nov): step 3 was cut after 16:00:31. At 16:01:19 Guardian found the unclean exit
+  and went to Safe Mode, and a later normal restart kept it there. After the owner's `kairu resume` on 3 Nov the
+  mission ended 6 of 6, with only step 3 `tried 2 times` and steps 1 and 2 not run again.
+
+**Memory on this PC:** Guardian 33 MiB with the brain and Mission Cards (96 for a moment during a PIN check),
+`protect.watch` 34 MiB, `link.receive` 29 to 32 MiB, one question's own process 27 MiB (with the stand-in provider,
+only while it runs).
+
+**Providers used:** Groq first (Zero Data Retention on) and Cloudflare second. OpenRouter is optional and was not set
+up, so it was not tested.
+
+**Notes.**
+- In step 5 the PC was on the Wi-Fi network "Sung" and the phone's status bar showed a round icon that may be its
+  hotspot, so the PC may have been on the phone's hotspot. The phone itself was on mobile data, and both sides went
+  through ntfy.sh. This was not a test with the PC and the phone on separate networks.
+- Step 2 used the earlier sentence "call my friend Ravi on 9876543210", and Groq answered it with a refusal. Requests
+  to make a call are now answered at L0 ("I can't make calls yet; that comes with the phone app."), and nothing is
+  sent. The gate's sentence is now the one in step 2 above, with the same name and number, and the filter still says
+  personal; the tests check this, but that sentence was not run through the real provider.
+- The two small fixes on the real Guardian, after the check: `kairu ask "call Ravi"` gave that answer at L0 with
+  nothing sent, and a real Groq answer had one space before its follow-up offer.
+- Step 7's log shows a second Ctrl+Alt+K 11 seconds after the first, which did nothing because all had stopped.
+- Testing found one real gap, now fixed: a stop could wait behind the work done after another action ended. That
+  work now runs on its own thread: a stop during 0.8 s of it takes 0.03 to 0.04 s, 10 of 10. A stop still waits for
+  an action that is starting at that very moment (0.766 s once in a check run, under the limit; 0.015 to 0.032 s alone).
+
 ## How the safety rules are kept
 
 - **Two brains stay separate (ADR-011).** The brain (`kairu/brain/`) only thinks and answers: its only requests
