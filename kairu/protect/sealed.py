@@ -16,6 +16,7 @@ ask Windows to unseal it.
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 ENTROPY = b"Kairu protection key v1"
@@ -44,7 +45,7 @@ def write(path: Path, secret: dict, purpose: bytes = ENTROPY) -> None:
 def read(path: Path, purpose: bytes = ENTROPY) -> dict | None:
     """The secret, or None if there is none. Raises SealBroken if the file cannot be unsealed."""
     try:
-        raw = Path(path).read_bytes()
+        raw = _read_bytes(Path(path))
     except FileNotFoundError:
         return None
     if sys.platform != "win32" and Path(path).stat().st_mode & 0o077:
@@ -56,6 +57,15 @@ def read(path: Path, purpose: bytes = ENTROPY) -> dict | None:
     if not isinstance(secret, dict):
         raise SealBroken(f"{Path(path).name} is not a Kairu key")
     return secret
+
+
+def _read_bytes(path: Path) -> bytes:
+    for _ in range(50):
+        try:
+            return path.read_bytes()
+        except PermissionError:  # Windows: it is being put in place right now (write)
+            time.sleep(0.02)
+    return path.read_bytes()  # still refused after a second: a real refusal, and it is raised
 
 
 def delete(path: Path) -> bool:
