@@ -136,8 +136,10 @@ class Conductor:
         elif answer.status == "answered":
             self.store.finish_step(card_id, step.number, "done", answer.text, f"{answer.level} {answer.provider}".strip())
         elif answer.status == "needs_approval":
-            self.store.finish_step(card_id, step.number, "waiting", "",
-                                   json.dumps({"provider": answer.provider, "reasons": list(answer.reasons)}))
+            waiting = {"provider": answer.provider, "reasons": list(answer.reasons)}
+            if answer.search:
+                waiting["search"] = answer.search
+            self.store.finish_step(card_id, step.number, "waiting", "", json.dumps(waiting))
         else:
             self.store.finish_step(card_id, step.number, "failed", answer.text, answer.status)
 

@@ -6,6 +6,10 @@ question, a random answer id (`ask`) and where it came from (`source`: pc, a pai
 mission:N); the brain's settings come from Guardian's own config.yaml (`brain`), never from a request.
 Guardian's audit log keeps only a hash of the details (policy.yaml: private), never the question.
 
+A question that needs fresh facts: the brain says so, and kairu/research/conduct.py, in this same process, asks
+Guardian for the search and the page reads (RESEARCH.md); the brain then writes the answer from what they found.
+The brain itself fetches nothing. An approved question with `search` set does the same, with your approval's mark.
+
 The answer goes into data/brain.db under its id, for whoever asked to read once (`kairu ask`, Guardian for
 your phone, a mission); then it is deleted. Exit code 0 whenever there is an answer to read, even "not
 sent"; 1 (with the reason on Guardian's log) only when something went wrong.
@@ -15,7 +19,7 @@ import re
 import sys
 import time
 
-from kairu.brain.gateway import Gateway, Result
+from kairu.brain.gateway import SEARCH, Gateway, Result
 from kairu.brain.store import Answer, BrainStore
 
 ASK_ID = re.compile(r"[0-9a-f]{16}")
@@ -24,12 +28,26 @@ SOURCE = re.compile(r"pc|dev-[0-9a-f]{16}|mission:[1-9]\d{0,8}")
 
 def main(data_dir: str, question: str, ask: str, source: str, brain: dict | None = None) -> None:
     _check(ask, source)
-    _keep(data_dir, ask, source, Gateway(data_dir, brain).ask(question, source))
+    gateway = Gateway(data_dir, brain)
+    started = gateway.now()
+    result = gateway.ask(question, source)
+    if result.status == SEARCH:
+        from kairu.research.conduct import Research
+        result = gateway.from_the_web(question, Research(data_dir).look_up(result.search), source, result.route, started)
+    _keep(data_dir, ask, source, result)
 
 
-def private(data_dir: str, question: str, provider: str, ask: str, source: str, brain: dict | None = None) -> None:
+def private(data_dir: str, question: str, provider: str, ask: str, source: str, brain: dict | None = None,
+            search: str = "") -> None:
     _check(ask, source)
-    _keep(data_dir, ask, source, Gateway(data_dir, brain).send_private(question, provider, source))
+    gateway = Gateway(data_dir, brain)
+    started, found = gateway.now(), None
+    if search and not gateway.secret_in(question, search):
+        from kairu.research.conduct import Research
+        from kairu.research.store import ResearchStore
+        ResearchStore(data_dir).allow(search)  # you approved these words: the search action spends this mark
+        found = Research(data_dir).look_up(search)
+    _keep(data_dir, ask, source, gateway.send_private(question, provider, source, search, found, started))
 
 
 def _check(ask: str, source: str) -> None:
@@ -40,4 +58,5 @@ def _check(ask: str, source: str) -> None:
 
 def _keep(data_dir: str, ask: str, source: str, result: Result) -> None:
     BrainStore(data_dir).put_answer(Answer(ask, time.time(), source, result.status, result.level, result.provider,
-                                           result.text, result.note, result.reasons, round(result.seconds, 3)))
+                                           result.text, result.note, result.reasons, round(result.seconds, 3),
+                                           result.search))

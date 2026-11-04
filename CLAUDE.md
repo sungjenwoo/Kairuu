@@ -5,6 +5,7 @@ hash-chained audit log with an anchor. How it works and how to run it: GUARDIAN.
 Guardian protection (Phase J: monitors that watch and alert, never act): PROTECTION.md.
 Kairu Gate & Link and Mission Mode (Phase C: the phone's messages are requests only): LINK.md.
 Kairu's brain and Mission Cards (Phase B: the Model Gateway, free cloud AI, the privacy filter): BRAIN.md.
+Live web research (stage R1: search and page reads as Guardian actions, page text as quoted data): RESEARCH.md.
 
 ## The plan (locked 28 Oct 2026)
 
@@ -46,4 +47,8 @@ Kairu's brain and Mission Cards (Phase B: the Model Gateway, free cloud AI, the 
   after "yes" and the PIN, for that exact text and that one provider; the privacy filter fails closed; free
   providers only, never the paid Claude API or anything that needs a card. Questions never go into the audit log
   (hashes only). Mission Cards (kairu/missions/) only ask Guardian to `run`, follow and `end` their steps.
+- Web research (kairu/research/): the search and the page reads are Guardian actions; the brain never searches or fetches.
+  Page text is quoted data and can never become a request. The query passes the privacy filter first: secrets are never
+  searched, personal ones wait for "yes" and the PIN. A read reaches public web addresses only, and the search goes to
+  DuckDuckGo only. kairu/research/conduct.py's only requests to Guardian are `run`, `run_status` and `end`.
 - Run the checks before pushing: `python tools/check_guardian.py` (Windows: `py -3.12 tools\check_guardian.py`).

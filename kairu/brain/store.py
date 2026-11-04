@@ -5,6 +5,8 @@
     context   the last public question and its answer for each place you ask from (this PC, your phone, a
               mission), for CONTEXT_MINUTES, so "yes, tell me more" can follow an answer. A personal
               question is never kept here.
+    sources   the web pages the last answer used, for each place you ask from, so "sources?" can list them:
+              titles and links, for SOURCES_MINUTES (CONTEXT_MINUTES after a search you approved)
     usage     questions and tokens per provider per day (your local day): what `kairu usage` shows
     limits    what each provider said about its free limit, and until when Kairu leaves it alone
               (at its limit, refused the key, or paused by you)
@@ -28,6 +30,7 @@ from pathlib import Path
 DB_NAME = "brain.db"
 ANSWER_MINUTES = 10
 CONTEXT_MINUTES = 10
+SOURCES_MINUTES = 60
 EVENT_DAYS = 30
 USAGE_DAYS = 90
 
@@ -49,6 +52,11 @@ CREATE TABLE IF NOT EXISTS context (
     at       REAL NOT NULL,
     question TEXT NOT NULL,
     answer   TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sources (
+    source TEXT PRIMARY KEY,
+    until  REAL NOT NULL,
+    items  TEXT NOT NULL              -- JSON: {"title", "url"} of each page
 );
 CREATE TABLE IF NOT EXISTS usage (
     day        TEXT NOT NULL,
@@ -93,6 +101,7 @@ class Answer:
     note: str
     reasons: tuple[str, ...]
     seconds: float
+    search: str = ""  # needs_approval: the words that would go to the search engine if you approve
 
 
 @dataclass(frozen=True)
@@ -119,8 +128,19 @@ class BrainStore:
         with self.connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)
+            self._add_search_column(db)
         if new and sys.platform != "win32":
             os.chmod(self.path, 0o600)  # your questions' answers are yours alone
+
+    @staticmethod
+    def _add_search_column(db) -> None:
+        """A brain.db from before stage R1. An answer lives 10 minutes at most, and older code ignores the column."""
+        if "search" not in {row[1] for row in db.execute("PRAGMA table_info(answers)")}:
+            try:
+                db.execute("ALTER TABLE answers ADD COLUMN search TEXT NOT NULL DEFAULT ''")
+            except sqlite3.OperationalError as error:  # another of Kairu's processes added it just now
+                if "duplicate column" not in str(error):
+                    raise
 
     @contextmanager
     def connect(self):
@@ -144,9 +164,9 @@ class BrainStore:
         with self.transaction() as db:
             db.execute("DELETE FROM answers WHERE at < ?", (time.time() - ANSWER_MINUTES * 60,))
             db.execute("INSERT OR REPLACE INTO answers (ask, at, source, status, level, provider, text, note, reasons, "
-                       "seconds) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       "seconds, search) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                        (answer.ask, answer.at, answer.source, answer.status, answer.level, answer.provider, answer.text,
-                        answer.note, json.dumps(list(answer.reasons)), answer.seconds))
+                        answer.note, json.dumps(list(answer.reasons)), answer.seconds, answer.search))
 
     def has_answer(self, ask: str) -> bool:
         with self.connect() as db:
@@ -156,12 +176,12 @@ class BrainStore:
     def take_answer(self, ask: str) -> Answer | None:
         """The answer, deleted as it is read: an answer is read once."""
         with self.transaction() as db:
-            row = db.execute("SELECT ask, at, source, status, level, provider, text, note, reasons, seconds FROM answers "
-                             "WHERE ask = ?", (ask,)).fetchone()
+            row = db.execute("SELECT ask, at, source, status, level, provider, text, note, reasons, seconds, search "
+                             "FROM answers WHERE ask = ?", (ask,)).fetchone()
             db.execute("DELETE FROM answers WHERE ask = ? OR at < ?", (ask, time.time() - ANSWER_MINUTES * 60))
         if row is None:
             return None
-        return Answer(*row[:8], tuple(json.loads(row[8])), row[9])
+        return Answer(*row[:8], tuple(json.loads(row[8])), row[9], row[10])
 
     # --- the last public exchange ----------------------------------------------------------------
 
@@ -180,6 +200,24 @@ class BrainStore:
     def forget_context(self, source: str) -> None:
         with self.connect() as db:
             db.execute("DELETE FROM context WHERE source = ?", (source,))
+
+    # --- the pages the last answer used -----------------------------------------------------------
+
+    def keep_sources(self, source: str, items: list[dict], personal: bool = False) -> None:
+        minutes = CONTEXT_MINUTES if personal else SOURCES_MINUTES
+        with self.connect() as db:
+            db.execute("INSERT OR REPLACE INTO sources (source, until, items) VALUES (?, ?, ?)",
+                       (source, time.time() + minutes * 60, json.dumps(items)))
+
+    def sources(self, source: str) -> list[dict]:
+        with self.connect() as db:
+            db.execute("DELETE FROM sources WHERE until < ?", (time.time(),))
+            row = db.execute("SELECT items FROM sources WHERE source = ?", (source,)).fetchone()
+        return json.loads(row[0]) if row else []
+
+    def forget_sources(self, source: str) -> None:
+        with self.connect() as db:
+            db.execute("DELETE FROM sources WHERE source = ?", (source,))
 
     # --- usage and limits ----------------------------------------------------------------------
 

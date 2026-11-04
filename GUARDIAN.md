@@ -12,7 +12,7 @@ and holds Ctrl+Alt+K. `kairu guardian install` has Windows start it when you sig
 within a minute whenever it is not running. See "The Guardian program" below.
 
 Kairu does not import the voice and research prototype, and `config.yaml` switches voice and
-research off.
+research off. Live web research is built (RESEARCH.md); its switch waits for you.
 
 **Protection (Phase J).** Guardian's monitors watch your Gmail (read-only) and your deadlines and
 raise alerts, and (Phase J2) your Downloads folder, new devices and Windows Security; they cannot act. They run as one Guardian action, `protect.watch`, which Guardian

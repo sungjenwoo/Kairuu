@@ -18,6 +18,11 @@ dependencies = [
     # The pairing QR code in the terminal (`kairu device pair`). The standard library cannot draw one; segno is pure
     # Python with no dependencies of its own, and only `kairu device pair` loads it.
     "segno>=1.5",
+    # Live web research (stage R1): Python has no search engine built in, and DuckDuckGo has no free API for web results.
+    # ddgs is MIT, free, needs no key or account, and reads DuckDuckGo's own page. It brings primp and lxml (about 25 MB
+    # on disk, wheels for Windows and Linux). Only research.web_search's own process loads it, never the Guardian program.
+    # Held below 10 because Kairu uses its DuckDuckGo engine directly (a test checks that part still fits).
+    "ddgs>=9.16,<10",
 ]
 
 [project.optional-dependencies]
@@ -28,7 +33,7 @@ kairu = "kairu.cli:main"
 kairu-link-test = "kairu.link.testclient:main"  # a stand-in phone for pairing and sending (standard library only)
 
 [tool.setuptools]
-packages = ["kairu", "kairu.protect", "kairu.link", "kairu.brain", "kairu.missions"]  # only Kairu; the voice prototype, where present, is not part of this package
+packages = ["kairu", "kairu.protect", "kairu.link", "kairu.brain", "kairu.missions", "kairu.research"]  # only Kairu; the voice prototype, where present, is not part of this package
 
 [tool.pytest.ini_options]  # used where there is no pytest.ini (the voice prototype's branches have one)
 testpaths = ["tests_kairu"]

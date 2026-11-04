@@ -34,7 +34,9 @@ Mission Mode: whenever mission_mode.on ends, however it ends, Guardian puts the 
 Kairu's brain (Phase B, BRAIN.md): a question from your phone (Link type "ask") is run as brain.ask, like a
 question typed here, and its answer goes back as Guardian's own link.send. A question with personal data
 is not sent: it becomes a High request for brain.send_private that waits for "yes" and your PIN at this PC
-(`kairu link approve N`), showing the exact text and where it would go. Mission Cards: with a card queued,
+(`kairu link approve N`), showing the exact text and where it would go, and the words it would search for if it
+needs the web (stage R1, RESEARCH.md: the question asks Guardian for research.web_search and research.web_read
+itself, and Guardian decides those like any other action). Mission Cards: with a card queued,
 Guardian keeps mission.run going (Missioner, below), after a restart too; a card that was running when a
 stop halted it is marked stopped and keeps its checkpoint; when a card ends, you are told in the tray
 and/or on your phone, as the card asks.
@@ -434,6 +436,8 @@ class Service:
                                         "yet (`kairu provider add groq` at the PC).")
         else:
             details = {"question": question, "provider": answer.provider, "ask": secrets.token_hex(8), "source": device}
+            if answer.search:
+                details["search"] = answer.search
             decision = self.guardian.check(Action(SEND_PRIVATE, details, private=True))
             if decision.verdict is not Verdict.NEEDS_APPROVAL:
                 self.tell(device, "report", f"Not sent: {decision.reason}.")
@@ -669,6 +673,9 @@ class Protector:
         """Whether there is anything for the action to do now (the Linker: a paired device)."""
         return True
 
+    def look_again(self) -> None:
+        """Start the action at the next chance if what it works on changed (the Linker: devices; the Missioner: cards)."""
+
     def start(self) -> None:
         self._thread.start()
 
@@ -704,6 +711,7 @@ class Protector:
                 self.log(f"{self.ACTION} failed after {ran:.0f} s; Guardian starts it again in {wait} s")
             else:  # finished: nothing to watch; halted: a stop or `end`
                 self._next = math.inf
+        self.look_again()  # after the above, so that what changed meanwhile is not lost to "it ended: wait"
         if safe or now < self._next or service.quit_requested or self._closed.is_set() or not self.wanted():
             return
         try:
@@ -734,11 +742,10 @@ class Linker(Protector):
     def wanted(self) -> bool:
         return bool(link_store.paired(self.service.data_dir))
 
-    def tick(self) -> None:
+    def look_again(self) -> None:
         version = link_store.version(self.service.data_dir)
         if version != self._version:  # a device was paired or removed: start the receiver now, if it is wanted
             self._version, self._next, self._failures = version, 0.0, 0
-        super().tick()
 
 
 class Missioner(Protector):
@@ -759,10 +766,12 @@ class Missioner(Protector):
     def wanted(self) -> bool:
         return missions_store.runnable(self.service.data_dir)
 
-    def tick(self) -> None:
+    def look_again(self) -> None:
         version = missions_store.version(self.service.data_dir)
         if version != self._version:  # a card was queued, continued or stopped: look again now
             self._version, self._next, self._failures = version, 0.0, 0
+
+    def tick(self) -> None:
         super().tick()
         self.service.report_missions()
 

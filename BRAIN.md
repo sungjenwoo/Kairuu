@@ -94,7 +94,7 @@ Guardian's audit log keeps a hash of each question, never its words (`private: t
 
 | Level | What it is | In Phase B |
 | --- | --- | --- |
-| L0 | Fixed rules, no AI: the time, the date, Kairu's status, usage, missions, greetings, help | **On.** It only reads and tells (your 20 Oct rule). A request to *do* something is handed to Guardian as that action, by its policy name (`money.spend`, `files.delete`, ...), and Guardian decides by its tier |
+| L0 | Fixed rules, no AI: the time, the date, Kairu's status, usage, missions, greetings, help, the last answer's sources | **On.** It only reads and tells (your 20 Oct rule). A request to *do* something is handed to Guardian as that action, by its policy name (`money.spend`, `files.delete`, ...), and Guardian decides by its tier |
 | L1 | A tiny AI model on the device | **Off on the PC** (RAM); comes on the phone in Phase D |
 | L2 | A medium local AI model on the PC | **Off** until the RAM upgrade (Phase K) |
 | L3 | Free cloud AI | **On.** The main brain in Phase B |
@@ -140,8 +140,8 @@ A reason is always a label ("a phone number"), never the text it found.
 A follow-up ("yes, tell me more") takes the last public question and answer along (kept 10 minutes, for each
 place you ask from); the filter reads all of it. A personal exchange is never kept for follow-ups.
 
-Answers say when they may be out of date: in Phase B the AI answers from what it already knows; live web
-search comes with Phase E.
+Answers say when they may be out of date: without a search the AI answers from what it already knows. Live web
+research came with stage R1: RESEARCH.md.
 
 ## Asking from your phone
 
@@ -311,8 +311,7 @@ Times through the real Groq, Cloudflare and ntfy.sh come from your gate test.
 
 ## Not built yet, and known limits
 
-- **Answers can be out of date.** No live web search until stage R1 of Phase P (Plan v1.7, ADR-028); Kairu says so
-  when it matters.
+- **Answers can be out of date** when they do not come from a search (RESEARCH.md); Kairu says so when it matters.
 - **Free limits change.** Providers can change them at any time; `kairu usage` shows what they report, and Kairu
   switches or waits. Cloudflare's share is an estimate from the answers' length. Cerebras and GitHub Models show
   how fast this happens.
@@ -344,7 +343,7 @@ kairu/brain/
   providers.py   Groq, Cloudflare, OpenRouter: fixed addresses and models, one HTTPS connector, the backstop
   rules.py       L0's answers
   usage.py       what `kairu usage` shows
-  store.py       data/brain.db: answers until read, the last public exchange, usage, limits, switches
+  store.py       data/brain.db: answers until read, the last public exchange, sources, usage, limits, switches
   keys.py        the providers' keys, sealed (data/brain-keys/)
   ask.py         brain.ask and brain.send_private, as Guardian actions
   actions.py     provider.add (High), provider.remove, provider.pause
