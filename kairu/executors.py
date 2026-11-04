@@ -70,6 +70,21 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     # Live web research (stage R1, RESEARCH.md): a question asks for these; each ends with a stop
     "research.web_search": Executor("kairu.research.search:main", _takes(query=str, job=str, recent=str), ("data_dir", "brain")),
     "research.web_read": Executor("kairu.research.pages:main", _takes(job=str, url1=str, url2=str, url3=str), ("data_dir",)),
+    # The Kairu bar's skills (Sprint Day 1, BAR.md): work_folder comes from Guardian's config.yaml, never from a request
+    "apps.list_open": Executor("kairu.tasks.actions:list_open", _takes(job=str), ("data_dir",)),
+    "apps.open": Executor("kairu.tasks.actions:open_app", _takes(job=str, name=str), ("data_dir",)),
+    "apps.close": Executor("kairu.tasks.actions:close_app", _takes(job=str, name=str), ("data_dir",)),
+    "apps.arrange": Executor("kairu.tasks.actions:arrange_app", _takes(job=str, name=str, how=str), ("data_dir",)),
+    "files.rename": Executor("kairu.tasks.actions:rename", _takes(job=str, old=str, new=str), ("data_dir", "work_folder")),
+    "task.undo": Executor("kairu.tasks.actions:undo", _takes(job=str), ("data_dir", "work_folder")),
+    "system.volume": Executor("kairu.tasks.actions:volume", _takes(job=str, setting=str), ("data_dir",)),
+    "system.brightness": Executor("kairu.tasks.actions:brightness", _takes(job=str, setting=str), ("data_dir",)),
+    "system.wifi": Executor("kairu.tasks.actions:wifi", _takes(job=str, setting=str), ("data_dir",)),
+    "system.status": Executor("kairu.tasks.actions:status", _takes(job=str), ("data_dir",)),
+    "system.lock": Executor("kairu.tasks.actions:lock", _takes(job=str), ("data_dir",)),
+    "system.sleep": Executor("kairu.tasks.actions:sleep", _takes(job=str), ("data_dir",)),
+    "system.restart": Executor("kairu.tasks.actions:restart", _takes(job=str), ("data_dir",)),
+    "system.shutdown": Executor("kairu.tasks.actions:shutdown", _takes(job=str), ("data_dir",)),
 })
 
 _KINDS = {str: "text", float: "a number", bool: "true or false"}

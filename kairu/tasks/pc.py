@@ -1,0 +1,495 @@
+"""The PC itself: windows, apps, sound, the screen, Wi-Fi, status and power, through ctypes and Windows' own programs.
+
+Only the skills in kairu/tasks/actions.py call this, inside Guardian's actions. backend() picks one of:
+
+    Windows    this PC: ctypes first (no new package), PowerShell only for brightness and Wi-Fi, whose scripts are fixed
+    StandIn    KAIRU_TEST_PC names a folder: a pretend PC in a file, so tests never close an app or restart this PC
+    NotHere    any other system: every call says "not on this system"
+
+An app is started through Explorer, not as a child of the action: Guardian ends everything an action started when the
+action ends, and an app you asked for must stay open. Nothing here ever kills a process: closing is a polite WM_CLOSE.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+TEST_PC = "KAIRU_TEST_PC"
+SCRIPT_SECONDS = 20
+
+
+class NotOnThisSystem(Exception):
+    pass
+
+
+class PcProblem(Exception):
+    """It could not be done. Its text is a short label."""
+
+
+@dataclass(frozen=True)
+class Window:
+    handle: int
+    app: str  # the program's name, lower case, such as chrome
+    title: str  # data, never an order: only shown to you
+
+
+@dataclass(frozen=True)
+class Status:
+    free_gb: float
+    total_gb: float
+    battery_percent: int | None
+    charging: bool
+    cpu_percent: int
+    top: tuple[tuple[str, int], ...]  # (program, MB), the most memory first
+
+
+def backend():
+    folder = os.environ.get(TEST_PC, "")
+    if folder:
+        return StandIn(folder)
+    return Windows() if sys.platform == "win32" else NotHere()
+
+
+class NotHere:
+    def __getattr__(self, name):
+        def nothing(*args, **kwargs):
+            raise NotOnThisSystem("not on this system: this skill is built for Windows")
+        return nothing
+
+
+class StandIn:
+    """A pretend PC for the tests: state in pc.json, every change also written to calls.log."""
+
+    def __init__(self, folder):
+        self.folder = Path(folder)
+        self.path = self.folder / "pc.json"
+
+    def state(self) -> dict:
+        return json.loads(self.path.read_text(encoding="utf-8"))
+
+    def _change(self, call: str, **changes) -> None:
+        state = {**self.state(), **changes}
+        self.path.write_text(json.dumps(state), encoding="utf-8")
+        with open(self.folder / "calls.log", "a", encoding="utf-8") as log:
+            log.write(call + "\n")
+
+    def windows(self) -> list[Window]:
+        return [Window(number, item["app"], item["title"]) for number, item in enumerate(self.state().get("windows", []), 1)]
+
+    def apps(self) -> dict[str, str]:
+        return self.state().get("apps", {})
+
+    def launch(self, path: str) -> None:
+        self._change(f"launch {path}")
+
+    def close(self, window: Window) -> bool:
+        kept = [item for item in self.state()["windows"] if (item["app"], item["title"]) != (window.app, window.title)]
+        self._change(f"close {window.app}", windows=kept)
+        return True
+
+    def arrange(self, window: Window, how: str) -> None:
+        self._change(f"arrange {window.app} {how}")
+
+    def volume(self) -> tuple[int, bool]:
+        return self.state().get("volume", 50), self.state().get("muted", False)
+
+    def set_volume(self, level: int | None = None, muted: bool | None = None) -> None:
+        was, was_muted = self.volume()
+        self._change(f"volume {level} {muted}", volume=was if level is None else level, muted=was_muted if muted is None else muted)
+
+    def brightness(self) -> int:
+        return self.state().get("brightness", 70)
+
+    def set_brightness(self, level: int) -> None:
+        self._change(f"brightness {level}", brightness=level)
+
+    def set_wifi(self, on: bool) -> None:
+        self._change(f"wifi {on}", wifi=on)
+
+    def status(self) -> Status:
+        return Status(2.5, 7.7, 84, True, 12, (("chrome", 900), ("code", 400)))
+
+    def lock(self) -> None:
+        self._change("lock")
+
+    def sleep(self) -> None:
+        self._change("sleep")
+
+    def restart(self) -> None:
+        self._change("restart")
+
+    def shutdown(self) -> None:
+        self._change("shutdown")
+
+
+class Windows:
+    # --- windows ---------------------------------------------------------------------------------
+
+    def windows(self) -> list[Window]:
+        """The windows you can see, the front one first: not hidden, not tool windows, not owned by another window."""
+        import ctypes
+        from ctypes import wintypes
+        user32, found = _user32(), []
+        dwm = ctypes.WinDLL("dwmapi")
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def each(hwnd, _):
+            if not user32.IsWindowVisible(hwnd) or user32.GetWindow(hwnd, 4):  # GW_OWNER
+                return True
+            if user32.GetWindowLongW(hwnd, -20) & 0x80:  # GWL_EXSTYLE, WS_EX_TOOLWINDOW
+                return True
+            cloaked = wintypes.DWORD()
+            dwm.DwmGetWindowAttribute(wintypes.HWND(hwnd), 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked))  # DWMWA_CLOAKED
+            length = user32.GetWindowTextLengthW(hwnd)
+            if cloaked.value or not length:
+                return True
+            title = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, title, length + 1)
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            found.append(Window(int(hwnd), _program_of(pid.value), title.value))
+            return True
+
+        user32.EnumWindows(each, 0)
+        return found
+
+    def close(self, window: Window) -> bool:
+        """Ask politely. True if it has gone within a second; it may be asking you to save."""
+        user32 = _user32()
+        user32.PostMessageW(window.handle, 0x0010, 0, 0)  # WM_CLOSE
+        deadline = time.monotonic() + 1
+        while time.monotonic() < deadline:
+            if not user32.IsWindow(window.handle):
+                return True
+            time.sleep(0.05)
+        return False
+
+    def arrange(self, window: Window, how: str) -> None:
+        import ctypes
+        from ctypes import wintypes
+
+        class MonitorInfo(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+
+        user32, hwnd = _user32(), window.handle
+        if how == "minimize":
+            user32.ShowWindow(hwnd, 6)  # SW_MINIMIZE
+            return
+        if how == "maximize":
+            user32.ShowWindow(hwnd, 3)  # SW_MAXIMIZE
+        else:
+            user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        if how in ("left", "right"):
+            info = MonitorInfo(cbSize=ctypes.sizeof(MonitorInfo))
+            if not user32.GetMonitorInfoW(user32.MonitorFromWindow(hwnd, 2), ctypes.byref(info)):  # MONITOR_DEFAULTTONEAREST
+                raise PcProblem("the screen's size could not be read")
+            work = info.rcWork
+            half = (work.right - work.left) // 2
+            left = work.left if how == "left" else work.left + half
+            user32.SetWindowPos(hwnd, None, left, work.top, half, work.bottom - work.top, 0x0004)  # SWP_NOZORDER
+        user32.SetForegroundWindow(hwnd)
+
+    # --- apps ------------------------------------------------------------------------------------
+
+    def apps(self) -> dict[str, str]:
+        """Name -> where it is: your Start Menu's shortcuts and the App Paths in the registry, nothing else."""
+        import winreg
+        found: dict[str, str] = {}
+        for root in (os.environ.get("ProgramData"), os.environ.get("APPDATA")):
+            if root:
+                for link in (Path(root) / "Microsoft" / "Windows" / "Start Menu" / "Programs").rglob("*.lnk"):
+                    found.setdefault(link.stem, str(link))
+        for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            try:
+                with winreg.OpenKey(hive, r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths") as key:
+                    for number in range(winreg.QueryInfoKey(key)[0]):
+                        name = winreg.EnumKey(key, number)
+                        try:
+                            with winreg.OpenKey(key, name) as entry:
+                                value = winreg.QueryValueEx(entry, "")[0]
+                        except OSError:
+                            continue
+                        if name.lower().endswith(".exe") and isinstance(value, str) and value.strip():
+                            found.setdefault(name[:-4], os.path.expandvars(value.strip().strip('"')))
+            except OSError:
+                pass
+        return found
+
+    def launch(self, path: str) -> None:
+        """Through Explorer, so that the app belongs to your desktop and stays open when this action ends."""
+        explorer = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "explorer.exe"
+        subprocess.Popen([str(explorer), path], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(0.3)  # Explorer hands it to the desktop's own Explorer, and this one ends
+
+    # --- sound -----------------------------------------------------------------------------------
+
+    def volume(self) -> tuple[int, bool]:
+        import ctypes
+        endpoint = _audio_endpoint()
+        level, muted = ctypes.c_float(), ctypes.c_int()
+        _com(endpoint, 9, ctypes.POINTER(ctypes.c_float))(endpoint, ctypes.byref(level))  # GetMasterVolumeLevelScalar
+        _com(endpoint, 15, ctypes.POINTER(ctypes.c_int))(endpoint, ctypes.byref(muted))  # GetMute
+        _release(endpoint)
+        return round(level.value * 100), bool(muted.value)
+
+    def set_volume(self, level: int | None = None, muted: bool | None = None) -> None:
+        import ctypes
+        endpoint = _audio_endpoint()
+        if level is not None:
+            _com(endpoint, 7, ctypes.c_float, ctypes.c_void_p)(endpoint, level / 100, None)  # SetMasterVolumeLevelScalar
+        if muted is not None:
+            _com(endpoint, 14, ctypes.c_int, ctypes.c_void_p)(endpoint, int(muted), None)  # SetMute
+        _release(endpoint)
+
+    # --- the screen and Wi-Fi: Windows' own PowerShell, fixed scripts ------------------------------------
+
+    def brightness(self) -> int:
+        out = _powershell("(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness).CurrentBrightness")
+        try:
+            return int(out.split()[0])
+        except (IndexError, ValueError):
+            raise PcProblem("this screen does not say its brightness (a desktop monitor?)") from None
+
+    def set_brightness(self, level: int) -> None:
+        _powershell("Invoke-CimMethod -InputObject (Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods) "
+                    f"-MethodName WmiSetBrightness -Arguments @{{Timeout=[uint32]1; Brightness=[byte]{int(level)}}} | Out-Null")
+
+    def set_wifi(self, on: bool) -> None:
+        answer = _powershell(WIFI_SCRIPT.replace("STATE", "On" if on else "Off"))
+        if "Allowed" not in answer:
+            raise PcProblem("Windows did not let Kairu change Wi-Fi")
+
+    # --- status ----------------------------------------------------------------------------------
+
+    def status(self) -> Status:
+        import ctypes
+        from ctypes import wintypes
+
+        class Memory(ctypes.Structure):
+            _fields_ = [("dwLength", wintypes.DWORD), ("dwMemoryLoad", wintypes.DWORD), ("ullTotalPhys", ctypes.c_ulonglong),
+                        ("ullAvailPhys", ctypes.c_ulonglong)] + [(name, ctypes.c_ulonglong) for name in (
+                            "ullTotalPageFile", "ullAvailPageFile", "ullTotalVirtual", "ullAvailVirtual", "ullAvailExtendedVirtual")]
+
+        class Power(ctypes.Structure):
+            _fields_ = [("ACLineStatus", ctypes.c_ubyte), ("BatteryFlag", ctypes.c_ubyte), ("BatteryLifePercent", ctypes.c_ubyte),
+                        ("SystemStatusFlag", ctypes.c_ubyte), ("BatteryLifeTime", wintypes.DWORD), ("BatteryFullLifeTime", wintypes.DWORD)]
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        memory = Memory(dwLength=ctypes.sizeof(Memory))
+        kernel32.GlobalMemoryStatusEx(ctypes.byref(memory))
+        power = Power()
+        kernel32.GetSystemPowerStatus(ctypes.byref(power))
+        battery = None if power.BatteryFlag == 128 or power.BatteryLifePercent == 255 else int(power.BatteryLifePercent)
+        return Status(memory.ullAvailPhys / 2**30, memory.ullTotalPhys / 2**30, battery, power.ACLineStatus == 1, _cpu_percent(),
+                      _top_memory())
+
+    # --- power -----------------------------------------------------------------------------------
+
+    def lock(self) -> None:
+        if not _user32().LockWorkStation():
+            raise PcProblem("Windows did not lock the PC")
+
+    def sleep(self) -> None:
+        """Standby if this PC allows it from here; otherwise (Modern Standby PCs) the screen off, which leads to it."""
+        import ctypes
+        if not ctypes.WinDLL("powrprof").SetSuspendState(0, 0, 0):
+            _user32().PostMessageW(0xFFFF, 0x0112, 0xF170, 2)  # HWND_BROADCAST, WM_SYSCOMMAND, SC_MONITORPOWER, off
+
+    def restart(self) -> None:
+        _shutdown("/r")
+
+    def shutdown(self) -> None:
+        _shutdown("/s")
+
+
+WIFI_SCRIPT = r"""
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+function Await($operation, $type) { $task = $asTask.MakeGenericMethod($type).Invoke($null, @($operation)); $task.Wait(-1) | Out-Null; $task.Result }
+[Windows.Devices.Radios.Radio,Windows.System.Devices,ContentType=WindowsRuntime] | Out-Null
+[Windows.Devices.Radios.RadioAccessStatus,Windows.System.Devices,ContentType=WindowsRuntime] | Out-Null
+[Windows.Devices.Radios.RadioState,Windows.System.Devices,ContentType=WindowsRuntime] | Out-Null
+Await ([Windows.Devices.Radios.Radio]::RequestAccessAsync()) ([Windows.Devices.Radios.RadioAccessStatus]) | Out-Null
+$radios = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Collections.Generic.IReadOnlyList[Windows.Devices.Radios.Radio]])
+$wifi = $radios | Where-Object { $_.Kind -eq 'WiFi' }
+Await ($wifi.SetStateAsync('STATE')) ([Windows.Devices.Radios.RadioAccessStatus])
+"""
+
+
+def _powershell(script: str) -> str:
+    program = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    try:
+        done = subprocess.run([str(program), "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True, text=True,
+                              timeout=SCRIPT_SECONDS, creationflags=subprocess.CREATE_NO_WINDOW)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise PcProblem(f"Windows' PowerShell did not answer ({type(error).__name__})") from None
+    if done.returncode:
+        raise PcProblem("Windows refused that")
+    return done.stdout
+
+
+def _shutdown(how: str) -> None:
+    program = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "shutdown.exe"
+    done = subprocess.run([str(program), how, "/t", "5", "/c", "Kairu: you approved this with your PIN"], capture_output=True,
+                          creationflags=subprocess.CREATE_NO_WINDOW)
+    if done.returncode:
+        raise PcProblem("Windows refused that")
+
+
+def _user32():
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.GetWindow.argtypes = (wintypes.HWND, wintypes.UINT)
+    user32.GetWindow.restype = wintypes.HWND
+    user32.IsWindowVisible.argtypes = (wintypes.HWND,)
+    user32.IsWindow.argtypes = (wintypes.HWND,)
+    user32.GetWindowLongW.argtypes = (wintypes.HWND, ctypes.c_int)
+    user32.GetWindowLongW.restype = ctypes.c_long
+    user32.GetWindowTextLengthW.argtypes = (wintypes.HWND,)
+    user32.GetWindowTextW.argtypes = (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int)
+    user32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+    user32.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+    user32.PostMessageW.restype = wintypes.BOOL
+    user32.ShowWindow.argtypes = (wintypes.HWND, ctypes.c_int)
+    user32.SetForegroundWindow.argtypes = (wintypes.HWND,)
+    user32.MonitorFromWindow.argtypes = (wintypes.HWND, wintypes.DWORD)
+    user32.MonitorFromWindow.restype = wintypes.HANDLE
+    user32.GetMonitorInfoW.argtypes = (wintypes.HANDLE, ctypes.c_void_p)
+    user32.SetWindowPos.argtypes = (wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT)
+    return user32
+
+
+def _program_of(pid: int) -> str:
+    """The program's file name without .exe, lower case; "" if Windows does not say."""
+    import ctypes
+    from ctypes import wintypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel32.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD))
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ""
+    try:
+        size = wintypes.DWORD(1024)
+        path = ctypes.create_unicode_buffer(size.value)
+        if not kernel32.QueryFullProcessImageNameW(handle, 0, path, ctypes.byref(size)):
+            return ""
+        return Path(path.value).stem.lower()
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def _cpu_percent() -> int:
+    import ctypes
+    from ctypes import wintypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    def times():
+        idle, kernel, user = wintypes.FILETIME(), wintypes.FILETIME(), wintypes.FILETIME()
+        kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user))
+        return [(item.dwHighDateTime << 32) | item.dwLowDateTime for item in (idle, kernel, user)]
+
+    idle_before, kernel_before, user_before = times()
+    time.sleep(0.25)
+    idle, kernel, user = times()
+    busy_and_idle = (kernel - kernel_before) + (user - user_before)  # a system's kernel time includes its idle time
+    return round(100 * (busy_and_idle - (idle - idle_before)) / busy_and_idle) if busy_and_idle else 0
+
+
+def _top_memory(count: int = 3) -> tuple[tuple[str, int], ...]:
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                    ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", wintypes.LONG), ("dwFlags", wintypes.DWORD),
+                    ("szExeFile", wintypes.WCHAR * 260)]
+
+    class Counters(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD)] + [
+            (name, ctypes.c_size_t) for name in ("PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage", "QuotaPagedPoolUsage",
+                                                 "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage", "PagefileUsage", "PeakPagefileUsage")]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel32.K32GetProcessMemoryInfo.argtypes = (wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD)
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    snapshot, totals = kernel32.CreateToolhelp32Snapshot(0x2, 0), {}
+    try:
+        entry = Entry(dwSize=ctypes.sizeof(Entry))
+        more = kernel32.Process32FirstW(wintypes.HANDLE(snapshot), ctypes.byref(entry))
+        while more:
+            handle = kernel32.OpenProcess(0x1000, False, entry.th32ProcessID)
+            if handle:
+                counters = Counters(cb=ctypes.sizeof(Counters))
+                if kernel32.K32GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb):
+                    name = Path(entry.szExeFile).stem.lower()
+                    totals[name] = totals.get(name, 0) + counters.WorkingSetSize
+                kernel32.CloseHandle(handle)
+            more = kernel32.Process32NextW(wintypes.HANDLE(snapshot), ctypes.byref(entry))
+    finally:
+        kernel32.CloseHandle(wintypes.HANDLE(snapshot))
+    top = sorted(totals.items(), key=lambda item: item[1], reverse=True)[:count]
+    return tuple((name, size // 2**20) for name, size in top)
+
+
+# --- the sound system's COM objects, through ctypes -------------------------------------------------
+
+def _guid(text: str):
+    import ctypes
+    from ctypes import wintypes
+
+    class Guid(ctypes.Structure):
+        _fields_ = [("a", wintypes.DWORD), ("b", wintypes.WORD), ("c", wintypes.WORD), ("d", ctypes.c_ubyte * 8)]
+
+    parts = text.split("-")
+    tail = bytes.fromhex(parts[3] + parts[4])
+    return Guid(int(parts[0], 16), int(parts[1], 16), int(parts[2], 16), (ctypes.c_ubyte * 8)(*tail))
+
+
+def _com(pointer, slot: int, *arguments):
+    """Method number `slot` of a COM object, as a function that takes the object first."""
+    import ctypes
+    table = ctypes.cast(pointer, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+    prototype = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p, *arguments)
+    return prototype(table[slot])
+
+
+def _release(pointer) -> None:
+    import ctypes
+    table = ctypes.cast(pointer, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+    ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(table[2])(pointer)
+
+
+def _audio_endpoint():
+    """The default speakers' volume control (IAudioEndpointVolume)."""
+    import ctypes
+    ole32 = ctypes.WinDLL("ole32")
+    ole32.CoInitialize(None)
+    enumerator, device, endpoint = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+    try:
+        ole32.CoCreateInstance(ctypes.byref(_guid("BCDE0395-E52F-467C-8E3D-C4579291692E")), None, 1,
+                               ctypes.byref(_guid("A95664D2-9614-4F35-A746-DE8DB63617E6")), ctypes.byref(enumerator))
+        _com(enumerator, 4, ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p))(enumerator, 0, 1, ctypes.byref(device))
+        _com(device, 3, ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))(
+            device, ctypes.byref(_guid("5CDF2C82-841E-4546-9722-0CF74078229A")), 1, None, ctypes.byref(endpoint))
+    except OSError as error:
+        raise PcProblem(f"Windows' sound system did not answer ({type(error).__name__})") from None
+    finally:
+        for held in (device, enumerator):
+            if held:
+                _release(held)
+    if not endpoint:
+        raise PcProblem("this PC has no speakers to set")
+    return endpoint
+

@@ -54,6 +54,11 @@ Kairu's brain and Mission Cards (Phase B, BRAIN.md): Guardian decides every ques
   kairu mission new --practice     the gate test's practice card: it counts, then answers one question
   kairu mission list | show N | stop N | continue N | remove N
 
+The Kairu bar (Sprint Day 1, BAR.md): typed orders in a small floating bar; Guardian decides every step.
+  kairu bar                        start it and show it; Ctrl+Alt+Space shows and hides it
+  kairu bar quit                   end it; Guardian and running actions carry on
+  kairu bar install | uninstall    start it, hidden, when you sign in (Task Scheduler)
+
 Requests, approvals, actions, resume, the PIN and re-anchoring go to the Guardian program over its
 private channel (kairu/client.py); if it is not running, they are refused. Guardian starts every
 action itself and holds Ctrl+Alt+K. `kairu stop` needs only the database, so it works without Guardian.
@@ -180,6 +185,9 @@ def _parser() -> argparse.ArgumentParser:
     ask = commands.add_parser("ask", help="ask Kairu a question: a short answer")
     ask.add_argument("words", nargs="+", metavar="QUESTION")
     ask.add_argument("--dry-run", action="store_true", help="only show where it would go; nothing is sent")
+    bar = commands.add_parser("bar", help="the Kairu bar: typed orders in a small floating bar")
+    bar.add_argument("bar_command", nargs="?", default="start", choices=("start", "quit", "install", "uninstall"))
+    bar.add_argument("--hidden", action="store_true", help="start it without showing it; Ctrl+Alt+Space shows it")
     commands.add_parser("usage", help="each free provider's questions today, its free limit, and every switch")
     provider = commands.add_parser("provider", help="the free AI providers").add_subparsers(
         dest="provider_command", required=True)
@@ -1352,6 +1360,47 @@ def _ask_dry_run(cfg, question: str) -> int:
     return 0
 
 
+def _bar(args, cfg) -> int:
+    from pathlib import Path
+    from kairu import client
+    from kairu.autostart import AutostartError
+    from kairu.bar import app, install
+    config_file = args.config or kairu_config.config_path()
+    data_dir = Path(cfg.data_dir)
+    if args.bar_command == "install":
+        try:
+            print(f"The bar starts when you sign in (Task Scheduler task \"{install.install(data_dir, client.windowless_python(), config_file)}\").")
+        except AutostartError as error:
+            print(f"Not installed: {error}.")
+            return 1
+        return 0
+    if args.bar_command == "uninstall":
+        name = install.uninstall(data_dir)
+        print(f"Removed the task \"{name}\"." if name else "There was no task to remove.")
+        return 0
+    if args.bar_command == "quit":
+        data_dir.mkdir(parents=True, exist_ok=True)
+        (data_dir / app.QUIT_FILE).write_text("", encoding="utf-8")
+        print("The bar ends within a second or two, if it runs. Guardian and running actions carry on.")
+        return 0
+    python, environment = client.guardian_python()
+    argv = [python, "-m", "kairu.bar.app", "--config", str(Path(config_file).resolve())] + ([] if args.hidden else ["--show"])
+    data_dir.mkdir(parents=True, exist_ok=True)
+    with open(data_dir / app.LOG_FILE, "ab") as log:
+        process = client._spawn(argv, log, environment)
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline and process.poll() is None:
+        time.sleep(0.1)
+    if process.returncode == app.ALREADY_RUNNING:
+        print("The bar is already running: Ctrl+Alt+Space shows and hides it.")
+        return 0
+    if process.returncode is not None:
+        print(f"The bar did not start; {data_dir / app.LOG_FILE} says why.")
+        return 1
+    print("The bar is running: Ctrl+Alt+Space shows and hides it.")
+    return 0
+
+
 def _usage(args, cfg) -> int:
     from kairu.brain import usage
     for line in usage.report(cfg.data_dir, cfg.brain_settings()):
@@ -1603,4 +1652,4 @@ def _mission_continue(cfg, card) -> int:
 COMMANDS = {"guardian": _guardian, "status": _status, "resume": _resume, "pin": _pin, "request": _request,
             "audit": _audit, "demo": _demo, "hotkey": _hotkey, "alerts": _alerts, "protect": _protect,
             "deadline": _deadline, "device": _device, "link": _link, "mission-mode": _mission_mode,
-            "ask": _ask, "usage": _usage, "provider": _provider, "mission": _mission}
+            "ask": _ask, "usage": _usage, "provider": _provider, "mission": _mission, "bar": _bar}

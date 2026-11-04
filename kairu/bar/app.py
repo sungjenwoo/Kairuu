@@ -1,0 +1,369 @@
+"""The Kairu bar's window: Tkinter, borderless, always on top, top centre, dark, with no taskbar button.
+
+    python -m kairu.bar.app --config config.yaml [--show]     (`kairu bar` starts it for you, in the background)
+
+A text box, a one-line reply, a red Stop and a hide button. Enter sends the order to the task core (kairu/tasks/core.py),
+which sends each step to Guardian. The bar is its own program: if it crashes, Guardian and every running action carry on.
+
+Stop does what `kairu stop` does. It writes the stop to Guardian's database at once, so it works with Guardian down too.
+
+The approval card shows a High action, its details and its tier, with a "yes" box and a PIN box. Those two are filled only
+by your own keystrokes: no code in Kairu writes into them or presses their buttons, and a test reads this code to check.
+What you type goes to GuardianClient.approve, then the boxes are emptied. Guardian decides; the bar only asks.
+"""
+
+import argparse
+import os
+import queue
+import sys
+import threading
+import time
+from pathlib import Path
+
+from kairu import config as kairu_config
+from kairu.client import GuardianClient
+from kairu.guardian import Refused
+from kairu.tasks.core import NOT_RUNNING, TaskCore
+
+WIDTH, HEIGHT = 560, 48
+TOP = 8
+CARD_SECONDS = 110  # a little less than Guardian's own limit on an approval
+BACKGROUND, FIELD, TEXT, QUIET, RED = "#1f2023", "#2b2d31", "#f2f3f5", "#a9adb4", "#d9363e"
+HIDDEN_FROM_THE_CARD = ("job", "ask", "source")
+QUIT_FILE, LOG_FILE, ALREADY_RUNNING = "bar.quit", "bar.log", 3
+KEY_LOOK_MS = 1500
+WINDOW_TRIES = 3
+
+
+class Bar:
+    def __init__(self, cfg, core=None, client=None, show: bool = False):
+        import tkinter as tk
+        self.tk, self.cfg = tk, cfg
+        self.client = client or GuardianClient(cfg)
+        self.core = core or TaskCore(cfg, self.client, approver=self.ask_approval, confirmer=self.ask_confirmation)
+        self.busy, self.visible = False, False
+        self._ui: queue.SimpleQueue = queue.SimpleQueue()
+        self.root = root = tk.Tk()
+        root.title("Kairu bar")
+        root.overrideredirect(True)  # no border, no title bar, no taskbar button
+        root.attributes("-topmost", True)
+        root.configure(bg=BACKGROUND)
+        self.left = (root.winfo_screenwidth() - WIDTH) // 2
+        font, small = ("Segoe UI", 10), ("Segoe UI", 9)
+
+        top = tk.Frame(root, bg=BACKGROUND)
+        top.pack(fill="x", padx=6, pady=(4, 0))
+        self.order_box = tk.Entry(top, bg=FIELD, fg=TEXT, insertbackground=TEXT, relief="flat", font=font)
+        self.order_box.pack(side="left", fill="x", expand=True, ipady=1)
+        self.order_box.bind("<Return>", lambda event: self.send())
+        self.order_box.bind("<Escape>", lambda event: self.hide())
+        self.hide_button = tk.Button(top, text="–", command=self.hide, bg=FIELD, fg=TEXT, relief="flat", width=2, font=small)
+        self.hide_button.pack(side="right", padx=(4, 0))
+        self.stop_button = tk.Button(top, text="Stop", command=self.stop, bg=RED, fg="white", activebackground=RED, relief="flat",
+                                     width=5, font=small)
+        self.stop_button.pack(side="right", padx=(4, 0))
+        self.reply_line = tk.Label(root, text="", bg=BACKGROUND, fg=QUIET, font=small, anchor="w", justify="left", wraplength=WIDTH - 14)
+        self.reply_line.pack(fill="x", padx=7, pady=(0, 2))
+        self.card = self._build_card(font, small)
+        self._answer = None
+        self._fit()
+        root.withdraw()
+        if show:
+            self.show()
+        root.after(30, self._drain)
+        root.after(1000, self._look_for_quit)
+
+    # --- the window --------------------------------------------------------------------------------
+
+    def _fit(self) -> None:
+        self.root.update_idletasks()
+        height = max(HEIGHT, self.root.winfo_reqheight())
+        self.root.geometry(f"{WIDTH}x{height}+{self.left}+{TOP}")
+
+    def show(self) -> None:
+        self.visible = True
+        self.root.deiconify()
+        self.root.lift()
+        self.root.attributes("-topmost", True)
+        self._fit()
+        self._take_focus()
+        self.order_box.focus_force()
+        threading.Thread(target=self._say_state, daemon=True).start()
+
+    def hide(self) -> None:
+        self.visible = False
+        self.root.withdraw()
+
+    def toggle(self) -> None:
+        self.hide() if self.visible else self.show()
+
+    def toggle_from_any_thread(self) -> None:
+        self._ui.put(self.toggle)
+
+    def _take_focus(self) -> None:
+        if sys.platform != "win32":
+            return
+        import ctypes
+        user32 = ctypes.WinDLL("user32")
+        user32.GetAncestor.argtypes = (ctypes.c_void_p, ctypes.c_uint)
+        user32.GetAncestor.restype = ctypes.c_void_p
+        user32.SetForegroundWindow.argtypes = (ctypes.c_void_p,)
+        user32.SetForegroundWindow(user32.GetAncestor(self.root.winfo_id(), 2))  # GA_ROOT
+
+    def _drain(self) -> None:
+        while True:
+            try:
+                self._ui.get_nowait()()
+            except queue.Empty:
+                break
+        self.root.after(30, self._drain)
+
+    def _look_for_quit(self) -> None:
+        quit_file = Path(self.cfg.data_dir) / QUIT_FILE
+        if quit_file.exists():
+            quit_file.unlink(missing_ok=True)
+            self.root.destroy()
+            return
+        self.root.after(1000, self._look_for_quit)
+
+    def say(self, text: str) -> None:
+        self.reply_line.configure(text=text)
+        self._fit()
+
+    def _say_from_worker(self, text: str) -> None:
+        self._ui.put(lambda: self.say(text))
+
+    def _say_state(self) -> None:
+        from kairu import channel
+        try:
+            state = self.client.status()
+        except channel.ChannelError:
+            self._say_from_worker(NOT_RUNNING)
+            return
+        if state.get("mode") == "safe":
+            self._say_from_worker("Safe Mode: nothing runs until you resume with `kairu resume`.")
+
+    # --- an order ----------------------------------------------------------------------------------
+
+    def send(self) -> None:
+        order = self.order_box.get().strip()
+        if not order:
+            return
+        if self.busy:
+            self.say("Still on the last one.")
+            return
+        self.order_box.delete(0, "end")
+        self.busy = True
+        self.say("…")
+        self._let_actions_come_to_the_front()
+        threading.Thread(target=self._work, args=(order,), daemon=True).start()
+
+    def _work(self, order: str) -> None:
+        try:
+            reply = self.core.handle(order)
+        except Exception as error:  # the bar keeps working; what is running belongs to Guardian
+            print(f"kairu bar: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
+            reply = "Something went wrong in the bar; bar.log says what."
+
+        def finish():
+            self.busy = False
+            self.say(reply)
+        self._ui.put(finish)
+
+    @staticmethod
+    def _let_actions_come_to_the_front() -> None:
+        """The bar is in front now, and Windows lets it pass that on, for "bring Chrome to the front" and the like."""
+        if sys.platform == "win32":
+            import ctypes
+            ctypes.WinDLL("user32").AllowSetForegroundWindow(-1)  # ASFW_ANY
+
+    def stop(self) -> None:
+        """What `kairu stop` does: every running action halts within a second, then Safe Mode."""
+        from kairu import safemode
+        from kairu.store import MissingDatabase, Store
+        try:
+            safemode.emergency_stop(Store(self.cfg.data_dir), "the Kairu bar")
+        except MissingDatabase as error:
+            self.say(f"The stop could not be written: {error}")
+            return
+        self.say("Stopped everything. Safe Mode until `kairu resume`.")
+        threading.Thread(target=self._after_stop, daemon=True).start()
+
+    def _after_stop(self) -> None:
+        from kairu import cli
+        try:
+            cli._stop_mission_mode(self.cfg)
+        except Exception as error:
+            print(f"kairu bar: after the stop: {type(error).__name__}", file=sys.stderr, flush=True)
+
+    # --- the card: only your own keystrokes fill it ---------------------------------------------------
+
+    def _build_card(self, font, small):
+        tk = self.tk
+        card = tk.Frame(self.root, bg=FIELD)
+        self.card_heading = tk.Label(card, bg=FIELD, fg=TEXT, font=(font[0], font[1], "bold"), anchor="w", justify="left",
+                                     wraplength=WIDTH - 24)
+        self.card_heading.pack(fill="x", padx=8, pady=(6, 0))
+        self.card_text = tk.Label(card, bg=FIELD, fg=TEXT, font=small, anchor="w", justify="left", wraplength=WIDTH - 24)
+        self.card_text.pack(fill="x", padx=8, pady=(2, 4))
+        row = tk.Frame(card, bg=FIELD)
+        row.pack(fill="x", padx=8, pady=(0, 8))
+        tk.Label(row, text='Type "yes":', bg=FIELD, fg=QUIET, font=small).pack(side="left")
+        self.yes_box = tk.Entry(row, width=6, bg=BACKGROUND, fg=TEXT, insertbackground=TEXT, relief="flat", font=font)
+        self.yes_box.pack(side="left", padx=(4, 10))
+        self.pin_label = tk.Label(row, text="PIN:", bg=FIELD, fg=QUIET, font=small)
+        self.pin_label.pack(side="left")
+        self.pin_box = tk.Entry(row, width=10, show="•", bg=BACKGROUND, fg=TEXT, insertbackground=TEXT, relief="flat", font=font)
+        self.pin_box.pack(side="left", padx=(4, 10))
+        self.refuse_button = tk.Button(row, text="Refuse", command=lambda: self._answered(False), bg=BACKGROUND, fg=TEXT, relief="flat", font=small)
+        self.refuse_button.pack(side="right")
+        self.approve_button = tk.Button(row, text="Go on", command=lambda: self._answered(True), bg=BACKGROUND, fg=TEXT, relief="flat", font=small)
+        self.approve_button.pack(side="right", padx=(0, 6))
+        self.yes_box.bind("<Return>", lambda event: self._next_box())
+        self.pin_box.bind("<Return>", lambda event: self._answered(True))
+        return card
+
+    def _next_box(self) -> None:
+        if self.pin_box.winfo_ismapped():
+            self.pin_box.focus_set()
+        else:
+            self._answered(True)
+
+    def _open_card(self, heading: str, text: str, with_pin: bool, answer: dict) -> None:
+        self._answer = answer
+        self.card_heading.configure(text=heading)
+        self.card_text.configure(text=text)
+        self.yes_box.delete(0, "end")
+        self.pin_box.delete(0, "end")
+        if with_pin:
+            self.pin_label.pack(side="left", after=self.yes_box)
+            self.pin_box.pack(side="left", padx=(4, 10), after=self.pin_label)
+        else:
+            self.pin_box.pack_forget()
+            self.pin_label.pack_forget()
+        self.card.pack(fill="x", padx=6, pady=(0, 6))
+        self.visible = True
+        self.root.deiconify()
+        self.root.lift()
+        self._fit()
+        self._take_focus()
+        self.yes_box.focus_force()
+
+    def _close_card(self) -> None:
+        self.yes_box.delete(0, "end")
+        self.pin_box.delete(0, "end")
+        self.card.pack_forget()
+        self._answer = None
+        self._fit()
+        self.order_box.focus_set()
+
+    def _answered(self, go_on: bool) -> None:
+        answer = self._answer
+        if answer is None:
+            return
+        answer["yes"], answer["pin"] = (self.yes_box.get(), self.pin_box.get()) if go_on else ("", "")
+        self._close_card()
+        answer["done"].set()
+
+    def _ask(self, heading: str, text: str, with_pin: bool) -> dict | None:
+        """From the worker: open the card and wait for you. What you typed, or None if the time ran out."""
+        answer = {"done": threading.Event(), "yes": "", "pin": ""}
+        self._ui.put(lambda: self._open_card(heading, text, with_pin, answer))
+        if answer["done"].wait(CARD_SECONDS):
+            return answer
+        self._ui.put(self._close_card)
+        return None
+
+    def ask_approval(self, decision):
+        """The core's approver: a High action's card, then GuardianClient.approve. An Approval, or None."""
+        lines = [f"{decision.action.name}: {decision.description}"]
+        lines += [f"{key}: {value}" for key, value in decision.action.details.items() if key not in HIDDEN_FROM_THE_CARD]
+        lines.append(f"Tier: {decision.tier}. This approves it once.")
+        answer = self._ask("Guardian asks for your approval", "\n".join(lines), True)
+        typed, pin = (answer["yes"], answer["pin"]) if answer else ("", "")
+        try:
+            return self.client.approve(decision.request_id, typed, pin)  # Guardian records your answer, also a refusal
+        except Refused:
+            if typed.strip().lower() == "yes":  # you said yes, and something else stood in the way: a wrong PIN
+                raise
+            return None
+        finally:
+            if answer:
+                answer["yes"], answer["pin"] = "", ""
+
+    def ask_confirmation(self, text: str) -> bool:
+        """The core's confirmer: something you should know before a Medium step goes on. "yes" and no PIN."""
+        answer = self._ask("Before I do that", text, False)
+        return bool(answer) and answer["yes"].strip().lower() == "yes"
+
+    def key_problem(self, key) -> None:
+        """If another program holds the show/hide key, you would never find a hidden bar: show it, and say so."""
+        if key.state not in ("held", "not started") and "Windows only" not in key.state:
+            self.show()
+            self.say(f"{key.state}. Close it, or set tasks.bar_key in config.yaml (BAR.md).")
+
+    def run(self) -> None:
+        self.root.mainloop()
+
+
+class OneBar:
+    """Only one bar under your account at a time."""
+
+    def __init__(self, data_dir):
+        if sys.platform == "win32":
+            from kairu import winpipe
+            self.held = winpipe.claim_mutex(f"Local\\KairuBar-{winpipe.current_user_sid()}")
+        else:
+            import fcntl
+            self.held = os.open(Path(data_dir) / "bar.lock", os.O_RDWR | os.O_CREAT, 0o600)
+            try:
+                fcntl.flock(self.held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                os.close(self.held)
+                self.held = None
+
+    def release(self) -> None:
+        if self.held is None:
+            return
+        if sys.platform == "win32":
+            from kairu import winpipe
+            winpipe.close(self.held)
+        else:
+            os.close(self.held)
+        self.held = None
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m kairu.bar.app", description="The Kairu bar.")
+    parser.add_argument("--config", help="config.yaml to use")
+    parser.add_argument("--show", action="store_true", help="show it at once; otherwise Ctrl+Alt+Space does")
+    args = parser.parse_args(argv)
+    cfg = kairu_config.load(args.config)
+    Path(cfg.data_dir).mkdir(parents=True, exist_ok=True)
+    (Path(cfg.data_dir) / QUIT_FILE).unlink(missing_ok=True)
+    one = OneBar(cfg.data_dir)
+    if one.held is None:
+        return ALREADY_RUNNING
+    import tkinter
+    for tries_left in range(WINDOW_TRIES - 1, -1, -1):
+        try:
+            bar = Bar(cfg, show=args.show)
+            break
+        except tkinter.TclError as error:  # Tcl sometimes can't read its own files for a moment on Windows
+            if not tries_left:
+                print(f"kairu bar: no window could be made ({error})", file=sys.stderr, flush=True)
+                return 1
+            time.sleep(0.5)
+    from kairu.bar.hotkey import ShowHideKey
+    key = ShowHideKey(bar.toggle_from_any_thread, cfg.bar_key)
+    key.start()
+    bar.root.after(KEY_LOOK_MS, lambda: bar.key_problem(key))
+    try:
+        bar.run()
+    finally:
+        key.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

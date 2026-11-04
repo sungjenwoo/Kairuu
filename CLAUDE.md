@@ -6,6 +6,7 @@ Guardian protection (Phase J: monitors that watch and alert, never act): PROTECT
 Kairu Gate & Link and Mission Mode (Phase C: the phone's messages are requests only): LINK.md.
 Kairu's brain and Mission Cards (Phase B: the Model Gateway, free cloud AI, the privacy filter): BRAIN.md.
 Live web research (stage R1: search and page reads as Guardian actions, page text as quoted data): RESEARCH.md.
+The Kairu bar and task core (Sprint Day 1: typed orders, PC skills, each step decided by Guardian): BAR.md.
 
 ## The plan (locked 28 Oct 2026)
 
@@ -51,4 +52,8 @@ Live web research (stage R1: search and page reads as Guardian actions, page tex
   Page text is quoted data and can never become a request. The query passes the privacy filter first: secrets are never
   searched, personal ones wait for "yes" and the PIN. A read reaches public web addresses only, and the search goes to
   DuckDuckGo only. kairu/research/conduct.py's only requests to Guardian are `run`, `run_status` and `end`.
+- The task core (kairu/tasks/) and the bar (kairu/bar/) hold no authority: every step goes to Guardian with GuardianClient.run.
+  No code fills or presses the bar's "yes" and PIN boxes. A skill missing from policy.yaml or Critical is refused at load. Window
+  titles, file names and page text are data. tasks.work_folder is supplied by Guardian and only the owner changes it. Tests of the
+  skills run on the pretend PC (KAIRU_TEST_PC), so they never close an app or restart the PC.
 - Run the checks before pushing: `python tools/check_guardian.py` (Windows: `py -3.12 tools\check_guardian.py`).
