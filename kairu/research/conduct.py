@@ -14,11 +14,14 @@ import secrets
 import sys
 import time
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
 from kairu import channel
+from kairu.research import quarantine
 from kairu.research.store import ResearchStore
 
 MOST_PAGES = 3
+MOST_FROM_ONE_SITE = 2
 SEARCH_WAIT_SECONDS = 14  # the action's own 8 s, and Python starting on a slow PC
 READ_WAIT_SECONDS = 13
 POLL_SECONDS = 0.1
@@ -36,6 +39,17 @@ class Found:
 
 def log(text: str) -> None:
     print(f"research: {text}", file=sys.stderr, flush=True)
+
+
+def _top_pages(results: list[dict]) -> list[str]:
+    """The addresses to read: the first ones, at most two from one site, so one site cannot fill all three."""
+    urls, sites = [], {}
+    for item in results:
+        site = urlsplit(item["url"]).hostname
+        if sites.get(site, 0) < MOST_FROM_ONE_SITE and len(urls) < MOST_PAGES:
+            urls.append(item["url"])
+            sites[site] = sites.get(site, 0) + 1
+    return urls
 
 
 class Research:
@@ -57,7 +71,8 @@ class Research:
         results = found.get("results") or []
         if not results:
             return Found(problem=found.get("problem") or "the search found nothing")
-        urls = [item["url"] for item in results[:MOST_PAGES]]
+        results = quarantine.rank(results, query, quarantine.asked_day(query, time.time()))
+        urls = _top_pages(results)
         details = {"job": job, **{f"url{number}": url for number, url in enumerate(urls, 1)}}
         outcome, problem = self._run("research.web_read", details, READ_WAIT_SECONDS)
         if outcome == "halted":

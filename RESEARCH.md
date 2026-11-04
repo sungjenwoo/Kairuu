@@ -8,7 +8,7 @@ Built per the *App Master Plan v2.0* (stage R1) and *Staged Implementation Plan 
 
 ## Turn it on
 
-Web research ships **off**, as `config.yaml` always had it. In your Guardian folder, set this in `config.yaml`:
+Web research ships **off**, as `config.yaml` always had it, and stays so by your decision of 3 Nov. In your Guardian folder, set this in `config.yaml`:
 
 ```yaml
 research:
@@ -59,6 +59,14 @@ The brain never searches or fetches anything, and `kairu/brain/` still asks Guar
 requests to run live in `kairu/research/conduct.py`, the Orchestration part (ADR-011), which runs in the question's own
 process and asks only for `run`, `run_status` and `end`. Guardian decides each search and read like any other action.
 
+**A broad question about a result** ("yesterday's cricket match", when several were played) gets the top 1 to 3 actual
+results, one on each line, each with who played and who won: `Netherlands beat Oman by 7 wickets.` The pages to read are
+chosen for that: of up to 8 results found, those whose title or snippet name a winner or the day asked about come first,
+then scoreboards (cricinfo, espncricinfo, cricbuzz), at most two from one site. Once read, a landing page with no result
+is left out when another page names one, and pages of the day asked about go first. Kairu checks the AI's answer too: if
+it says "not enough information" and the pages name results, Kairu gives those lines itself, and the small line says so.
+If no page names a result, it says `I couldn't find yesterday's result.` and gives the best page's link.
+
 **If the search fails** (no internet, DuckDuckGo says no), Kairu answers from what it knows, and says so:
 `(I could not search the web just now ...)`. With no AI set up, or at your daily cap, no search leaves the PC at all.
 
@@ -95,8 +103,8 @@ front door may also ask Google, Bing and others, and falls back to all of them i
 - **DuckDuckGo limits automated searches.** When it answers HTTP 202 (or 403, 429), Kairu does not retry and tries no way
   round it: it leaves DuckDuckGo alone for 5 minutes and tells you when it will search again. While building this, about
   a dozen searches close together got HTTP 202, and it answered again when next tried, within the hour.
-- **ddgs presents a random browser's network fingerprint** to DuckDuckGo. That is how the library works. Kairu adds
-  nothing to it.
+- **ddgs presents a random browser's network fingerprint** to DuckDuckGo. That is how the library works, and Kairu adds
+  nothing to it. You accepted this on 3 Nov.
 
 ## How the safety rules are kept
 
@@ -147,17 +155,18 @@ Please send me the tool's output, `kairu audit show -n 80` and `kairu usage`.
 | Measure | Result |
 | --- | --- |
 | A real search and 3 real pages, then a stand-in AI | 4.8 s in all, 5.7 s from typing `kairu ask` to the answer (one question, not an average) |
-| A real search's own process, with ddgs loaded (`research.web_search`) | **39.5 MB** (37.6 MiB) at its highest, under the 40 MB limit by a thin margin |
-| A real read of 3 pages (`research.web_read`) | **32.4 MB** (30.9 MiB) |
+| A real search's own process, with ddgs loaded (`research.web_search`) | **38.2 to 39.5 MB** (36.5 to 37.6 MiB) in two runs, under the 40 MB limit by a thin margin |
+| A real read of 3 pages (`research.web_read`) | **32.2 to 32.4 MB** (30.7 to 30.9 MiB) |
 | The two together | Never: the search ends before the read starts |
 | One question's own process | 28 MiB, as before R1, but now alive for the whole search |
 | The Guardian program with research on | 33 MiB at rest, as before (it loads neither ddgs nor the research code) |
-| A stop with a search on its way | halted in 0.04 to 0.12 s |
-| A stop with page reads on their way | halted in 0.03 to 0.04 s |
+| A stop with a search on its way | halted in 0.04 to 0.13 s |
+| A stop with page reads on their way | halted in 0.03 to 0.13 s |
 | The phone's question to its answer (stand-ins on this PC) | 1.5 to 1.9 s |
 
-"Extra" counts what R1 adds to a question: its one search or read process, including the small starter a venv's Python
-runs on Windows. CI never searches the real web, so a real search's memory is measured here, and `research_gate.py` shows
+"Extra" counts what R1 adds to a question, each process on its own (your decision, 3 Nov): its one search or read process,
+including the small starter a venv's Python runs on Windows. The limit is checked on Windows, your PC; on the Linux build
+machine the same process with ddgs loaded counts about 42 MiB, so the test there only prints it. CI never searches the real web, so a real search's memory is measured here, and `research_gate.py` shows
 it again in step 1. Times through the real DuckDuckGo and the real AI together come from your gate test.
 
 ## Not built yet, and known limits
@@ -169,7 +178,7 @@ it again in step 1. Times through the real DuckDuckGo and the real AI together c
 - **One search engine.** If DuckDuckGo says no, Kairu answers from what it knows. A second engine would send your words
   somewhere else, so that is your decision, not built here.
 - **The privacy filter reads English best**, as in Phase B.
-- **The shipped switch stays off** until you decide (see the pull request).
+- **The shipped switch stays off** (your decision, 3 Nov): you turn research on in your own `config.yaml`.
 
 ## Files
 

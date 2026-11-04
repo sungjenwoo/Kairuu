@@ -30,7 +30,7 @@ from kairu.research.store import ResearchStore
 
 REGION = "in-en"
 SEARCH_SECONDS = 8
-MOST_RESULTS = 5
+MOST_RESULTS = 8  # the pages to read are chosen from these (kairu/research/quarantine.py: rank)
 MOST_URL = 2000
 REST_SECONDS = 300
 TEST_SEARCH = "KAIRU_TEST_SEARCH"
