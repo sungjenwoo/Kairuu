@@ -673,6 +673,9 @@ class Protector:
         """Whether there is anything for the action to do now (the Linker: a paired device)."""
         return True
 
+    def look_again(self) -> None:
+        """Start the action at the next chance if what it works on changed (the Linker: devices; the Missioner: cards)."""
+
     def start(self) -> None:
         self._thread.start()
 
@@ -708,6 +711,7 @@ class Protector:
                 self.log(f"{self.ACTION} failed after {ran:.0f} s; Guardian starts it again in {wait} s")
             else:  # finished: nothing to watch; halted: a stop or `end`
                 self._next = math.inf
+        self.look_again()  # after the above, so that what changed meanwhile is not lost to "it ended: wait"
         if safe or now < self._next or service.quit_requested or self._closed.is_set() or not self.wanted():
             return
         try:
@@ -738,11 +742,10 @@ class Linker(Protector):
     def wanted(self) -> bool:
         return bool(link_store.paired(self.service.data_dir))
 
-    def tick(self) -> None:
+    def look_again(self) -> None:
         version = link_store.version(self.service.data_dir)
         if version != self._version:  # a device was paired or removed: start the receiver now, if it is wanted
             self._version, self._next, self._failures = version, 0.0, 0
-        super().tick()
 
 
 class Missioner(Protector):
@@ -763,10 +766,12 @@ class Missioner(Protector):
     def wanted(self) -> bool:
         return missions_store.runnable(self.service.data_dir)
 
-    def tick(self) -> None:
+    def look_again(self) -> None:
         version = missions_store.version(self.service.data_dir)
         if version != self._version:  # a card was queued, continued or stopped: look again now
             self._version, self._next, self._failures = version, 0.0, 0
+
+    def tick(self) -> None:
         super().tick()
         self.service.report_missions()
 
