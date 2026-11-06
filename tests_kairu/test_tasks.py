@@ -158,9 +158,22 @@ def test_a_rename_in_a_subfolder_stays_inside(folder):
     assert new == os.path.join("sub", "b.txt") and (folder / new).exists()
 
 
-def test_a_whole_path_inside_the_folder_is_fine(folder):
+def test_a_whole_path_inside_the_folder_is_fine_if_it_has_no_colon(folder):
+    """Linux: a whole path has no ":", and it is fine inside. Windows: every whole path has one, so names are relative."""
     (folder / "a.txt").write_text("x")
-    assert fence.rename(folder, str(folder / "a.txt"), "b.txt")[1] == "b.txt"
+    whole = str(folder / "a.txt")
+    if ":" in whole:
+        with pytest.raises(fence.OutsideFolder):
+            fence.rename(folder, whole, "b.txt")
+        assert (folder / "a.txt").exists()
+    else:
+        assert fence.rename(folder, whole, "b.txt")[1] == "b.txt"
+
+
+@pytest.mark.parametrize("name", ["b:c.txt", "a.txt:hidden", "C:\\x.txt", "C:x.txt", "c:/x.txt", ":", "a:", "sub/a:b.txt"])
+def test_a_name_with_a_colon_is_refused_on_every_system(folder, name):
+    with pytest.raises(fence.OutsideFolder, match="outside your work folder"):
+        fence.inside(folder, name)
 
 
 @pytest.mark.parametrize("source,target", [

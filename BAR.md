@@ -79,8 +79,9 @@ you change it, by editing `config.yaml` and restarting Guardian; no Kairu action
 monitors watch, because monitors never act.
 
 **The fence.** The real path is resolved first, and anything outside the folder is refused: `..`, symlinks and junctions that
-lead out, other drives. Names Windows would treat as something else (`CON`, `a.txt:hidden`, a trailing dot) are refused too.
-Nothing is overwritten. `files.read` and `files.summarize` use this same fence when their code is added.
+lead out, other drives. Names Windows would treat as something else (`CON`, a trailing dot) are refused too, and so is any
+name with `:` in it, on every system. So names are relative to the work folder: "rename a.txt to b.txt", not a whole
+`C:\...` path, which is refused even when it points inside. Nothing is overwritten. `files.read` and `files.summarize` use this same fence when their code is added.
 
 ## How undo works
 

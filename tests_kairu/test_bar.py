@@ -67,10 +67,7 @@ def bar(config):
     tkinter = pytest.importorskip("tkinter")
     made = make_bar(config, core=StandInCore())
     yield made
-    try:
-        made.root.destroy()
-    except tkinter.TclError:
-        pass
+    made.close()
 
 
 def pump(bar, until, seconds=5.0):
@@ -105,9 +102,9 @@ def test_it_has_a_text_box_a_reply_line_a_red_stop_and_a_hide_button(bar):
 
 
 def test_the_show_hide_key_toggles_it_from_its_own_thread(bar):
-    threading.Thread(target=bar.toggle_from_any_thread).start()
+    bar.start_thread(bar.toggle_from_any_thread)
     pump(bar, lambda: bar.visible)
-    threading.Thread(target=bar.toggle_from_any_thread).start()
+    bar.start_thread(bar.toggle_from_any_thread)
     pump(bar, lambda: not bar.visible)
 
 
@@ -167,7 +164,7 @@ def test_the_real_core_is_used_when_none_is_given(config):
     try:
         assert isinstance(made.core, TaskCore) and made.core.approver == made.ask_approval and made.core.confirmer == made.ask_confirmation
     finally:
-        made.root.destroy()
+        made.close()
 
 
 # --- Stop -------------------------------------------------------------------------------------------------
@@ -209,7 +206,7 @@ def test_the_bars_stop_halts_a_running_action_in_under_1_second(program, config)
         print(f"\n  Stop in the bar -> `kairu demo` inside Guardian halted in {took:.3f} s")
         assert took < 1.0
     finally:
-        made.root.destroy()
+        made.close()
 
 
 # --- the approval card --------------------------------------------------------------------------------------
@@ -228,7 +225,7 @@ def on_a_worker(bar, ask):
             box["refused"] = str(refusal)
         box["done"] = True
 
-    threading.Thread(target=work, daemon=True).start()
+    bar.start_thread(work)  # followed, so the bar waits for it before it closes
     pump(bar, lambda: bar._answer is not None)
     return box
 
@@ -273,7 +270,7 @@ def test_a_wrong_pin_is_refused_and_says_why(bar):
 
 
 def test_a_card_nobody_answers_ends_as_a_refusal(bar, monkeypatch):
-    monkeypatch.setattr("kairu.bar.app.CARD_SECONDS", 0.05)
+    monkeypatch.setattr("kairu.bar.app.CARD_SECONDS", 0.5)  # long enough to see the card open
     box = on_a_worker(bar, lambda: bar.ask_approval(DECISION))
     pump(bar, lambda: box.get("done"))
     pump(bar, lambda: bar._answer is None)
@@ -335,6 +332,15 @@ def test_when_another_program_holds_the_key_the_bar_shows_itself_and_says_so(bar
     assert bar.visible and "taken by another program" in bar.reply_line.cget("text") and "tasks.bar_key" in bar.reply_line.cget("text")
 
 
+def test_closing_waits_for_the_bars_own_threads(bar):
+    """Tcl stops the whole program if a thread is the last to let go of a window: so close() waits for them."""
+    go = threading.Event()
+    worker = bar.start_thread(lambda: go.wait(5))
+    threading.Timer(0.3, go.set).start()
+    bar.close()
+    assert not worker.is_alive()
+
+
 def test_only_one_bar_at_a_time(tmp_path):
     from kairu.bar.app import OneBar
     first = OneBar(tmp_path)
@@ -351,7 +357,7 @@ def test_only_one_bar_at_a_time(tmp_path):
 
 @pytest.fixture
 def screen(config):
-    make_bar(config).root.destroy()
+    make_bar(config).close()
 
 
 def test_the_bar_program_stays_under_60_mb_and_ends_when_told(screen, config, config_path):

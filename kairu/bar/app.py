@@ -10,6 +10,9 @@ Stop does what `kairu stop` does. It writes the stop to Guardian's database at o
 The approval card shows a High action, its details and its tier, with a "yes" box and a PIN box. Those two are filled only
 by your own keystrokes: no code in Kairu writes into them or presses their buttons, and a test reads this code to check.
 What you type goes to GuardianClient.approve, then the boxes are emptied. Guardian decides; the bar only asks.
+
+The bar's work runs on threads of its own, and only the main thread touches the window. close() waits for those threads
+before it lets the window go: Tcl stops the whole program if a thread is the last to let go of one.
 """
 
 import argparse
@@ -42,6 +45,7 @@ class Bar:
         self.client = client or GuardianClient(cfg)
         self.core = core or TaskCore(cfg, self.client, approver=self.ask_approval, confirmer=self.ask_confirmation)
         self.busy, self.visible = False, False
+        self._threads: list[threading.Thread] = []
         self._ui: queue.SimpleQueue = queue.SimpleQueue()
         self.root = root = tk.Tk()
         root.title("Kairu bar")
@@ -88,7 +92,7 @@ class Bar:
         self._fit()
         self._take_focus()
         self.order_box.focus_force()
-        threading.Thread(target=self._say_state, daemon=True).start()
+        self.start_thread(self._say_state)
 
     def hide(self) -> None:
         self.visible = False
@@ -122,7 +126,7 @@ class Bar:
         quit_file = Path(self.cfg.data_dir) / QUIT_FILE
         if quit_file.exists():
             quit_file.unlink(missing_ok=True)
-            self.root.destroy()
+            self.close()
             return
         self.root.after(1000, self._look_for_quit)
 
@@ -156,7 +160,7 @@ class Bar:
         self.busy = True
         self.say("…")
         self._let_actions_come_to_the_front()
-        threading.Thread(target=self._work, args=(order,), daemon=True).start()
+        self.start_thread(self._work, order)
 
     def _work(self, order: str) -> None:
         try:
@@ -187,7 +191,7 @@ class Bar:
             self.say(f"The stop could not be written: {error}")
             return
         self.say("Stopped everything. Safe Mode until `kairu resume`.")
-        threading.Thread(target=self._after_stop, daemon=True).start()
+        self.start_thread(self._after_stop)
 
     def _after_stop(self) -> None:
         from kairu import cli
@@ -301,6 +305,37 @@ class Bar:
         if key.state not in ("held", "not started") and "Windows only" not in key.state:
             self.show()
             self.say(f"{key.state}. Close it, or set tasks.bar_key in config.yaml (BAR.md).")
+
+    def start_thread(self, target, *args) -> threading.Thread:
+        """Work off the main thread, followed so close() can wait for it."""
+        self._threads = [thread for thread in self._threads if thread.is_alive()]
+        thread = threading.Thread(target=target, args=args, daemon=True)
+        self._threads.append(thread)
+        thread.start()
+        return thread
+
+    def close(self, seconds: float = 5.0) -> None:
+        """Let the window go, once the bar's own threads have ended (each gets up to `seconds`)."""
+        for thread in self._threads:
+            while thread.is_alive() and seconds > 0:  # the window keeps answering meanwhile, so a card can still close
+                thread.join(0.05)
+                seconds -= 0.05
+                try:
+                    self._drain_once()
+                    self.root.update()
+                except self.tk.TclError:
+                    break
+        try:
+            self.root.destroy()
+        except self.tk.TclError:
+            pass
+
+    def _drain_once(self) -> None:
+        while True:
+            try:
+                self._ui.get_nowait()()
+            except queue.Empty:
+                return
 
     def run(self) -> None:
         self.root.mainloop()

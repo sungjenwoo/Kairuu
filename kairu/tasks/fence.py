@@ -2,8 +2,10 @@
 
 Guardian hands the folder to a file skill as a supplied argument, like data_dir, so a request can never set or change
 it. A path is taken apart only after resolving its real location: anything outside the folder is refused, including
-"..", symlinks and junctions that lead out, and other drives. files.read and files.summarize use this same fence when
-their code is added. The word for a refusal is OutsideFolder; its text names the path you gave, never anything else.
+"..", symlinks and junctions that lead out, and other drives. A name with ":" is refused on every system: on Windows it
+is a drive or a hidden stream, and Linux would take it as a plain name. So names are relative to the folder: a whole
+Windows path is refused, even one inside it. files.read and files.summarize use this same fence when their code is added.
+The word for a refusal is OutsideFolder; its text names the path you gave, never anything else.
 """
 
 import os
@@ -36,8 +38,8 @@ def inside(folder: Path, name: str) -> Path:
             raise OutsideFolder(f"'{name}' has a name Windows would change")
         if RESERVED.fullmatch(part):
             raise OutsideFolder(f"'{name}' has a name Windows keeps for itself")
-    if re.match(r"[A-Za-z]:", name) is None and ":" in name or ":" in name[2:]:  # a drive of its own, or a hidden stream
-        raise OutsideFolder(f"'{name}' is not a plain file name")
+    if ":" in name:  # a drive, a hidden stream, or a name Windows reads as either: never, on any system
+        raise OutsideFolder(f"'{name}' is outside your work folder: a name with ':' is never taken")
     real = Path(os.path.realpath(folder / name))
     try:
         common = os.path.commonpath([str(folder), str(real)])
