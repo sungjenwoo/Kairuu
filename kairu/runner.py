@@ -29,6 +29,7 @@ from kairu import audit, safemode
 from kairu.config import ROOT
 from kairu.guardian import Action, Approval, Guardian, Refused
 from kairu.processes import ActionProcess
+from kairu.worker import REFUSED_EXIT
 
 POLL_SECONDS = 0.1
 GRACE_SECONDS = 0.3  # time to end after being asked, before the whole family is killed
@@ -39,7 +40,7 @@ class Run:
     run_id: int
     action: str
     process: ActionProcess
-    outcome: str | None = None  # finished, failed or halted
+    outcome: str | None = None  # finished, refused (the action would not do it), failed or halted
     done: threading.Event = field(default_factory=threading.Event)  # its programs are gone
     recorded: threading.Event = field(default_factory=threading.Event)  # its audit row is written, on_end has returned
 
@@ -142,7 +143,8 @@ class Runner:
             ended = [run for run in self._runs.values() if run.process.poll() is not None]
             for run in ended:
                 run.process.close()  # anything the action left running ends with it
-                run.outcome = "finished" if run.process.returncode == 0 else "failed"
+                code = run.process.returncode
+                run.outcome = "finished" if code == 0 else "refused" if code == REFUSED_EXIT else "failed"
                 del self._runs[run.run_id]
                 run.done.set()
                 self._after.put((run, {"decision": run.outcome, "exit_code": run.process.returncode}))

@@ -11,6 +11,9 @@ it for every decision over a private channel on this PC, and Guardian starts eve
 and holds Ctrl+Alt+K. `kairu guardian install` has Windows start it when you sign in, and again
 within a minute whenever it is not running. See "The Guardian program" below.
 
+An action's run ends as `finished`, `refused` (the action would not do what it was asked: exit code 3, kairu/worker.py),
+`failed` or `halted`, in the audit log and in `run_status`.
+
 Kairu does not import the voice and research prototype, and `config.yaml` switches voice and
 research off. Live web research is built (RESEARCH.md); its switch waits for you.
 

@@ -133,8 +133,34 @@ def test_a_rename_outside_the_folder_is_refused(kairu_core, work, tmp_path):
     outside.write_text("not yours")
     core = kairu_core()
     reply = core.handle(f"rename {outside} to stolen.txt")
-    assert "Not renamed" in reply and "outside your work folder" in reply and outside.exists()
-    assert "Not renamed" in core.handle("rename ../outside.txt to stolen.txt") and outside.exists()
+    assert reply.startswith("Refused:") and "outside your work folder" in reply and outside.exists()
+    assert core.handle("rename ../outside.txt to stolen.txt").startswith("Refused:") and outside.exists()
+
+
+def test_a_refused_rename_ends_as_a_refusal_in_the_audit_log_not_a_finish(kairu_core, program_with_pin, work, tmp_path):
+    outside = tmp_path / "outside.txt"
+    outside.write_text("not yours")
+    work.mkdir()
+    (work / "mine.txt").write_text("x")
+    core = kairu_core()
+    assert core.handle("rename mine.txt to also-mine.txt").startswith("Renamed")
+    assert core.handle("rename ../outside.txt to stolen.txt").startswith("Refused:")
+    ends = [row for row in audit.tail(Store(program_with_pin.data_dir), 50, kind="run")
+            if row["action"] == "files.rename" and row["decision"] != "started"]
+    assert [row["decision"] for row in ends] == ["finished", "refused"]
+    assert ends[1]["details"]["exit_code"] == 3 and outside.read_text() == "not yours"
+
+
+def test_a_name_that_is_taken_is_a_refusal_too_and_a_missing_one_is_not_done(kairu_core, program_with_pin, work):
+    work.mkdir()
+    (work / "a.txt").write_text("a")
+    (work / "b.txt").write_text("b")
+    core = kairu_core()
+    assert core.handle("rename a.txt to b.txt").startswith("Refused:") and (work / "b.txt").read_text() == "b"
+    assert core.handle("rename none.txt to c.txt").startswith("Not renamed")
+    ends = [row["decision"] for row in audit.tail(Store(program_with_pin.data_dir), 50, kind="run")
+            if row["action"] == "files.rename" and row["decision"] != "started"]
+    assert ends == ["refused", "refused"]
 
 
 def test_a_request_cannot_point_a_rename_at_another_folder(program_with_pin, tmp_path):

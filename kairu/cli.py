@@ -1392,12 +1392,12 @@ def _bar(args, cfg) -> int:
     while time.monotonic() < deadline and process.poll() is None:
         time.sleep(0.1)
     if process.returncode == app.ALREADY_RUNNING:
-        print("The bar is already running: Ctrl+Alt+Space shows and hides it.")
+        print(f"The bar is already running: Ctrl+Alt+{cfg.bar_key} shows and hides it.")
         return 0
     if process.returncode is not None:
         print(f"The bar did not start; {data_dir / app.LOG_FILE} says why.")
         return 1
-    print("The bar is running: Ctrl+Alt+Space shows and hides it.")
+    print(f"The bar is running: Ctrl+Alt+{cfg.bar_key} shows and hides it.")
     return 0
 
 

@@ -10,7 +10,8 @@ packages from PyPI into it (PyYAML, argon2-cffi, PyNaCl, segno, ddgs, pytest), r
 and prints the summary. The full test output goes to guardian-check-report.txt.
 
 During the run, some tests press Ctrl+Alt+K for you (Windows only). Do not type until it finishes.
-If your own Guardian is running, the check ends it for the tests and starts it again afterwards.
+If your own Guardian is running, the check ends it for the tests and starts it again afterwards; so too your Kairu bar,
+which holds the one-bar lock the bar's tests need.
 """
 
 import os
@@ -65,6 +66,10 @@ def main() -> int:
     paused = pause_your_guardian()
     if paused is None:
         return 1
+    bar = pause_your_bar()
+    if bar is None:
+        restart_your_guardian(paused)
+        return 1
     try:
         if sys.platform == "win32":
             print("  The Ctrl+Alt+K tests will press the keys for you: please do not type until this finishes.")
@@ -76,6 +81,7 @@ def main() -> int:
         print(f"done in {time.monotonic() - started:.0f} s")
     finally:
         restart_your_guardian(paused)
+        restart_your_bar(bar)
     REPORT.write_text(f"{platform.platform()}\n\n{tests.stdout}\n{tests.stderr}", encoding="utf-8")
     return summarize(results, tests.returncode)
 
@@ -97,6 +103,32 @@ def pause_your_guardian() -> bool | None:
         print(f"  FAILED: {answer.split(': ', 1)[1]}.")
         return None
     return False
+
+
+BAR_RUNS = ("from kairu.bar.app import OneBar; import sys, tempfile\n"
+            "one = OneBar(tempfile.mkdtemp()); print('free' if one.held is not None else 'held'); one.release()")
+
+
+def pause_your_bar() -> bool | None:
+    """Your Kairu bar, if it runs, holds the one-bar lock: end it while the tests run (it keeps nothing). True if it ran;
+    None if a bar from another folder runs, which this check cannot end."""
+    if run([venv_python(), "-c", BAR_RUNS]).stdout.strip() != "held":
+        return False
+    run([venv_python(), "-m", "kairu", "bar", "quit"])
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if run([venv_python(), "-c", BAR_RUNS]).stdout.strip() == "free":
+            print("  Your Kairu bar was running: it is ended while the tests run, and started again, hidden, after them.")
+            return True
+        time.sleep(0.5)
+    print("  FAILED: a Kairu bar from another folder is running. End it there with `kairu bar quit`, then check again.")
+    return None
+
+
+def restart_your_bar(was_running: bool | None) -> None:
+    if was_running:
+        done = run([venv_python(), "-m", "kairu", "bar", "start", "--hidden"])
+        print("  Your Kairu bar is running again (hidden)." if done.returncode == 0 else "  Your Kairu bar did not start again; run `kairu bar`.")
 
 
 def restart_your_guardian(was_running: bool) -> None:

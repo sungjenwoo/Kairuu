@@ -90,9 +90,9 @@ class GuardianClient:
         return reply
 
     def run_status(self, run_id: int) -> dict:
-        """{"outcome": None while it runs, then "finished", "failed" or "halted", ...}. Raises Refused."""
+        """{"outcome": None while it runs, then "finished", "refused", "failed" or "halted", ...}. Raises Refused."""
         reply = self._ok({"op": "run_status", "run": run_id})
-        if reply.get("outcome") not in (None, "finished", "failed", "halted"):
+        if reply.get("outcome") not in (None, "finished", "refused", "failed", "halted"):
             raise Refused("Guardian's answer could not be read")
         return reply
 
