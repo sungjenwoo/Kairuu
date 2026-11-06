@@ -1,7 +1,9 @@
 # Kairu settings. Read once at start; nothing in Kairu changes them while it runs.
 
 voice:
-  enabled: false   # speech in and out is off: Guardian refuses every voice.* action
+  enabled: false   # speech in and out is off: Guardian refuses every voice.* action; true turns on the light voice (VOICE.md)
+  # model: small-en-us  # the offline speech model `kairu voice setup` downloads: small-en-us (default) or small-en-in
+  # key: V              # Ctrl+Alt+this letter starts listening (not K, and not tasks.bar_key)
 research:
   enabled: false   # web research is off: Guardian refuses every research.* action; true turns on live search (RESEARCH.md)
 

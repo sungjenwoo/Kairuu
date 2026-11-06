@@ -13,6 +13,10 @@ What you type goes to GuardianClient.approve, then the boxes are emptied. Guardi
 
 The bar's work runs on threads of its own, and only the main thread touches the window. close() waits for those threads
 before it lets the window go: Tcl stops the whole program if a thread is the last to let go of one.
+
+With voice.enabled (VOICE.md), the bar also has a mic button, off at every start, and holds Ctrl+Alt+V: only your own click
+or keystroke switches the mic on (kairu/bar/voice.py). While the mic is on, a second line shows your words as you say them.
+The mic goes off on Stop, on every emergency stop, and when the PC locks or sleeps (kairu/bar/session_watch.py).
 """
 
 import argparse
@@ -31,7 +35,7 @@ from kairu.tasks.core import NOT_RUNNING, TaskCore
 WIDTH, HEIGHT = 560, 48
 TOP = 8
 CARD_SECONDS = 110  # a little less than Guardian's own limit on an approval
-BACKGROUND, FIELD, TEXT, QUIET, RED = "#1f2023", "#2b2d31", "#f2f3f5", "#a9adb4", "#d9363e"
+BACKGROUND, FIELD, TEXT, QUIET, RED, GREEN = "#1f2023", "#2b2d31", "#f2f3f5", "#a9adb4", "#d9363e", "#2e8b57"
 HIDDEN_FROM_THE_CARD = ("job", "ask", "source")
 QUIT_FILE, LOG_FILE, ALREADY_RUNNING = "bar.quit", "bar.log", 3
 KEY_LOOK_MS = 1500
@@ -66,12 +70,19 @@ class Bar:
         self.stop_button = tk.Button(top, text="Stop", command=self.stop, bg=RED, fg="white", activebackground=RED, relief="flat",
                                      width=5, font=small)
         self.stop_button.pack(side="right", padx=(4, 0))
+        self.voice = self.watch = self.mic_button = self.heard_line = None
+        if cfg.voice_enabled:
+            self.mic_button = tk.Button(top, text="Mic", command=self._mic_clicked, bg=FIELD, fg=QUIET, relief="flat", width=6, font=small)
+            self.mic_button.pack(side="right", padx=(4, 0))
+            self.heard_line = tk.Label(root, text="", bg=BACKGROUND, fg=TEXT, font=small, anchor="w", justify="left", wraplength=WIDTH - 14)
         self.reply_line = tk.Label(root, text="", bg=BACKGROUND, fg=QUIET, font=small, anchor="w", justify="left", wraplength=WIDTH - 14)
         self.reply_line.pack(fill="x", padx=7, pady=(0, 2))
         self.card = self._build_card(font, small)
         self._answer = None
         self._fit()
         root.withdraw()
+        if cfg.voice_enabled:
+            self._start_voice()
         if show:
             self.show()
         root.after(30, self._drain)
@@ -97,6 +108,15 @@ class Bar:
     def hide(self) -> None:
         self.visible = False
         self.root.withdraw()
+
+    def _show_quietly(self) -> None:
+        """Shown over every app, as when you say "Kairu", without taking the keyboard from the app you are in."""
+        if not self.visible:
+            self.visible = True
+            self.root.deiconify()
+        self.root.lift()
+        self.root.attributes("-topmost", True)
+        self._fit()
 
     def toggle(self) -> None:
         self.hide() if self.visible else self.show()
@@ -153,7 +173,7 @@ class Bar:
         order = self.order_box.get().strip()
         if not order:
             return
-        if self.busy:
+        if self.busy or (self.voice and self.voice.working):
             self.say("Still on the last one.")
             return
         self.order_box.delete(0, "end")
@@ -182,7 +202,7 @@ class Bar:
             ctypes.WinDLL("user32").AllowSetForegroundWindow(-1)  # ASFW_ANY
 
     def stop(self) -> None:
-        """What `kairu stop` does: every running action halts within a second, then Safe Mode."""
+        """What `kairu stop` does: every running action halts within a second, then Safe Mode. The mic goes off too."""
         from kairu import safemode
         from kairu.store import MissingDatabase, Store
         try:
@@ -191,6 +211,8 @@ class Bar:
             self.say(f"The stop could not be written: {error}")
             return
         self.say("Stopped everything. Safe Mode until `kairu resume`.")
+        if self.voice:
+            self.start_thread(self.voice.mic_off, "Stopped everything, and the mic is off. Safe Mode until `kairu resume`.")
         self.start_thread(self._after_stop)
 
     def _after_stop(self) -> None:
@@ -300,11 +322,52 @@ class Bar:
         answer = self._ask("Before I do that", text, False)
         return bool(answer) and answer["yes"].strip().lower() == "yes"
 
-    def key_problem(self, key) -> None:
+    def key_problem(self, key, setting: str = "tasks.bar_key in config.yaml (BAR.md)") -> None:
         """If another program holds the show/hide key, you would never find a hidden bar: show it, and say so."""
         if key.state not in ("held", "not started") and "Windows only" not in key.state:
             self.show()
-            self.say(f"{key.state}. Close it, or set tasks.bar_key in config.yaml (BAR.md).")
+            self.say(f"{key.state}. Close it, or set {setting}.")
+
+    # --- the mic (VOICE.md): only your own click or keystroke switches it on --------------------------------
+
+    def _start_voice(self) -> None:
+        from kairu.bar.session_watch import SessionWatch
+        from kairu.bar.voice import VoiceControl
+        from kairu.voice.link import LinkError
+        try:
+            self.voice = VoiceControl(self.cfg, self.client, self.core, _Screen(self))
+        except LinkError as error:
+            self.mic_button.configure(state="disabled")
+            self.say(f"The mic can't be used: {error}.")
+            return
+        self.watch = SessionWatch(lambda why: self.voice.mic_off(f"Mic off: {why}."))
+
+    def _mic_clicked(self) -> None:
+        """The mic button's own command: your click."""
+        if self.voice:
+            self.voice.mic_button()
+
+    def listen_key_pressed(self) -> None:
+        """Ctrl+Alt+V's own handler: your keystroke."""
+        if self.voice:
+            self.voice.listen_key()
+
+    def _mic_look(self, on: bool) -> None:
+        if not self.mic_button:
+            return
+        self.mic_button.configure(text="Mic on" if on else "Mic", bg=GREEN if on else FIELD, fg="white" if on else QUIET,
+                                  activebackground=GREEN if on else FIELD)
+        if on:
+            self.heard_line.pack(fill="x", padx=7, pady=(0, 0), before=self.reply_line)
+        else:
+            self.heard_line.configure(text="")
+            self.heard_line.pack_forget()
+        self._fit()
+
+    def _show_heard(self, text: str) -> None:
+        if self.heard_line:
+            self.heard_line.configure(text=f"\N{STUDIO MICROPHONE} {text}" if text else "")
+            self._fit()
 
     def start_thread(self, target, *args) -> threading.Thread:
         """Work off the main thread, followed so close() can wait for it."""
@@ -315,7 +378,11 @@ class Bar:
         return thread
 
     def close(self, seconds: float = 5.0) -> None:
-        """Let the window go, once the bar's own threads have ended (each gets up to `seconds`)."""
+        """Let the window go, once the bar's own threads have ended (each gets up to `seconds`). The mic goes off first."""
+        if self.voice:
+            self.voice.close()
+        if self.watch:
+            self.watch.close()
         for thread in self._threads:
             while thread.is_alive() and seconds > 0:  # the window keeps answering meanwhile, so a card can still close
                 thread.join(0.05)
@@ -339,6 +406,31 @@ class Bar:
 
     def run(self) -> None:
         self.root.mainloop()
+
+
+class _Screen:
+    """What the voice may do to the window, from its own threads: each goes through the main thread's queue."""
+
+    def __init__(self, bar: Bar):
+        self.bar = bar
+
+    def say(self, text: str) -> None:
+        self.bar._ui.put(lambda: self.bar.say(text))
+
+    def heard(self, text: str) -> None:
+        self.bar._ui.put(lambda: self.bar._show_heard(text))
+
+    def show(self) -> None:
+        self.bar._ui.put(self.bar._show_quietly)
+
+    def mic_shown(self, on: bool) -> None:
+        self.bar._ui.put(lambda: self.bar._mic_look(on))
+
+    def card_open(self) -> bool:
+        return self.bar._answer is not None
+
+    def busy(self) -> bool:
+        return self.bar.busy
 
 
 class OneBar:
@@ -389,14 +481,21 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"kairu bar: no window could be made ({error})", file=sys.stderr, flush=True)
                 return 1
             time.sleep(0.5)
-    from kairu.bar.hotkey import ShowHideKey
+    from kairu.bar.hotkey import LISTEN_ID, ShowHideKey
     key = ShowHideKey(bar.toggle_from_any_thread, cfg.bar_key)
     key.start()
     bar.root.after(KEY_LOOK_MS, lambda: bar.key_problem(key))
+    listen = None
+    if bar.voice:
+        listen = ShowHideKey(bar.listen_key_pressed, cfg.voice_key, LISTEN_ID)
+        listen.start()
+        bar.root.after(KEY_LOOK_MS + 200, lambda: bar.key_problem(listen, "voice.key in config.yaml (VOICE.md)"))
     try:
         bar.run()
     finally:
         key.close()
+        if listen:
+            listen.close()
     return 0
 
 

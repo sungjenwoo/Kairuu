@@ -1,0 +1,109 @@
+"""voice.listen, the Guardian action that hears you: the microphone, the small offline model, and the voice link to the bar.
+
+Guardian starts it (kairu/executors.py) when you switch the mic on in the Kairu bar, and an emergency stop ends it with
+everything it started. It first says hello to the bar with the session token the bar gave for it, and opens the
+microphone only once the bar accepts that token: started any other way, it hears nothing and ends.
+
+It never runs anything itself. It tells the bar what it heard (kairu/voice/hearing.py) and the bar hands each order to the
+task core, which sends each step to Guardian. The one thing it does itself is "Kairu, stop": the same emergency stop as
+Ctrl+Alt+K and the bar's Stop button, written straight to Guardian's database, which ends every action, this one too.
+
+Sound stays in memory, a tenth of a second at a time; no sound and no words are written anywhere. While Kairu speaks, the
+bar says "paused", and this hears silence instead of the microphone.
+"""
+
+import array
+import os
+import sys
+
+from kairu.voice import link, mic as microphone, models
+from kairu.worker import FAILED, REFUSED
+
+QUIET_CHUNKS = 30  # 3 seconds of a microphone that sends nothing at all
+QUIET_LEVEL = 2  # samples never above this: the microphone is off, at 0 % or blocked
+SILENT_MIC = ("The microphone sends only silence. Check it is on and its volume is up (Settings > System > Sound > Input), "
+              "and that Windows lets desktop apps use it.")
+
+
+def main(session: str, data_dir: str, voice_model: str):
+    try:
+        line = link.connect(data_dir)
+    except link.LinkError as error:
+        print(f"voice.listen: {error}; the mic stays off", file=sys.stderr, flush=True)
+        return REFUSED
+    try:
+        try:
+            line.send({"hello": session, "pid": os.getpid()})
+            accepted = line.receive().get("ok") is True
+        except link.LinkError:
+            accepted = False
+        if not accepted:
+            print("voice.listen: the Kairu bar did not switch this mic on; it stays off", file=sys.stderr, flush=True)
+            return REFUSED
+        return _listen(line, data_dir, voice_model)
+    except link.LinkError as error:
+        print(f"voice.listen: {error}; the mic is off", file=sys.stderr, flush=True)
+        return None
+    finally:
+        line.close()
+
+
+def _tell(line, events: list[dict], **state) -> dict:
+    line.send({"events": events, **state})
+    return line.receive()
+
+
+def _listen(line, data_dir: str, voice_model: str):
+    try:
+        place = models.ready(data_dir, voice_model)
+    except (models.NotSetUp, KeyError) as error:
+        _tell(line, [{"problem": f"Voice is not ready: {error}."}])
+        return FAILED
+    import vosk
+    vosk.SetLogLevel(-1)
+    from kairu.voice.hearing import Hearing
+    hearing = Hearing(vosk.Model(str(place)))
+    try:
+        mic = microphone.open_mic()
+    except microphone.MicProblem as error:
+        _tell(line, [{"problem": str(error)}])
+        return FAILED
+    try:
+        return _hear(line, hearing, mic, data_dir)
+    finally:
+        mic.close()
+
+
+def _hear(line, hearing, mic, data_dir: str):
+    events, paused, loudest, chunks = [{"ready": True}], False, 0, 0
+    while True:
+        reply = _tell(line, events, talking=hearing.talking, session=hearing.session)
+        if reply.get("end"):
+            return None
+        paused = bool(reply.get("paused"))
+        events = hearing.start_session() if reply.get("session") and not hearing.session else []
+        try:
+            sound = mic.read()
+        except microphone.MicProblem as error:
+            _tell(line, events + [{"problem": str(error)}])
+            return FAILED
+        if chunks < QUIET_CHUNKS:
+            chunks += 1
+            loudest = max(loudest, max(map(abs, array.array("h", sound)), default=0))
+            if chunks == QUIET_CHUNKS and loudest <= QUIET_LEVEL:
+                events.append({"problem": SILENT_MIC, "soft": True})
+        if paused:
+            sound = bytes(len(sound))  # Kairu is speaking: it hears silence, never itself
+        heard = hearing.feed(sound)
+        events += heard
+        if any("stop" in event for event in heard):
+            _emergency_stop(data_dir)
+            line.send({"events": events, "talking": False, "session": False})
+            return None
+
+
+def _emergency_stop(data_dir: str) -> None:
+    """The same stop as Ctrl+Alt+K and the bar's Stop: every action halts, Safe Mode until `kairu resume`."""
+    from kairu import safemode
+    from kairu.store import Store
+    safemode.emergency_stop(Store(data_dir), "Kairu, stop (voice)")

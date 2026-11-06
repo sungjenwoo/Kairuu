@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "kairu"
 version = "0.0.1"
-description = "Kairu: the Guardian safety core (policy tiers, approvals with a PIN, emergency stop, Safe Mode, hash-chained audit log), protection, Kairu Link and the brain"
+description = "Kairu: the Guardian safety core (policy tiers, approvals with a PIN, emergency stop, Safe Mode, hash-chained audit log), protection, Kairu Link, the brain, the bar and the light voice"
 requires-python = ">=3.12"
 dependencies = [
     "PyYAML>=6",        # reads policy.yaml and config.yaml
@@ -23,6 +23,12 @@ dependencies = [
     # on disk, wheels for Windows and Linux). Only research.web_search's own process loads it, never the Guardian program.
     # Held below 10 because Kairu uses its DuckDuckGo engine directly (a test checks that part still fits).
     "ddgs>=9.16,<10",
+    # Light voice (Sprint Day 2, VOICE.md): offline speech-to-text. Python has none, and the voice must never leave the PC.
+    # Vosk (Apache 2.0) runs Kaldi's small models on the CPU with no account, key or network; wheels for Windows and Linux
+    # (about 14 MB, with cffi, requests, tqdm, srt and websockets beside it). Its grammar mode is how "Kairu" is heard.
+    # Only voice.listen's own process loads it, never the Guardian program or the bar. No audio-capture package: the
+    # microphone is read with Windows' own waveIn functions through ctypes, and the answers use Windows' own voice (SAPI).
+    "vosk>=0.3.45,<0.4",
 ]
 
 [project.optional-dependencies]
@@ -33,7 +39,7 @@ kairu = "kairu.cli:main"
 kairu-link-test = "kairu.link.testclient:main"  # a stand-in phone for pairing and sending (standard library only)
 
 [tool.setuptools]
-packages = ["kairu", "kairu.protect", "kairu.link", "kairu.brain", "kairu.missions", "kairu.research", "kairu.tasks", "kairu.bar"]  # only Kairu; the voice prototype, where present, is not part of this package
+packages = ["kairu", "kairu.protect", "kairu.link", "kairu.brain", "kairu.missions", "kairu.research", "kairu.tasks", "kairu.bar", "kairu.voice"]  # only Kairu; the voice prototype, where present, is not part of this package
 
 [tool.pytest.ini_options]  # used where there is no pytest.ini (the voice prototype's branches have one)
 testpaths = ["tests_kairu"]

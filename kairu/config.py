@@ -23,6 +23,10 @@ tasks.work_folder (BAR.md): the only folder Kairu's file skills may touch. Defau
 on first use. Guardian hands it to them itself, so a request can never set it; only you change it, here, and restart Guardian.
 tasks.bar_key: the letter for Ctrl+Alt+letter that shows and hides the Kairu bar, if another program holds Ctrl+Alt+Space.
 It can never be K, Guardian's emergency stop.
+
+voice (VOICE.md): enabled switches speech in and out on; voice.model is the small offline model Kairu hears with
+(small-en-us or small-en-in; `kairu voice setup` downloads it); voice.key is the letter for Ctrl+Alt+letter that starts
+listening (V; never K, and not the bar's own letter).
 """
 
 import os
@@ -38,6 +42,7 @@ FEATURES = ("voice", "research")
 DEFAULT_RELAY = "https://ntfy.sh"
 RELAY = re.compile(r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*")  # scheme, host, port, path; nothing else
 PROVIDER_NAMES = ("groq", "cloudflare", "openrouter")  # kairu/brain/providers.py describes each
+VOICE_MODELS = ("small-en-us", "small-en-in")  # kairu/voice/models.py describes each; the first is the default
 MODEL = re.compile(r"[A-Za-z0-9@._:/-]{1,100}")
 MISSION_LIMITS = {  # setting -> (default, lowest, highest)
     "max_hours": (4, 0.001, 12),
@@ -73,6 +78,8 @@ class Config:
     brain_models: tuple[tuple[str, str], ...] = ()
     tasks_work_folder: Path | None = None  # None: Kairu-files in your user folder
     bar_key: str = "Space"
+    voice_model: str = "small-en-us"
+    voice_key: str = "V"
 
     @property
     def work_folder(self) -> Path:
@@ -161,8 +168,24 @@ def load(path: Path | None = None) -> Config:
         mission_max_celsius=limits["max_celsius"],
         tasks_work_folder=_work_folder(path, raw.get("tasks")),
         bar_key=_bar_key(path, raw.get("tasks")),
+        **_voice(path, raw.get("voice"), _bar_key(path, raw.get("tasks"))),
         **brain,
     )
+
+
+def _voice(path, section, bar_key: str) -> dict:
+    section = section or {}
+    if set(section) - {"enabled", "model", "key"}:
+        raise ConfigError(f"{path}: voice takes only enabled, model and key")
+    model = section.get("model", VOICE_MODELS[0])
+    if model not in VOICE_MODELS:
+        raise ConfigError(f"{path}: voice.model must be one of {', '.join(VOICE_MODELS)}")
+    key = section.get("key", "V")
+    if not (isinstance(key, str) and re.fullmatch(r"[A-JL-Za-jl-z]", key)):
+        raise ConfigError(f"{path}: voice.key must be one letter, not K (Ctrl+Alt+K is the emergency stop)")
+    if key.upper() == bar_key.upper():
+        raise ConfigError(f"{path}: voice.key and tasks.bar_key must be different letters")
+    return {"voice_model": model, "voice_key": key.upper()}
 
 
 def _bar_key(path, section) -> str:

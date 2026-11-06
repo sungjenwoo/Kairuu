@@ -85,6 +85,10 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     "system.sleep": Executor("kairu.tasks.actions:sleep", _takes(job=str), ("data_dir",)),
     "system.restart": Executor("kairu.tasks.actions:restart", _takes(job=str), ("data_dir",)),
     "system.shutdown": Executor("kairu.tasks.actions:shutdown", _takes(job=str), ("data_dir",)),
+    # Light voice (Sprint Day 2, VOICE.md): the model comes from Guardian's config.yaml, never from a request; the listener
+    # opens the mic only for the session token of a mic you switched on in the bar
+    "voice.listen": Executor("kairu.voice.listen:main", _takes(session=str), ("data_dir", "voice_model"), single=True),
+    "voice.speak": Executor("kairu.voice.speak:main", _takes(text=str), single=True),
 })
 
 _KINDS = {str: "text", float: "a number", bool: "true or false"}

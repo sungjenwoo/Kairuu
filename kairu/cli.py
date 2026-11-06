@@ -59,6 +59,10 @@ The Kairu bar (Sprint Day 1, BAR.md): typed orders in a small floating bar; Guar
   kairu bar quit                   end it; Guardian and running actions carry on
   kairu bar install | uninstall    start it, hidden, when you sign in (Task Scheduler)
 
+Kairu's light voice (Sprint Day 2, VOICE.md): the mic button in the bar, "Kairu" or Ctrl+Alt+V; Guardian decides every step.
+  kairu voice setup [--model M]    download the small offline speech model (alphacephei.com, SHA-256 checked); you run it
+  kairu voice status               the voice switch, the model, the key, and Windows' microphone setting
+
 Requests, approvals, actions, resume, the PIN and re-anchoring go to the Guardian program over its
 private channel (kairu/client.py); if it is not running, they are refused. Guardian starts every
 action itself and holds Ctrl+Alt+K. `kairu stop` needs only the database, so it works without Guardian.
@@ -188,6 +192,12 @@ def _parser() -> argparse.ArgumentParser:
     bar = commands.add_parser("bar", help="the Kairu bar: typed orders in a small floating bar")
     bar.add_argument("bar_command", nargs="?", default="start", choices=("start", "quit", "install", "uninstall"))
     bar.add_argument("--hidden", action="store_true", help="start it without showing it; Ctrl+Alt+Space shows it")
+    voice = commands.add_parser("voice", help="Kairu's light voice: the offline speech model").add_subparsers(
+        dest="voice_command", required=True)
+    from kairu.config import VOICE_MODELS
+    setup = voice.add_parser("setup", help="download the small offline speech model from alphacephei.com, check its SHA-256")
+    setup.add_argument("--model", choices=VOICE_MODELS, help="which model (default: voice.model in config.yaml)")
+    voice.add_parser("status", help="the voice switch, the model, the key, and Windows' microphone setting")
     commands.add_parser("usage", help="each free provider's questions today, its free limit, and every switch")
     provider = commands.add_parser("provider", help="the free AI providers").add_subparsers(
         dest="provider_command", required=True)
@@ -1401,6 +1411,37 @@ def _bar(args, cfg) -> int:
     return 0
 
 
+def _voice(args, cfg) -> int:
+    """`kairu voice setup` (you run it; never a Kairu action) and `kairu voice status`."""
+    from kairu.voice import models
+    key = args.model if args.voice_command == "setup" and args.model else cfg.voice_model
+    model = models.MODELS[key]
+    if args.voice_command == "setup":
+        try:
+            place = models.setup(cfg.data_dir, key)
+        except models.SetupError as error:
+            print(f"Not set up: {error}.")
+            return 1
+        print(f"Ready: {model.name} ({model.language}) in {place}.")
+        if key != cfg.voice_model:
+            print(f"To use it, set voice.model: {key} in config.yaml, then restart Guardian.")
+        if not cfg.voice_enabled:
+            print("Voice is still off: set voice.enabled: true in config.yaml, restart Guardian, then `kairu bar quit` and `kairu bar`.")
+        return 0
+    try:
+        place = f"set up in {models.ready(cfg.data_dir, key)}"
+    except models.NotSetUp:
+        place = "not set up (`kairu voice setup`)"
+    from kairu.voice import mic
+    blocked = mic.privacy_problem() if sys.platform == "win32" else "Windows only"
+    print("Kairu voice")
+    print(f"  voice:  {'on' if cfg.voice_enabled else 'off (voice.enabled: false in config.yaml)'}")
+    print(f"  model:  {key}, {model.name} ({model.language}, {model.mib:.1f} MiB): {place}")
+    print(f"  key:    Ctrl+Alt+{cfg.voice_key} starts listening; the mic button in the bar switches the mic on and off")
+    print(f"  mic:    {blocked or 'Windows lets desktop apps use the microphone'}")
+    return 0
+
+
 def _usage(args, cfg) -> int:
     from kairu.brain import usage
     for line in usage.report(cfg.data_dir, cfg.brain_settings()):
@@ -1652,4 +1693,4 @@ def _mission_continue(cfg, card) -> int:
 COMMANDS = {"guardian": _guardian, "status": _status, "resume": _resume, "pin": _pin, "request": _request,
             "audit": _audit, "demo": _demo, "hotkey": _hotkey, "alerts": _alerts, "protect": _protect,
             "deadline": _deadline, "device": _device, "link": _link, "mission-mode": _mission_mode,
-            "ask": _ask, "usage": _usage, "provider": _provider, "mission": _mission, "bar": _bar}
+            "ask": _ask, "usage": _usage, "provider": _provider, "mission": _mission, "bar": _bar, "voice": _voice}
