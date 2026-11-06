@@ -119,6 +119,38 @@ actions:
     tier: Low
     description: Delete a Mission Card that is not running
 
+  # Low: the Kairu bar's skills (Sprint Day 1, BAR.md). Your orders are your own words, so all of these keep only a hash.
+  apps.list_open:
+    tier: Low
+    read_only: true
+    private: true
+    description: Say which apps have windows open on this PC, with their titles
+  apps.open:
+    tier: Low
+    private: true
+    description: Open an app by name, only one found in your Start Menu shortcuts or App Paths; never a typed path or command line
+  apps.arrange:
+    tier: Low
+    private: true
+    description: Put an app's window on the left or right half, maximize it, minimize it or bring it to the front
+  system.volume:
+    tier: Low
+    private: true
+    description: Set the sound volume, or mute it
+  system.brightness:
+    tier: Low
+    private: true
+    description: Set the brightness of the built-in screen
+  system.status:
+    tier: Low
+    read_only: true
+    private: true
+    description: Say the free memory, the battery, the processor's load and what uses the most memory
+  system.lock:
+    tier: Low
+    private: true
+    description: Lock this PC
+
   # Medium
   files.write:
     tier: Medium
@@ -136,6 +168,22 @@ actions:
     feature: research
     private: true
     description: Read a web page's text; the address leaves this PC
+  files.rename:
+    tier: Medium
+    private: true
+    description: Rename a file inside your work folder (tasks.work_folder); it overwrites nothing and can be undone
+  task.undo:
+    tier: Medium
+    private: true
+    description: Reverse the newest change that can be undone, and say what was undone
+  apps.close:
+    tier: Medium
+    private: true
+    description: Ask an app's windows to close, politely; it never kills a program
+  system.wifi:
+    tier: Medium
+    private: true
+    description: Turn Wi-Fi on or off; while it is off, your phone cannot reach this PC
 
   # High
   files.delete:
@@ -166,6 +214,18 @@ actions:
   provider.add:
     tier: High
     description: Save a free AI provider's key on this PC, sealed; it goes only to that provider and is never shown
+  system.sleep:
+    tier: High
+    private: true
+    description: Put this PC to sleep
+  system.restart:
+    tier: High
+    private: true
+    description: Restart this PC; whatever is open and unsaved may be lost
+  system.shutdown:
+    tier: High
+    private: true
+    description: Shut this PC down; whatever is open and unsaved may be lost
 
   # Critical (Master Plan v2.0: money, banking and security settings are always blocked)
   money.spend:

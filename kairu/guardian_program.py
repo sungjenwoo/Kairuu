@@ -232,7 +232,7 @@ class Service:
                 "gmail_seconds": cfg.protect_gmail_seconds, "relay": cfg.link_relay,
                 "max_hours": cfg.mission_max_hours, "cpu_percent": cfg.mission_cpu_percent,
                 "cpu_minutes": cfg.mission_cpu_minutes, "max_celsius": cfg.mission_max_celsius,
-                "brain": cfg.brain_settings()}
+                "brain": cfg.brain_settings(), "work_folder": str(cfg.work_folder)}
 
     def close(self, why: str = "Guardian quit") -> None:
         """End every action still running, with all its programs."""

@@ -18,6 +18,11 @@ provider that does not train on prompts without asking you; false makes every cl
 PIN (option B). Without a brain section it is false: Kairu fails closed. providers is the order Kairu tries
 them in; daily_cap, if more than 0, is how many cloud questions a day you allow (ADR-006: none unless you set
 one); models replaces a provider's model, only if it retires the one Kairu uses.
+
+tasks.work_folder (BAR.md): the only folder Kairu's file skills may touch. Default: Kairu-files in your user folder, made
+on first use. Guardian hands it to them itself, so a request can never set it; only you change it, here, and restart Guardian.
+tasks.bar_key: the letter for Ctrl+Alt+letter that shows and hides the Kairu bar, if another program holds Ctrl+Alt+Space.
+It can never be K, Guardian's emergency stop.
 """
 
 import os
@@ -66,6 +71,12 @@ class Config:
     brain_providers: tuple[str, ...] = PROVIDER_NAMES
     brain_daily_cap: int = 0
     brain_models: tuple[tuple[str, str], ...] = ()
+    tasks_work_folder: Path | None = None  # None: Kairu-files in your user folder
+    bar_key: str = "Space"
+
+    @property
+    def work_folder(self) -> Path:
+        return self.tasks_work_folder or Path.home() / "Kairu-files"
 
     def brain_settings(self) -> dict:
         """What the brain's actions get from Guardian's own config.yaml (never from a request)."""
@@ -88,7 +99,7 @@ def load(path: Path | None = None) -> Config:
         raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     if not isinstance(raw, dict):
         raise ConfigError(f"{path}: expected sections voice, research, guardian, protect, link, mission_mode and brain")
-    unknown = set(raw) - {*FEATURES, "guardian", "protect", "link", "mission_mode", "brain"}
+    unknown = set(raw) - {*FEATURES, "guardian", "protect", "link", "mission_mode", "brain", "tasks"}
     if unknown:
         raise ConfigError(f"{path}: unknown section(s) {', '.join(sorted(unknown))}")
 
@@ -148,8 +159,29 @@ def load(path: Path | None = None) -> Config:
         mission_cpu_percent=limits["cpu_percent"],
         mission_cpu_minutes=limits["cpu_minutes"],
         mission_max_celsius=limits["max_celsius"],
+        tasks_work_folder=_work_folder(path, raw.get("tasks")),
+        bar_key=_bar_key(path, raw.get("tasks")),
         **brain,
     )
+
+
+def _bar_key(path, section) -> str:
+    key = (section or {}).get("bar_key", "Space")
+    if key != "Space" and not (isinstance(key, str) and re.fullmatch(r"[A-JL-Za-jl-z]", key)):
+        raise ConfigError(f"{path}: tasks.bar_key must be one letter, not K (Ctrl+Alt+K is the emergency stop), or Space")
+    return key
+
+
+def _work_folder(path, section) -> Path | None:
+    section = section or {}
+    if not isinstance(section, dict) or set(section) - {"work_folder", "bar_key"}:
+        raise ConfigError(f"{path}: tasks takes only work_folder and bar_key")
+    folder = section.get("work_folder")
+    if folder is None:
+        return None
+    if not isinstance(folder, str) or not os.path.isabs(os.path.expanduser(os.path.expandvars(folder))):
+        raise ConfigError(f"{path}: tasks.work_folder must be a whole path, such as %USERPROFILE%\\Kairu-files")
+    return Path(os.path.expanduser(os.path.expandvars(folder)))
 
 
 def _brain(path, section) -> dict:

@@ -8,6 +8,8 @@ from kairu.policy import Tier
 from tests_kairu.helpers import PIN, POLICY
 
 RULES = policy.load(POLICY).rules
+BAR_SKILLS = ("apps.list_open", "apps.open", "apps.close", "apps.arrange", "files.rename", "task.undo", "system.volume",
+              "system.brightness", "system.wifi", "system.status", "system.lock", "system.sleep", "system.restart", "system.shutdown")
 
 
 @pytest.mark.parametrize("name,tier", [
@@ -22,7 +24,7 @@ def test_phase_b_actions_have_the_planned_tiers(name, tier):
 def test_your_words_are_kept_as_a_hash_wherever_they_are_details():
     assert {name for name, rule in RULES.items() if rule.private} == {"brain.ask", "brain.send_private", "mission.create",
                                                                        "link.send", "research.web_search",
-                                                                       "research.web_read"}
+                                                                       "research.web_read", *BAR_SKILLS}
 
 
 def test_every_action_guardian_can_run_is_in_the_policy():

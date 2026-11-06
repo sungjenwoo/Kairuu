@@ -28,6 +28,11 @@ brain:                  # Kairu's brain (BRAIN.md): the Model Gateway, free clou
   # models:             # only if a provider retires the model Kairu uses: the model to use instead
   #   groq: openai/gpt-oss-120b
 
+tasks:                  # the Kairu bar's tasks (BAR.md)
+  # work_folder: D:/KairuFiles  # the only folder Kairu may rename files in; by default Kairu-files in your user folder.
+                        # Only you change it, here, and restart Guardian; no Kairu action can
+  # bar_key: Q          # if another program holds Ctrl+Alt+Space: Ctrl+Alt+this letter shows and hides the bar (not K)
+
 guardian:
   policy: policy.yaml   # relative to this file
   data_dir: data        # guardian.db (audit log, Safe Mode, PIN hash) and audit.anchor go here; relative to this file

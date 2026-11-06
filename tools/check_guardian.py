@@ -1,4 +1,4 @@
-"""One command to install Kairu (Guardian, protection, Kairu Link, the brain, research) and run all its tests, with a short summary.
+"""One command to install Kairu (Guardian, protection, Kairu Link, the brain, research, the bar) and run all its tests, with a short summary.
 
 On Windows (PowerShell or Command Prompt), in the project folder:
     py -3.12 tools\\check_guardian.py
