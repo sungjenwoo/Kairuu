@@ -150,9 +150,9 @@ class TaskCore:
             if granted is None:
                 return False, "Not done: you refused it."
         outcome = self._run(action, granted, STEP_SECONDS)
+        reply = TaskStore(self.cfg.data_dir).take_reply(job) if outcome in ("finished", "refused", "failed") else None
         if outcome != "finished":
-            return False, _ended(step.action, outcome)
-        reply = TaskStore(self.cfg.data_dir).take_reply(job)
+            return False, reply.text if reply else _ended(step.action, outcome)
         if reply is None:
             return False, f"{step.action} said nothing; Guardian's log says why."
         return reply.ok, reply.text
@@ -220,4 +220,6 @@ def _ended(what: str, outcome: str) -> str:
         return f"{what} took too long, so I stopped it."
     if outcome.startswith("refused: "):
         return f"Guardian refused {what}: {outcome[9:].rstrip('.')}."
+    if outcome == "refused":
+        return f"{what} was refused."
     return f"{what} failed; Guardian's log says why."

@@ -11,3 +11,19 @@ def stubborn(seconds: float, heartbeat: str, quiet: bool = True) -> None:
     if sys.platform != "win32":  # on Windows, ending a process is never polite: it cannot be ignored
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
     demo.count(seconds, heartbeat, quiet)
+
+
+def refuses():
+    """An action that would not do what it was asked."""
+    from kairu.worker import REFUSED
+    return REFUSED
+
+
+def fails():
+    """An action that tried and could not."""
+    from kairu.worker import FAILED
+    return FAILED
+
+
+def says_nothing():
+    return None

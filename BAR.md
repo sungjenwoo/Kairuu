@@ -64,6 +64,10 @@ It says `Safe Mode` and refuses in Safe Mode, and `Guardian is not running` if G
 **No Critical skill exists.** At load, a skill whose action is missing from `policy.yaml` or is Critical is refused, and a test
 proves it. Bluetooth answers "not yet".
 
+**A refusal is a refusal.** When a skill won't do what you asked (a name outside your work folder, a name that is taken, a
+Store app it can't open), its reply starts with what it refused, and Guardian's audit log records the run as `refused`, not as a
+normal finish. A skill that tried and could not is recorded as `failed`.
+
 **Several orders in one line** run in order, one step each: "open Notepad and set volume to 20". If a step isn't done, the
 ones after it don't run, and the line says so.
 
@@ -126,6 +130,11 @@ In your Guardian folder, with the bar running:
 It lists every skill with its tier, then walks you through 8 steps, checking Windows and the audit log, and prints a PASS or
 FAIL line for each. `--step N` runs one again. You type the orders in the bar, and your own `yes` and PIN. It puts your volume
 and brightness back afterwards. Please send me its output and `kairu audit show -n 80`.
+
+It asks for one order at a time and waits until that order reaches Guardian, however long you take, reminding you each
+minute. If you type an order into its own window instead of the bar, it says so at once, and that typing never becomes the
+answer to one of its questions. (The first gate run, 6 Nov, failed steps 2 and 4 this way: one order went into the gate's
+window, and the gate had stopped waiting for another before it was typed.)
 
 ## Not built yet, and known limits
 

@@ -10,6 +10,7 @@ import sys
 
 from kairu.tasks import fence, pc
 from kairu.tasks.store import TaskStore
+from kairu.worker import FAILED, REFUSED
 
 JOB = re.compile(r"[0-9a-f]{16}")
 MOST_SHOWN = 8
@@ -25,14 +26,23 @@ def _say(data_dir: str, job: str, ok: bool, text: str) -> None:
     TaskStore(data_dir).put_reply(job, ok, text)
 
 
-def _guarded(data_dir: str, job: str, work) -> None:
-    """Run the skill and say what came of it. Only a short label ever comes from a failure."""
+def _guarded(data_dir: str, job: str, work):
+    """Run the skill and say what came of it. Only a short label ever comes from a failure.
+
+    A refusal ends as REFUSED and a failure as FAILED (kairu/worker.py), so Guardian's audit log tells them from a finish.
+    """
     try:
         _say(data_dir, job, True, work(pc.backend()))
-    except (pc.NotOnThisSystem, pc.PcProblem) as problem:
+    except pc.PcProblem as problem:
         _say(data_dir, job, False, f"{str(problem)[:1].upper()}{str(problem)[1:]}.")
+        return FAILED
+    except pc.NotOnThisSystem as problem:
+        _say(data_dir, job, False, f"{str(problem)[:1].upper()}{str(problem)[1:]}.")
+        return REFUSED
     except Refusal as refusal:
         _say(data_dir, job, False, str(refusal))
+        return REFUSED
+    return None
 
 
 class Refusal(Exception):
@@ -51,7 +61,7 @@ def list_open(data_dir: str, job: str) -> None:
         names = [f"{app} ({_short(title)})" for app, title in list(shown.items())[:MOST_SHOWN]]
         more = len(shown) - MOST_SHOWN
         return "Open: " + ", ".join(names) + (f", and {more} more." if more > 0 else ".")
-    _guarded(data_dir, job, work)
+    return _guarded(data_dir, job, work)
 
 
 def _short(title: str, most: int = 28) -> str:
@@ -66,13 +76,15 @@ def rename(data_dir: str, job: str, old: str, new: str, work_folder: str) -> Non
         folder = fence.work_folder(work_folder)
         try:
             was, now = fence.rename(folder, old, new)
-        except (fence.OutsideFolder, FileNotFoundError, FileExistsError) as problem:
+        except (fence.OutsideFolder, FileExistsError) as problem:  # the fence, or a name that is taken: Kairu refuses
+            raise Refusal(f"Refused: {problem}.") from None
+        except FileNotFoundError as problem:
             raise Refusal(f"Not renamed: {problem}.") from None
         except OSError as error:
             raise Refusal(f"Not renamed: Windows refused it ({type(error).__name__}).") from None
         TaskStore(data_dir).remember("rename", {"old": was, "new": now})
         return f"Renamed {was} to {now}."
-    _guarded(data_dir, job, work)
+    return _guarded(data_dir, job, work)
 
 
 def undo(data_dir: str, job: str, work_folder: str) -> None:
@@ -86,12 +98,14 @@ def undo(data_dir: str, job: str, work_folder: str) -> None:
             raise Refusal("That change can't be undone.")
         try:
             fence.rename(fence.work_folder(work_folder), entry.detail["new"], entry.detail["old"])
-        except (fence.OutsideFolder, FileNotFoundError, FileExistsError) as problem:
+        except (fence.OutsideFolder, FileExistsError) as problem:
+            raise Refusal(f"Refused to undo the rename of {entry.detail['old']}: {problem}.") from None
+        except FileNotFoundError as problem:
             raise Refusal(f"I couldn't undo the rename of {entry.detail['old']}: {problem}.") from None
         except OSError as error:
             raise Refusal(f"I couldn't undo the rename of {entry.detail['old']} ({type(error).__name__}).") from None
         return f"Undone: {entry.detail['new']} is {entry.detail['old']} again."
-    _guarded(data_dir, job, work)
+    return _guarded(data_dir, job, work)
 
 
 # --- apps and windows --------------------------------------------------------------------------------
@@ -117,7 +131,7 @@ def open_app(data_dir: str, job: str, name: str) -> None:
             raise Refusal(f"Kairu doesn't open {name}: security settings stay yours.")
         system.launch(choose_app(name, system.apps()))
         return f"Opened {name}."
-    _guarded(data_dir, job, work)
+    return _guarded(data_dir, job, work)
 
 
 def _windows_of(system, name: str) -> list:
@@ -140,7 +154,7 @@ def close_app(data_dir: str, job: str, name: str) -> None:
         if all(results):
             return f"Closed {name}."
         return f"I asked {name} to close; it may be asking you to save something."
-    _guarded(data_dir, job, work)
+    return _guarded(data_dir, job, work)
 
 
 ARRANGE_WORDS = {"left": "left", "right": "right", "maximize": "maximize", "maximise": "maximize", "minimize": "minimize",
@@ -156,7 +170,7 @@ def arrange_app(data_dir: str, job: str, name: str, how: str) -> None:
             raise Refusal("I can only put a window on the left or right half, maximize, minimize or bring it to the front.")
         system.arrange(_windows_of(system, name)[0], wanted)
         return f"{name} is {ARRANGED[wanted]}."
-    _guarded(data_dir, job, work)
+    return _guarded(data_dir, job, work)
 
 
 # --- sound and the screen ----------------------------------------------------------------------------
@@ -182,7 +196,7 @@ def volume(data_dir: str, job: str, setting: str) -> None:
         level = _level(word, current)
         system.set_volume(level=level)
         return f"Volume {level}."
-    _guarded(data_dir, job, work)
+    return _guarded(data_dir, job, work)
 
 
 def brightness(data_dir: str, job: str, setting: str) -> None:
@@ -192,7 +206,7 @@ def brightness(data_dir: str, job: str, setting: str) -> None:
         level = _level(word, current)
         system.set_brightness(level)
         return f"Brightness {level}."
-    _guarded(data_dir, job, work)
+    return _guarded(data_dir, job, work)
 
 
 def wifi(data_dir: str, job: str, setting: str) -> None:
@@ -202,7 +216,7 @@ def wifi(data_dir: str, job: str, setting: str) -> None:
             raise Refusal("Wi-Fi is on or off.")
         system.set_wifi(word == "on")
         return "Wi-Fi is on." if word == "on" else "Wi-Fi is off. Your phone can't reach this PC until it's on again."
-    _guarded(data_dir, job, work)
+    return _guarded(data_dir, job, work)
 
 
 # --- status and power --------------------------------------------------------------------------------
@@ -215,32 +229,32 @@ def status(data_dir: str, job: str) -> None:
         top = ", ".join(f"{name} {size} MB" for name, size in state.top)
         return (f"Free RAM {state.free_gb:.1f} of {state.total_gb:.1f} GB.{battery} CPU {state.cpu_percent}%."
                 + (f" Most memory: {top}." if top else ""))
-    _guarded(data_dir, job, work)
+    return _guarded(data_dir, job, work)
 
 
 def lock(data_dir: str, job: str) -> None:
     def work(system) -> str:
         system.lock()
         return "Locked."
-    _guarded(data_dir, job, work)
+    return _guarded(data_dir, job, work)
 
 
 def sleep(data_dir: str, job: str) -> None:
     def work(system) -> str:
         system.sleep()
         return "Going to sleep."
-    _guarded(data_dir, job, work)
+    return _guarded(data_dir, job, work)
 
 
 def restart(data_dir: str, job: str) -> None:
     def work(system) -> str:
         system.restart()
         return "Restarting in 5 seconds."
-    _guarded(data_dir, job, work)
+    return _guarded(data_dir, job, work)
 
 
 def shutdown(data_dir: str, job: str) -> None:
     def work(system) -> str:
         system.shutdown()
         return "Shutting down in 5 seconds."
-    _guarded(data_dir, job, work)
+    return _guarded(data_dir, job, work)

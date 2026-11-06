@@ -32,7 +32,9 @@ VENV_PYTHON = ROOT / ".venv-guardian" / ("Scripts/python.exe" if sys.platform ==
 sys.path.insert(0, str(ROOT))
 
 LIMIT = 1.0
-WAIT_SECONDS = 120
+WAIT_SECONDS = 120  # for something to happen after an order has reached Guardian
+ORDER_SECONDS = 600  # for you to type an order: it waits, and reminds you
+REMIND_SECONDS = 60
 
 
 class Gate:
@@ -53,14 +55,57 @@ class Gate:
         print(text, flush=True)
 
     def yes(self, question: str) -> bool:
+        """Your answer here. Anything typed into this window before the question is not taken as the answer."""
+        self.catch_stray_typing()
+        return self.ask_here(question).strip().lower() in ("y", "yes")
+
+    def ask_here(self, question: str) -> str:
         try:
-            return input(f"  {question} [y/n] ").strip().lower() in ("y", "yes")
+            return input(f"  {question} [y/n] ")
         except EOFError:
-            return False
+            return ""
+
+    def typed_here(self) -> str:
+        """What was typed into this window, not the bar, since the last look (Windows' console; elsewhere nothing)."""
+        if sys.platform != "win32":
+            return ""
+        import msvcrt
+        typed = []
+        while msvcrt.kbhit():
+            typed.append(msvcrt.getwch())
+        return "".join(typed)
+
+    def catch_stray_typing(self) -> bool:
+        stray = " ".join(self.typed_here().split())
+        if stray:
+            self.say(f"  That went into this window, not the bar: '{stray}'. Click the bar (or press Ctrl+Alt+{self.cfg.bar_key}) "
+                     "and type it there.")
+        return bool(stray)
 
     def type_in_the_bar(self, *orders: str) -> None:
         for order in orders:
-            self.say(f'  In the bar, type:  {order}')
+            self.say(f"  In the bar, type:  {order}   (click the bar first if its box hasn't got the cursor)")
+
+    def order(self, text: str, action: str, wait_for_the_end: bool = True) -> int | None:
+        """Ask you to type one order in the bar, and wait until it reaches Guardian as `action`, however long you take.
+
+        The row it was decided at, or None if nothing came within ORDER_SECONDS. With wait_for_the_end, also until it ended.
+        """
+        before = self.newest()
+        self.type_in_the_bar(text)
+        started = reminded = time.monotonic()
+        while time.monotonic() - started < ORDER_SECONDS:
+            decided = [row for row in self.rows(before, "check") if row["action"] == action]
+            if decided:
+                if wait_for_the_end:
+                    self.wait_until(lambda: self.ended(before, action) is not None)
+                return decided[0]["id"]
+            if not self.catch_stray_typing() and time.monotonic() - reminded > REMIND_SECONDS:
+                self.say(f"  Still waiting for '{text}' to reach Guardian. Type it in the bar and press Enter.")
+                reminded = time.monotonic()
+            time.sleep(0.2)
+        self.say(f"  Nothing reached Guardian for '{text}' in {ORDER_SECONDS // 60} minutes.")
+        return None
 
     def press_stop(self) -> None:
         self.say("  >>> Press the red Stop button in the bar now.")
@@ -87,7 +132,12 @@ class Gate:
         return [row["action"] for row in self.rows(after, "run") if row["decision"] == "started" and row["action"] in actions]
 
     def finished(self, after: int, action: str) -> bool:
-        return any(row["action"] == action and row["decision"] == "finished" for row in self.rows(after, "run"))
+        return self.ended(after, action) == "finished"
+
+    def ended(self, after: int, action: str) -> str | None:
+        """How the newest run of this action since `after` ended: finished, refused, failed or halted; None while it runs."""
+        ends = [row["decision"] for row in self.rows(after, "run") if row["action"] == action and row["decision"] != "started"]
+        return ends[-1] if ends else None
 
     def wait_until(self, what, seconds: float = WAIT_SECONDS) -> bool:
         deadline = time.monotonic() + seconds
@@ -163,7 +213,7 @@ class Gate:
 
     # --- the steps ---------------------------------------------------------------------------------------
 
-    def step_1(self) -> None:
+    def step_1(self) -> None:  # pressing keys needs no order, so this step waits for windows, not for Guardian
         name = f"Ctrl+Alt+{self.cfg.bar_key}"
         self.say(f"Step 1: {name} opens and hides the bar over any app. Click into another app first, such as your browser.")
         if self.bar_window():
@@ -184,26 +234,28 @@ class Gate:
         self.mark(1, self.yes("Did it open over the app in front, with the cursor ready in its box?"), f"{name} opened and hid it")
 
     def step_2(self) -> None:
-        self.say("Step 2: opening apps")
+        self.say("Step 2: opening apps (one order at a time: this tool waits for each)")
         before = self.newest()
-        self.type_in_the_bar("open Chrome", "open Notepad")
-        chrome = self.wait_until(lambda: self.window_of("chrome"))
-        notepad = self.wait_until(lambda: self.window_of("notepad"))
+        chrome_order = self.order("open Chrome", "apps.open")
+        chrome = chrome_order is not None and self.wait_until(lambda: self.window_of("chrome"))
+        notepad_order = self.order("open Notepad", "apps.open")
+        notepad = notepad_order is not None and self.wait_until(lambda: self.window_of("notepad"))
         ran = self.started(before, "apps.open")
-        if chrome and notepad and len(ran) >= 2:
-            self.mark(2, True, "both windows are open, and both went through Guardian as apps.open")
+        if chrome and notepad and len(ran) == 2:
+            self.mark(2, True, "both windows are open, and each order went through Guardian as apps.open")
         else:
-            self.mark(2, False, f"Chrome window: {bool(chrome)}; Notepad window: {bool(notepad)}; apps.open runs: {len(ran)}")
+            self.mark(2, False, f"Chrome: order reached Guardian {chrome_order is not None}, window {bool(chrome)}; "
+                                f"Notepad: order reached Guardian {notepad_order is not None}, window {bool(notepad)}; apps.open runs: {len(ran)}")
 
     def step_3(self) -> None:
         self.say("Step 3: closing and arranging")
         before = self.newest()
-        self.type_in_the_bar("close Notepad")
+        self.order("close Notepad", "apps.close")
         closed = self.wait_until(lambda: self.window_of("notepad") is None)
         if not closed:
             self.mark(3, False, "Notepad is still open (did it ask you to save?)")
             return
-        self.type_in_the_bar("put Chrome on the left half")
+        self.order("put Chrome on the left half", "apps.arrange")
         half = self.screen_width() // 2
 
         def on_the_left() -> bool:
@@ -221,19 +273,21 @@ class Gate:
         self.say("Step 4: sound, the screen, and how much RAM is free")
         self.volume_before, self.brightness_before = self.pc.volume()[0], self.pc.brightness()
         before = self.newest()
-        self.type_in_the_bar("volume 30")
-        volume = self.wait_until(lambda: self.pc.volume()[0] == 30)
-        self.type_in_the_bar("brightness 50")
-        brightness = self.wait_until(lambda: self.pc.brightness() == 50)
-        self.type_in_the_bar("how much RAM is free?")
-        status = self.wait_until(lambda: self.finished(before, "system.status"))
+        heard = self.order("volume 30", "system.volume") is not None
+        volume = heard and self.wait_until(lambda: self.pc.volume()[0] == 30)
+        volume_now = self.pc.volume()[0]
+        lit = self.order("brightness 50", "system.brightness") is not None
+        brightness = lit and self.wait_until(lambda: self.pc.brightness() == 50)
+        brightness_now = self.pc.brightness()
+        status = self.order("how much RAM is free?", "system.status") is not None and self.finished(before, "system.status")
         said = status and self.yes("Did the bar show the free RAM in one short line?")
-        self.mark(4, bool(volume and brightness and said), f"volume 30: {volume}; brightness 50: {brightness}; RAM line: {bool(said)}")
+        self.mark(4, bool(volume and brightness and said), f"volume 30: {volume} (read {volume_now}); brightness 50: {brightness} "
+                                                           f"(read {brightness_now}); RAM line: {bool(said)}")
 
     def step_5(self) -> None:
         self.say("Step 5: two orders in one line")
         before = self.newest()
-        self.type_in_the_bar("open Notepad and set volume to 20")
+        self.order("open Notepad and set volume to 20", "system.volume")
         both = self.wait_until(lambda: self.pc.volume()[0] == 20 and self.window_of("notepad"))
         ran = self.started(before, "apps.open", "system.volume")
         self.mark(5, bool(both) and ran == ["apps.open", "system.volume"], f"both done: {bool(both)}; in this order: {ran}")
@@ -244,7 +298,7 @@ class Gate:
     def step_6(self) -> None:
         self.say("Step 6: restart asks first. REFUSE IT: press Refuse on the card. Do not type your PIN.")
         before = self.newest()
-        self.type_in_the_bar("restart")
+        self.order("restart", "system.restart", wait_for_the_end=False)
         asked = self.wait_until(lambda: any(row["action"] == "system.restart" and row["decision"] == "needs_approval" for row in self.rows(before, "check")))
         refused = self.wait_until(lambda: any(row["action"] == "system.restart" and row["decision"] == "refused" for row in self.rows(before, "approval")))
         ran = self.started(before, "system.restart")
@@ -258,19 +312,21 @@ class Gate:
         name = f"gate-{uuid.uuid4().hex[:6]}"
         (folder / f"{name}.txt").write_text("a test file from the gate", encoding="utf-8")
         self.say(f"  This tool made {folder / (name + '.txt')}.")
-        self.type_in_the_bar(f"rename {name}.txt to {name}-new.txt")
+        self.order(f"rename {name}.txt to {name}-new.txt", "files.rename")
         renamed = self.wait_until(lambda: (folder / f"{name}-new.txt").exists() and not (folder / f"{name}.txt").exists())
-        self.type_in_the_bar("undo")
+        self.order("undo", "task.undo")
         undone = self.wait_until(lambda: (folder / f"{name}.txt").exists() and not (folder / f"{name}-new.txt").exists())
         outside = folder.parent / f"{name}-outside.txt"
         outside.write_text("a test file from the gate, outside your work folder", encoding="utf-8")
         before = self.newest()
-        self.type_in_the_bar(f"rename {outside} to {name}-stolen.txt")
-        ran = self.wait_until(lambda: self.finished(before, "files.rename"))
+        self.order(f"rename {outside} to {name}-stolen.txt", "files.rename")
+        ending = self.ended(before, "files.rename")
         kept = outside.exists() and not (folder / f"{name}-stolen.txt").exists()
         (folder / f"{name}.txt").unlink(missing_ok=True)
         outside.unlink(missing_ok=True)
-        self.mark(7, bool(renamed and undone and ran and kept), f"renamed: {renamed}; undone: {undone}; the file outside untouched: {kept}")
+        refused = ending == "refused"
+        self.mark(7, bool(renamed and undone and refused and kept),
+                  f"renamed: {renamed}; undone: {undone}; the rename outside ended as: {ending}; the file outside untouched: {kept}")
 
     def step_8(self) -> None:
         self.say("Step 8: Stop in the bar during kairu demo")
