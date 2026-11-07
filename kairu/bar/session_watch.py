@@ -78,10 +78,16 @@ class SessionWatch:
                 self._tell("you are signing out")
             return user32.DefWindowProcW(hwnd, message, wparam, lparam)
 
+        kernel32.GetModuleHandleW.argtypes = (wintypes.LPCWSTR,)
+        kernel32.GetModuleHandleW.restype = wintypes.HMODULE  # a whole 64-bit handle, not an int cut short
+        user32.RegisterClassW.argtypes = (ctypes.POINTER(WNDCLASS),)
+        user32.RegisterClassW.restype = wintypes.ATOM
+        user32.TranslateMessage.argtypes = user32.DispatchMessageW.argtypes = (ctypes.POINTER(wintypes.MSG),)
         self._procedure = WNDPROC(procedure)  # kept, so it is not collected while Windows can call it
         instance = kernel32.GetModuleHandleW(None)
         name = f"KairuBarSessionWatch{id(self)}"
-        user32.RegisterClassW(ctypes.byref(WNDCLASS(0, self._procedure, 0, 0, instance, None, None, None, None, name)))
+        self._class = WNDCLASS(0, self._procedure, 0, 0, instance, None, None, None, None, name)  # kept as long as the window
+        user32.RegisterClassW(ctypes.byref(self._class))
         hwnd = user32.CreateWindowExW(0, name, "Kairu bar session watch", 0, 0, 0, 0, 0, None, None, instance, None)
         if not hwnd:
             return

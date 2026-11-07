@@ -95,7 +95,9 @@ class VoiceControl:
         self.ui.mic_shown(True)
         self.ui.show()
         self.ui.say("Starting the mic…")
-        threading.Thread(target=self._start_listener, args=(self._token,), name="kairu-voice-start", daemon=True).start()
+        starter = threading.Thread(target=self._start_listener, args=(self._token,), name="kairu-voice-start", daemon=True)
+        self._threads = [thread for thread in self._threads if thread.is_alive()] + [starter]  # close() waits for it too
+        starter.start()
 
     def _start_listener(self, token: str) -> None:
         try:
@@ -298,9 +300,10 @@ class VoiceControl:
             self.paused = False
 
     def close(self) -> None:
+        """The mic off, and every thread of the voice ended (they hold the task core, which holds the bar's card)."""
         self.mic_off("Mic off.")
         self._closed.set()
         self.server.stop()
         for thread in self._threads:
-            thread.join(2)
+            thread.join(5)
         self.server.close()

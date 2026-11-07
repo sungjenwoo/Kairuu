@@ -340,7 +340,8 @@ class Bar:
             self.mic_button.configure(state="disabled")
             self.say(f"The mic can't be used: {error}.")
             return
-        self.watch = SessionWatch(lambda why: self.voice.mic_off(f"Mic off: {why}."))
+        voice = self.voice  # not the bar: the watch's thread must never hold the window
+        self.watch = SessionWatch(lambda why: voice.mic_off(f"Mic off: {why}."))
 
     def _mic_clicked(self) -> None:
         """The mic button's own command: your click."""
@@ -409,28 +410,44 @@ class Bar:
 
 
 class _Screen:
-    """What the voice may do to the window, from its own threads: each goes through the main thread's queue."""
+    """What the voice may do to the window, from its own threads: each goes through the main thread's queue.
+
+    It holds the bar only weakly, so a voice thread is never the last to let go of the window (Tcl stops the whole program
+    when that happens); what it posts finds the bar again on the main thread.
+    """
 
     def __init__(self, bar: Bar):
-        self.bar = bar
+        import weakref
+        self._bar, self._queue = weakref.ref(bar), bar._ui
+
+    def _post(self, method: str, *args) -> None:
+        bar_ref = self._bar
+
+        def run():
+            bar = bar_ref()
+            if bar is not None:
+                getattr(bar, method)(*args)
+        self._queue.put(run)
 
     def say(self, text: str) -> None:
-        self.bar._ui.put(lambda: self.bar.say(text))
+        self._post("say", text)
 
     def heard(self, text: str) -> None:
-        self.bar._ui.put(lambda: self.bar._show_heard(text))
+        self._post("_show_heard", text)
 
     def show(self) -> None:
-        self.bar._ui.put(self.bar._show_quietly)
+        self._post("_show_quietly")
 
     def mic_shown(self, on: bool) -> None:
-        self.bar._ui.put(lambda: self.bar._mic_look(on))
+        self._post("_mic_look", on)
 
     def card_open(self) -> bool:
-        return self.bar._answer is not None
+        bar = self._bar()
+        return bar is not None and bar._answer is not None
 
     def busy(self) -> bool:
-        return self.bar.busy
+        bar = self._bar()
+        return bar is not None and bar.busy
 
 
 class OneBar:
