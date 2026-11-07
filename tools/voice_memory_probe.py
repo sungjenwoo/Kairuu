@@ -40,7 +40,7 @@ show("python")
 from kairu.voice import link, models  # what voice.listen imports
 from kairu import worker
 show("kairu imports")
-import vosk
+from kairu.voice.listen import load_vosk; vosk = load_vosk() if os.environ.get("PROBE_PLAIN") != "1" else __import__("vosk")
 vosk.SetLogLevel(-1)
 show("import vosk")
 model = vosk.Model(str(models.ready(DATA, "small-en-us")))
@@ -71,7 +71,7 @@ if sys.platform != "win32" and os.environ.get("PROBE_MAPS") == "1":
         print(f"    {kb/1024:6.1f} MiB  {n}")
 '''
 
-VARIANTS = [("as it is", {"PROBE_MAPS": "1"}),
+VARIANTS = [("load_vosk (the fix)", {"PROBE_MAPS": "1"}), ("plain import vosk (before)", {"PROBE_PLAIN": "1"}),
             ("MALLOC_ARENA_MAX=1", {"MALLOC_ARENA_MAX": "1"}),
             ("fixed mmap/trim thresholds 128 KiB", {"MALLOC_MMAP_THRESHOLD_": "131072", "MALLOC_TRIM_THRESHOLD_": "131072"}),
             ("malloc_trim after the model and each utterance", {"PROBE_TRIM": "1"}),
@@ -79,6 +79,6 @@ VARIANTS = [("as it is", {"PROBE_MAPS": "1"}),
                                              "MALLOC_TRIM_THRESHOLD_": "131072", "PROBE_TRIM": "1"})]
 
 data = ROOT / "data"
-for label, env in VARIANTS if sys.platform != "win32" else VARIANTS[:1]:
+for label, env in VARIANTS[:2]:
     print(f"\n{sys.platform}: {label}", flush=True)
     subprocess.run([sys.executable, "-c", STEP, str(ROOT), str(data)], env={**os.environ, **env}, check=False)
