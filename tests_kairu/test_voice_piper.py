@@ -36,11 +36,11 @@ def opener_for(data: bytes, final: str | None = None):
     return opener, asked
 
 
-def piper_zip() -> bytes:
+def piper_zip(exe: bytes = b"MZ stand-in") -> bytes:
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as packed:
-        packed.writestr("piper/piper.exe", b"MZ stand-in")
-        packed.writestr("piper/espeak-ng-data/phontab", b"x")
+        packed.writestr(zipfile.ZipInfo("piper/piper.exe", (2026, 11, 7, 0, 0, 0)), exe)
+        packed.writestr(zipfile.ZipInfo("piper/espeak-ng-data/phontab", (2026, 11, 7, 0, 0, 0)), b"x")
     return out.getvalue()
 
 
@@ -81,8 +81,10 @@ def test_piper_comes_from_github_its_sha_checked_and_is_unpacked_into_the_data_f
 
 
 def test_a_piper_build_with_the_wrong_sha_256_is_deleted_and_nothing_is_unpacked(tmp_path, pinned):
-    opener, _ = opener_for(piper_zip() + b"changed", "https://release-assets.githubusercontent.com/x")
-    with pytest.raises(models.SetupError, match="SHA-256|larger"):
+    changed = piper_zip(b"MZ standXin")  # a working archive of the very same size: only its SHA-256 tells it apart
+    assert len(changed) == models.PIPER.size and changed != piper_zip()
+    opener, _ = opener_for(changed, "https://release-assets.githubusercontent.com/x")
+    with pytest.raises(models.SetupError, match="SHA-256"):
         models.setup_piper(tmp_path, say=lambda text: None, opener=opener)
     assert list((tmp_path / "voice").iterdir()) == []
     with pytest.raises(models.NotSetUp):
