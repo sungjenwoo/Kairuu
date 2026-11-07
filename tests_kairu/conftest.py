@@ -1,5 +1,9 @@
 """Shared fixtures: a Guardian with its own temporary data folder and the real policy.yaml."""
 
+import gc
+import sys
+import threading
+
 import pytest
 import yaml
 
@@ -7,6 +11,21 @@ from kairu import config as kairu_config, pin
 from kairu.guardian import Guardian
 from kairu.runner import Runner
 from tests_kairu.helpers import PIN, POLICY
+
+
+def free_closed_windows_here() -> None:
+    """A closed Kairu bar is still held in reference cycles (its queued callbacks point back at it), so Python frees it at
+    some later garbage collection, on whichever thread happens to run one. Tcl ends the whole program (Windows code
+    0x80000003) when its interpreter is freed on a thread other than its own: PR #16's Windows CI, 7 Nov 2026, in
+    test_brain_program. So the tests free them here, on the main thread, where every bar was made."""
+    if "tkinter" in sys.modules and threading.current_thread() is threading.main_thread():
+        gc.collect()
+
+
+@pytest.fixture(autouse=True)
+def windows_freed_on_the_main_thread():
+    yield
+    free_closed_windows_here()
 
 
 @pytest.fixture

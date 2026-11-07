@@ -144,17 +144,59 @@ def _voice(key, path, label, onnx_sha, onnx_size, json_sha, json_size, speaker=N
                  Piece(f"{name}.onnx.json", f"{VOICES_BASE}{path}.onnx.json", json_sha, json_size, VOICE_HOSTS), speaker)
 
 
-VOICES = {  # the three the owner chose to pick from in the gate test (7 Nov 2026)
-    "indian-svbi": _voice("indian-svbi", "en_US/l2arctic/medium/en_US-l2arctic-medium",
-                          "Indian English, female (speaker SVBI of L2-ARCTIC)",
-                          "d89f6f124bf1e7735b2179d2141b8001c3e19169d5e743ed6e35624f4c76f044", 76778673,
-                          "a97e2ba653e9efcdc1bdcec64a398c8beb19ae5e8dfdbfe4ad6841983e56c07c", 5252, speaker=2),
+L2ARCTIC = ("en_US/l2arctic/medium/en_US-l2arctic-medium", "d89f6f124bf1e7735b2179d2141b8001c3e19169d5e743ed6e35624f4c76f044",
+            76778673, "a97e2ba653e9efcdc1bdcec64a398c8beb19ae5e8dfdbfe4ad6841983e56c07c", 5252)  # one file, 24 speakers
+LIBRITTS_R = ("en_US/libritts_r/medium/en_US-libritts_r-medium", "10bb85e071d616fcf4071f369f1799d0491492ab3c5d552ec19fb548fac13195",
+              78580914, "b471dc60d2d8335e819c393d196d6fbf792817f40051257b269878505bc9afb3", 20123)  # one file, 904 speakers
+
+
+def _speaker(key, label, file, speaker) -> Voice:
+    path, onnx_sha, onnx_size, json_sha, json_size = file
+    return _voice(key, path, label, onnx_sha, onnx_size, json_sha, json_size, speaker=speaker)
+
+
+def _single(key, path, label, onnx_sha, json_sha, json_size, onnx_size=63201294) -> Voice:
+    return _voice(key, path, label, onnx_sha, onnx_size, json_sha, json_size)
+
+
+# All medium quality, from piper-voices v1.0.0; each one's licence is in VOICE.md. The first three were the gate's first
+# choice (7 Nov 2026); the rest the owner asked for after hearing them (8 Nov 2026). Dropped for their licence: amy (no
+# licence found for its recordings), lessac (a research licence, granted only to named people), alan (its recordings are
+# "All Rights Reserved").
+VOICES = {
+    "indian-svbi": _speaker("indian-svbi", "Indian English, female (speaker SVBI of L2-ARCTIC)", L2ARCTIC, 2),
     "uk-jenny": _voice("uk-jenny", "en_GB/jenny_dioco/medium/en_GB-jenny_dioco-medium", "British English, female (Jenny (Dioco))",
                        "469c630d209e139dd392a66bf4abde4ab86390a0269c1e47b4e5d7ce81526b01", 63201294,
                        "a9a7a93a317c9a3cb6563e37eb057df9ef09c06188a8a4341b0fcb58cba54dd4", 4895),
     "us-hfc-female": _voice("us-hfc-female", "en_US/hfc_female/medium/en_US-hfc_female-medium", "US English, female (HFC)",
                             "914c473788fc1fa8b63ace1cdcdb44588f4ae523d3ab37df1536616835a140b7", 63201294,
                             "03f1fa0622b80463283592d97aca9f6e89aec345a5c56b7257723e0093c58b6c", 5033),
+    "indian-tni": _speaker("indian-tni", "Indian English, female (speaker TNI of L2-ARCTIC)", L2ARCTIC, 9),
+    "indian-asi": _speaker("indian-asi", "Indian English, male (speaker ASI of L2-ARCTIC)", L2ARCTIC, 10),
+    "indian-rrbi": _speaker("indian-rrbi", "Indian English, male (speaker RRBI of L2-ARCTIC)", L2ARCTIC, 19),
+    "us-kristin": _single("us-kristin", "en_US/kristin/medium/en_US-kristin-medium", "US English, female (Kristin)",
+                          "5849957f929cbf720c258f8458692d6103fff2f0e3d3b19c8259474bb06a18d4",
+                          "5681426d4aead22195de70531eeeeddb46493cfaffc5764b2ea3db73428b651c", 4968, onnx_size=63531379),
+    "us-ryan": _single("us-ryan", "en_US/ryan/medium/en_US-ryan-medium", "US English, male (Ryan)",
+                       "abf4c274862564ed647ba0d2c47f8ee7c9b717d27bdad9219100eb310db4047a",
+                       "44034c056cb15681b2ad494307c7f3f2e4499d1253c700c711fa0a4607ffe78d", 4883),
+    "us-joe": _single("us-joe", "en_US/joe/medium/en_US-joe-medium", "US English, male (Joe)",
+                      "58afce0321b8d9c46d7cdf9c16500cc55a793b4220212dba6b70fb788b3baf06",
+                      "3d6d5410b3795cb1950595247ef8f06190719e6fdbfa3a2356d8ec368e1aad33", 4794),
+    "uk-alba": _single("uk-alba", "en_GB/alba/medium/en_GB-alba-medium", "Scottish English, female (Alba)",
+                       "401369c4a81d09fdd86c32c5c864440811dbdcc66466cde2d64f7133a66ad03b",
+                       "aa965a2f02ecced632c2694e1fc72bbff6d65f265fab567ca945918c73dd89f4", 4888),
+    "uk-cori": _single("uk-cori", "en_GB/cori/medium/en_GB-cori-medium", "British English, female (Cori)",
+                       "1899f98e5fb8310154f3c2973f4b8a929ba7245e722b3d3a85680b833d95f10d",
+                       "e262c16d7f192f69d4edd6b4ef8a5915379e67495fcc402f1ab15eeb33da3d36", 4966, onnx_size=63531379),
+    "uk-northern-male": _single("uk-northern-male", "en_GB/northern_english_male/medium/en_GB-northern_english_male-medium",
+                                "Northern English, male", "57a219ae8e638873db7d18893304be5069c42868f392bb95c3ff17f0690d0689",
+                                "69557ed3d974463453e9b0c09dd99a7ed0e52b8b87b64b357dbeeb2540a97d47", 4847),
+    # LibriTTS-R's four warmest by measure (8 Nov 2026): darkest tone, steadiest pace, of every 15th of its 904 speakers
+    "us-libritts-1093": _speaker("us-libritts-1093", "US English, female (LibriTTS-R speaker 1093)", LIBRITTS_R, 120),
+    "us-libritts-3905": _speaker("us-libritts-3905", "US English, female (LibriTTS-R speaker 3905)", LIBRITTS_R, 450),
+    "us-libritts-6694": _speaker("us-libritts-6694", "US English, male (LibriTTS-R speaker 6694)", LIBRITTS_R, 90),
+    "us-libritts-3490": _speaker("us-libritts-3490", "US English, male (LibriTTS-R speaker 3490)", LIBRITTS_R, 435),
 }
 DEFAULT_VOICE = "indian-svbi"  # config.VOICE_VOICES lists the same keys, this one first
 PIPER_MARK, VOICE_FOLDER = "kairu-piper.json", "piper-voices"

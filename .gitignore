@@ -3,6 +3,7 @@ __pycache__/
 *.egg-info/
 .venv/
 .venv-guardian/
+.venv-hearing/
 guardian-check-report.txt
 
 # Kairu Guardian: guardian.db (audit log, Safe Mode, PIN hash) and audit.anchor stay on this PC

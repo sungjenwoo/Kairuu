@@ -4,7 +4,8 @@ On Windows, in your Guardian folder, with voice on, the model set up and the bar
     .venv-guardian\\Scripts\\python tools\\sprint_day2_gate.py              all 11 steps (about 20 minutes)
     .venv-guardian\\Scripts\\python tools\\sprint_day2_gate.py --step 6     only that step
 
-    1  you hear Kairu's three voices and pick one; it is saved as voice.voice, and Guardian and the bar start again
+    1  you hear each of Kairu's voices say one line and pick one by number; it is saved as voice.voice, only its file
+       stays downloaded, and Guardian and the bar start again
     2  the mic starts off; Ctrl+Alt+V and the mic button start listening with "Go ahead, I'm listening"
     3  "Kairu, open Chrome and set volume to 30", hands-free: both steps through Guardian, in order, and no speech
     4  your words appear live in the bar
@@ -270,43 +271,68 @@ class Gate(Day1Gate):
         self.mark(10, bool(thanked) and not ran, f"Kairu answered the thanks: {thanked}; orders after it: {ran or 'none'}")
 
     def step_1(self) -> None:
-        from kairu.voice import models, speak
-        self.say("Step 1: Kairu's voice. You will hear the same lines in each of the three voices; then pick one.")
+        from kairu.voice import models
         keys = list(models.VOICES)
+        self.say(f"Step 1: Kairu's voice. You will hear the same short line in each of {len(keys)} voices; then pick one by its"
+                 " number. Each voice not set up yet is downloaded first (about 60-75 MiB each, SHA-256 checked); once you"
+                 " pick, only the voice you picked stays downloaded.")
         try:
             piper = models.piper_ready(self.cfg.data_dir)
+            samples = {}
             for number, key in enumerate(keys, 1):
-                onnx, config, speaker = models.voice_ready(self.cfg.data_dir, key)
-                self.say(f"  {number}  {key}: {models.VOICES[key].label}")
-                speak.say_with_piper(SAMPLE, piper, onnx, config, speaker)
-                time.sleep(0.8)
-        except models.NotSetUp as error:
+                samples[key] = self.sample_of(piper, key)
+                self.say(f"  {number:>2}  {key}: {models.VOICES[key].label}")
+                self.play(*samples[key])
+                time.sleep(0.6)
+        except (models.NotSetUp, models.SetupError) as error:
             self.mark(1, False, f"{error}")
             return
         self.catch_stray_typing()
-        choice = self.ask_choice(f"Which voice should Kairu use? 1, 2 or 3 (or r to hear them again)", len(keys))
-        while choice == "r":
-            for number, key in enumerate(keys, 1):
-                onnx, config, speaker = models.voice_ready(self.cfg.data_dir, key)
-                self.say(f"  {number}  {key}")
-                speak.say_with_piper(SAMPLE, piper, onnx, config, speaker)
-            choice = self.ask_choice("Which voice? 1, 2 or 3", len(keys))
+        ask = f"Which voice should Kairu use? 1-{len(keys)}; r hears them all again, r and a number (r5) hears one again:"
+        choice = self.ask_choice(ask, len(keys))
+        while isinstance(choice, str):
+            again = [int(choice[1:])] if choice[1:] else range(1, len(keys) + 1)
+            for number in again:
+                self.say(f"  {number:>2}  {keys[number - 1]}: {models.VOICES[keys[number - 1]].label}")
+                self.play(*samples[keys[number - 1]])
+                time.sleep(0.6)
+            choice = self.ask_choice(ask, len(keys))
         if choice is None:
             self.mark(1, False, "no voice was picked")
             return
         key = keys[choice - 1]
         self.config_file.write_text(with_voice(self.config_file.read_text(encoding="utf-8"), key), encoding="utf-8")
-        self.say(f"  Saved voice.voice: {key} in {self.config_file}. Starting Guardian and the bar again, so they use it ...")
+        removed = keep_only(self.cfg.data_dir, key)
+        self.say(f"  Saved voice.voice: {key} in {self.config_file}. Removed the other voices' files ({removed}).")
+        self.say("  Starting Guardian and the bar again, so they use it ...")
         self.restart_kairu()
         from kairu import config as kairu_config
         self.cfg = kairu_config.load(self.config_file)
         heard = self.cfg.voice_voice == key and self.yes(f"Did {key} sound warm and natural, at a natural speed with small pauses?")
         self.mark(1, bool(heard), f"voice.voice is {self.cfg.voice_voice}")
 
+    def sample_of(self, piper, key: str) -> tuple[int, bytes]:
+        """The sample line in this voice, made in memory (never written to disk); the voice is downloaded first if needed."""
+        from kairu.voice import models, speak
+        models.setup_voice(self.cfg.data_dir, key, say=lambda text: self.say(f"      {text}"))
+        onnx, config, speaker = models.voice_ready(self.cfg.data_dir, key)
+        return speak.sample_rate(config), b"".join(speak.synthesize(SAMPLE, piper, onnx, speaker))
+
+    def play(self, rate: int, sound: bytes) -> None:
+        from kairu.voice import speak
+        out = speak.WaveOut(rate)
+        try:
+            for start in range(0, len(sound), 8820):
+                out.play(sound[start:start + 8820])
+            out.wait()
+        finally:
+            out.close()
+
     def ask_choice(self, question: str, most: int):
-        answer = self.ask_here(question + " ").strip().lower()
-        if answer == "r":
-            return "r"
+        """A number from 1 to most, "r" (all again), "r5" (that one again), or None."""
+        answer = self.ask_here(question + " ").strip().lower().replace(" ", "")
+        if answer == "r" or (answer[:1] == "r" and answer[1:].isdigit() and 1 <= int(answer[1:]) <= most):
+            return answer
         return int(answer) if answer.isdigit() and 1 <= int(answer) <= most else None
 
     def restart_kairu(self) -> None:
@@ -416,6 +442,19 @@ def child_pids(pid: int) -> list[int]:
     finally:
         kernel32.CloseHandle(wintypes.HANDLE(snapshot))
     return found
+
+
+def keep_only(data_dir, key: str) -> str:
+    """Delete every Piper voice file but the one key's voice uses (several voices may share one file). Says what went."""
+    from kairu.voice import models
+    keep = models.VOICES[key].name
+    place = Path(data_dir) / models.FOLDER / models.VOICE_FOLDER
+    gone = sorted({voice.name for voice in models.VOICES.values() if voice.name != keep
+                   and any((place / f"{voice.name}{end}").exists() for end in (".onnx", ".onnx.json", ".kairu.json"))})
+    for name in gone:
+        for end in (".kairu.json", ".onnx", ".onnx.json"):  # the mark first: a half-removed voice is never "ready"
+            (place / f"{name}{end}").unlink(missing_ok=True)
+    return ", ".join(gone) or "none were there"
 
 
 def family_mb(pid: int, children: bool = True) -> float:

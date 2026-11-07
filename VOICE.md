@@ -26,9 +26,18 @@ goes into the repository (`.gitignore`).
 | --- | --- | --- |
 | Speech model `vosk-model-small-en-us-0.15` | alphacephei.com | 39.3 MiB |
 | Piper `2023.11.14-2`, Windows build | github.com/rhasspy/piper (release files) | 21.4 MiB |
-| Voice `indian-svbi`: `en_US-l2arctic-medium`, speaker SVBI, Indian English, female | huggingface.co/rhasspy/piper-voices, v1.0.0 | 73.2 MiB |
-| Voice `uk-jenny`: `en_GB-jenny_dioco-medium`, "Jenny (Dioco)", British English, female | the same | 60.3 MiB |
-| Voice `us-hfc-female`: `en_US-hfc_female-medium`, US English, female | the same | 60.3 MiB |
+| The one voice you picked (`voice.voice`), medium quality | huggingface.co/rhasspy/piper-voices, v1.0.0 | 60-75 MiB |
+
+The 16 voices (`kairu voice status` names yours; `voice.voice` in config.yaml):
+
+| Voices | File | Size |
+| --- | --- | --- |
+| `indian-svbi`, `indian-tni` (women), `indian-asi`, `indian-rrbi` (men): Indian English, L2-ARCTIC speakers | `en_US-l2arctic-medium`, one file | 73.2 MiB |
+| `us-libritts-1093`, `us-libritts-3905` (women), `us-libritts-6694`, `us-libritts-3490` (men): US English | `en_US-libritts_r-medium`, one file | 74.9 MiB |
+| `us-kristin` (woman), `us-ryan`, `us-joe` (men): US English | one file each | 60.3-60.6 MiB |
+| `us-hfc-female`: US English, woman | `en_US-hfc_female-medium` | 60.3 MiB |
+| `uk-alba` (Scottish), `uk-cori` (women), `uk-northern-male`: British English | one file each | 60.3-60.6 MiB |
+| `uk-jenny`: British English, woman, "Jenny (Dioco)" | `en_GB-jenny_dioco-medium` | 60.3 MiB |
 
 Then turn voice on in `config.yaml` (it ships off) and restart Guardian and the bar:
 
@@ -37,7 +46,7 @@ voice:
   enabled: true
   # model: small-en-us   # or small-en-in (then run `kairu voice setup` again)
   # key: V               # Ctrl+Alt+this letter starts listening; never K, and not tasks.bar_key
-  # voice: indian-svbi   # Kairu's voice: indian-svbi, uk-jenny or us-hfc-female; the gate test lets you pick and saves it here
+  # voice: indian-svbi   # Kairu's voice, one of the 16 below; the gate test lets you hear each, pick, and saves it here
 ```
 
 ```
@@ -140,10 +149,16 @@ to public questions it chose) in `tests_kairu/tenmin_real_replies.json`, as test
   package on PyPI, which now comes from another project under GPL-3.0.
 - **The Piper build bundles espeak-ng, which is GPL-3.0** (for pronunciation), and onnxruntime (MIT). It runs on your own PC,
   for personal use; Kairu does not distribute it.
-- **The voices**: rhasspy/piper-voices v1.0.0; each voice's licence follows its training data, as its model card says:
-  `indian-svbi` (L2-ARCTIC) is **CC BY-NC 4.0**, `us-hfc-female` (Hi-Fi CAPTAIN) is **CC BY-NC-SA 4.0**: non-commercial use
-  only, which personal use is. `uk-jenny` allows commercial use but asks that the voice be called "Jenny (Dioco)", which Kairu
-  does wherever it names it.
+- **The voices**: rhasspy/piper-voices v1.0.0, all medium quality; each voice's licence follows its recordings, as its model
+  card says. Non-commercial use only, which personal use is: `indian-svbi`, `indian-tni`, `indian-asi`, `indian-rrbi`
+  (L2-ARCTIC, **CC BY-NC 4.0**), `us-hfc-female` (Hi-Fi CAPTAIN, **CC BY-NC-SA 4.0**), `us-ryan` (RyanSpeech,
+  **CC BY-NC-SA 4.0**). Any use: `us-kristin` and `uk-cori` (LibriVox, **public domain**), `us-joe` (**CC0**), `uk-alba`
+  (**CC BY 4.0**), `uk-northern-male` (**CC BY-SA 4.0**), the four `us-libritts-*` (LibriTTS-R, **CC BY 4.0**), and
+  `uk-jenny`, which asks that the voice be called "Jenny (Dioco)", as Kairu does wherever it names it. Left out for their
+  licence: `amy` (no licence found for its recordings), `lessac` (a research licence, granted only to named people) and
+  `alan` (its recordings are "All Rights Reserved"). The four LibriTTS-R speakers were picked by measure from every 15th of
+  its 904: the darkest tone and steadiest pace, two women and two men. The four Indian voices share one file, as do the
+  four LibriTTS-R ones.
 
 ## How the safety rules are kept
 
@@ -235,6 +250,37 @@ speakers only with silence. The microphone was opened once, for a 2-second level
     task's result, a refusal and an error are shown and not spoken; the greeting, "You're welcome", and Kairu's short questions
     ("Open what?") are spoken, as asks and answers.
 
+## The hearing test (which engine hears you best)
+
+The small US model was picked on synthetic American clips; it misheard "Kairu, set the volume to 30" in your voice. Before
+the default engine changes, `tools/hearing_test.py` compares five offline engines on your own voice: you read 10 short orders
+(the wake word, volume, open Chrome, close Notepad, what's open, the weather, brightness, thank you, stop), and for each the
+test shows what each engine heard, the order Kairu would act on, a word error score, how soon after you stop its words are
+ready, and its memory against the voice's limits. Your recordings stay in memory and reach each engine through a pipe;
+nothing is written to disk.
+
+```
+.venv-guardian\Scripts\python tools\hearing_test.py --setup     once: .venv-hearing and the models (about 420 MiB, SHA-256 checked)
+.venv-hearing\Scripts\python tools\hearing_test.py              read the 10 orders aloud
+.venv-hearing\Scripts\python tools\hearing_test.py --piper      the same orders in Piper's four Indian English voices
+```
+
+| Engine | Licence | Memory (steady / peak while loading) |
+| --- | --- | --- |
+| Vosk `vosk-model-small-en-us-0.15` (now) | Apache-2.0 | 145 / 175 MiB |
+| Vosk `vosk-model-small-en-in-0.4` (Indian English) | Apache-2.0 | 112 / 139 MiB |
+| Vosk `vosk-model-en-us-0.22-lgraph` (the smallest big model) | Apache-2.0 | 364 / 476 MiB: over |
+| Whisper `tiny.en`, faster-whisper 1.2.1, int8 on the CPU | MIT (weights MIT) | 140 / 211 MiB: the peak is over |
+| Whisper `base.en`, the same | MIT (weights MIT) | 187 / 308-374 MiB: the peak is over |
+
+faster-whisper needs ctranslate2 (MIT), onnxruntime (MIT), tokenizers and huggingface-hub (Apache-2.0) and PyAV (BSD, with
+FFmpeg under the LGPL); the test installs them only into `.venv-hearing`, and PyAV is never loaded (it decodes sound files;
+Kairu hands sound over from memory). Whisper's peak comes while the model loads (CTranslate2 holds its float16 weights while
+making them int8), about a second after the mic is switched on; once loaded, tiny.en is 140 MiB. Whisper hears a whole
+utterance at once, so live words would mean hearing the start again every half second (tiny.en: 0.45 s each time).
+Whisper is told only how "Kairu", "Notepad" and "Chrome" are spelled: a whole example order in its prompt made it "hear" that
+order when it was not said.
+
 ## The gate test (you, about 20 minutes)
 
 After `kairu voice setup`, voice on, Guardian and the bar restarted:
@@ -266,4 +312,5 @@ kairu/bar/
   session_watch.py  lock, sign-out and sleep turn the mic off
 tests_kairu/voice/  the recorded test sounds (Windows' own voices; make.ps1 makes them)
 tools/sprint_day2_gate.py   the gate test
+tools/hearing_test.py       which engine hears you best (nothing is written to disk)
 ```

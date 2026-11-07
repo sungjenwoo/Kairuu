@@ -58,3 +58,31 @@ def test_it_has_the_eleven_steps_and_never_types_into_the_bar_or_hears_you_itsel
         assert word not in code, word
     shown = subprocess.run([sys.executable, str(ROOT / "tools" / "sprint_day2_gate.py"), "--help"], cwd=ROOT, capture_output=True, text=True)
     assert "--step" in shown.stdout, shown.stderr
+
+
+def test_after_the_pick_only_the_picked_voices_file_stays(tmp_path):
+    """indian-tni shares en_US-l2arctic-medium with indian-svbi: that one file stays; every other voice's three files go."""
+    from kairu.voice import models
+    place = tmp_path / models.FOLDER / models.VOICE_FOLDER
+    place.mkdir(parents=True)
+    for name in ("en_US-l2arctic-medium", "en_GB-jenny_dioco-medium", "en_US-libritts_r-medium"):
+        for end in (".onnx", ".onnx.json", ".kairu.json"):
+            (place / f"{name}{end}").write_text("x")
+    (place / "my-notes.txt").write_text("not a voice")
+    said = gate.keep_only(tmp_path, "indian-tni")
+    assert sorted(path.name for path in place.iterdir()) == [
+        "en_US-l2arctic-medium.kairu.json", "en_US-l2arctic-medium.onnx", "en_US-l2arctic-medium.onnx.json", "my-notes.txt"]
+    assert said == "en_GB-jenny_dioco-medium, en_US-libritts_r-medium"
+
+
+def test_a_voice_is_picked_by_number_and_r_hears_again():
+    class Asked(gate.Gate):
+        def __init__(self, answer):
+            self.answer = answer
+
+        def ask_here(self, question):
+            return self.answer
+
+    assert Asked("3").ask_choice("?", 16) == 3 and Asked(" r ").ask_choice("?", 16) == "r"
+    assert Asked("r 12").ask_choice("?", 16) == "r12" and Asked("r17").ask_choice("?", 16) is None
+    assert Asked("17").ask_choice("?", 16) is None and Asked("").ask_choice("?", 16) is None

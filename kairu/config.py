@@ -26,8 +26,8 @@ It can never be K, Guardian's emergency stop.
 
 voice (VOICE.md): enabled switches speech in and out on; voice.model is the small offline model Kairu hears with
 (small-en-us or small-en-in; `kairu voice setup` downloads it); voice.key is the letter for Ctrl+Alt+letter that starts
-listening (V; never K, and not the bar's own letter); voice.voice is the Piper voice Kairu answers in (indian-svbi,
-uk-jenny or us-hfc-female; the gate test lets you pick).
+listening (V; never K, and not the bar's own letter); voice.voice is the Piper voice Kairu answers in (one of 16:
+VOICE.md lists them; the gate test lets you hear each and pick).
 """
 
 import os
@@ -44,7 +44,9 @@ DEFAULT_RELAY = "https://ntfy.sh"
 RELAY = re.compile(r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*")  # scheme, host, port, path; nothing else
 PROVIDER_NAMES = ("groq", "cloudflare", "openrouter")  # kairu/brain/providers.py describes each
 VOICE_MODELS = ("small-en-us", "small-en-in")  # kairu/voice/models.py describes each; the first is the default
-VOICE_VOICES = ("indian-svbi", "uk-jenny", "us-hfc-female")  # Piper's voices in kairu/voice/models.py; the first is the default
+VOICE_VOICES = ("indian-svbi", "uk-jenny", "us-hfc-female", "indian-tni", "indian-asi", "indian-rrbi", "us-kristin", "us-ryan",
+                "us-joe", "uk-alba", "uk-cori", "uk-northern-male", "us-libritts-1093", "us-libritts-3905", "us-libritts-6694",
+                "us-libritts-3490")  # Piper's voices in kairu/voice/models.py; the first is the default
 MODEL = re.compile(r"[A-Za-z0-9@._:/-]{1,100}")
 MISSION_LIMITS = {  # setting -> (default, lowest, highest)
     "max_hours": (4, 0.001, 12),

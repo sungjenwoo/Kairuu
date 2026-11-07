@@ -59,10 +59,13 @@ def pinned(monkeypatch):
     return build, onnx, cfg
 
 
-def test_the_three_voices_and_the_piper_build_are_pinned_to_the_official_sources():
+def test_the_voices_and_the_piper_build_are_pinned_to_the_official_sources():
     assert models.PIPER.url == "https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip"
     assert models.PIPER.sha256 == "f3c58906402b24f3a96d92145f58acba6d86c9b5db896d207f78dc80811efcea"
-    assert set(models.VOICES) == set(config.VOICE_VOICES) == {"indian-svbi", "uk-jenny", "us-hfc-female"}
+    assert set(models.VOICES) == set(config.VOICE_VOICES) == {
+        "indian-svbi", "uk-jenny", "us-hfc-female", "indian-tni", "indian-asi", "indian-rrbi", "us-kristin", "us-ryan", "us-joe",
+        "uk-alba", "uk-cori", "uk-northern-male", "us-libritts-1093", "us-libritts-3905", "us-libritts-6694", "us-libritts-3490"}
+    assert not {"us-amy", "us-lessac", "uk-alan"} & set(models.VOICES)  # their recordings' licences don't allow it
     assert models.DEFAULT_VOICE == config.VOICE_VOICES[0]
     for voice in models.VOICES.values():
         for piece in (voice.onnx, voice.config):
@@ -70,6 +73,15 @@ def test_the_three_voices_and_the_piper_build_are_pinned_to_the_official_sources
             assert re.fullmatch(r"[0-9a-f]{64}", piece.sha256)
     assert models.VOICES["indian-svbi"].name == "en_US-l2arctic-medium" and models.VOICES["indian-svbi"].speaker == 2  # SVBI
     assert models.VOICES["uk-jenny"].name == "en_GB-jenny_dioco-medium" and models.VOICES["us-hfc-female"].name == "en_US-hfc_female-medium"
+    speakers = {key: (voice.name, voice.speaker) for key, voice in models.VOICES.items() if voice.speaker is not None}
+    assert speakers == {  # L2-ARCTIC's own ids (TNI 9, ASI 10, RRBI 19) and LibriTTS-R's, from each voice's .onnx.json
+        "indian-svbi": ("en_US-l2arctic-medium", 2), "indian-tni": ("en_US-l2arctic-medium", 9),
+        "indian-asi": ("en_US-l2arctic-medium", 10), "indian-rrbi": ("en_US-l2arctic-medium", 19),
+        "us-libritts-1093": ("en_US-libritts_r-medium", 120), "us-libritts-3905": ("en_US-libritts_r-medium", 450),
+        "us-libritts-6694": ("en_US-libritts_r-medium", 90), "us-libritts-3490": ("en_US-libritts_r-medium", 435)}
+    for voice in models.VOICES.values():  # every voice of one file has that file's one pin
+        twin = next(other for other in models.VOICES.values() if other.name == voice.name)
+        assert (voice.onnx, voice.config) == (twin.onnx, twin.config)
 
 
 def test_piper_comes_from_github_its_sha_checked_and_is_unpacked_into_the_data_folder(tmp_path, pinned):

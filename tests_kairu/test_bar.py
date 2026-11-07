@@ -341,6 +341,19 @@ def test_closing_waits_for_the_bars_own_threads(bar):
     assert not worker.is_alive()
 
 
+def test_a_closed_bar_is_freed_on_the_main_thread_after_each_test(config):
+    """It is cycle garbage, not freed when the last name for it goes; conftest frees it here instead of on any thread."""
+    import weakref
+    from tests_kairu.conftest import free_closed_windows_here
+    made = make_bar(config)
+    made.close()
+    gone = weakref.ref(made)
+    del made
+    assert gone() is not None  # else this test checks nothing: Python would free it at once, on this thread
+    free_closed_windows_here()
+    assert gone() is None
+
+
 def test_only_one_bar_at_a_time(tmp_path):
     from kairu.bar.app import OneBar
     first = OneBar(tmp_path)
