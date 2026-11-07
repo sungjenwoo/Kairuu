@@ -223,7 +223,8 @@ def test_kairu_open_chrome_and_set_volume_to_30_runs_both_steps_through_guardian
     say(mic, bar, "kairu_open_chrome_and_volume")
     assert calls(desk) == ["launch C:/apps/chrome.exe", "volume 30 None"]
     assert [name for name in started(program_with_pin) if name in ("apps.open", "system.volume")] == ["apps.open", "system.volume"]
-    assert "Opened chrome. Volume 30." in bar.ui.said and speaker.lines()[-1] == "Opened chrome."
+    assert "Opened chrome. Volume 30." in bar.ui.said
+    assert speaker.lines() == [GREETING]  # Tenmin, K-7: finished tasks stay quiet, a line in the bar and no speech
 
 
 def test_the_words_appear_live_in_the_bar(bar, program_with_pin, mic, speaker):
@@ -236,7 +237,8 @@ def test_the_words_appear_live_in_the_bar(bar, program_with_pin, mic, speaker):
 def test_search_the_weather_goes_to_the_brain_and_the_short_answer_is_spoken_and_shown(bar, program_with_pin, mic, speaker, providers):
     switch_on(bar, speaker)
     say(mic, bar, "kairu_search_weather")
-    wait_for(lambda: speaker.lines()[-1] == "It is sunny and 31 degrees in Hyderabad today.", timeout=30)
+    tenmin_line = "It is sunny and 31 degrees in Hyderabad today. Want tomorrow's too?"  # the answer, then one follow-up
+    wait_for(lambda: speaker.lines()[-1] == tenmin_line, timeout=30)
     assert "brain.ask" in started(program_with_pin) and any(line.startswith("It is sunny") and "tomorrow" in line for line in bar.ui.said)
     assert "search the weather" in providers.text_heard()
 

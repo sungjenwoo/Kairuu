@@ -9,8 +9,10 @@ Guardian ends the listener, and when you click the button again.
 
 Each order you say goes to the same task core as a typed one (kairu/tasks/core.py), one at a time and in order, while you
 keep talking; Guardian decides each step. A High step still opens the bar's card, and only your typed "yes" and PIN can
-answer it: orders said while a card is open are dropped, and a spoken "yes" or PIN is never an order. Answers are spoken
-with voice.speak, one short line, only when you are not speaking; the mic is paused meanwhile, so Kairu never hears itself.
+answer it: orders said while a card is open are dropped, and a spoken "yes" or PIN is never an order. Kairu speaks Tenmin's
+way (kairu/brain/tenmin.py): only to answer a question or to ask one, the answer first and short, then exactly one short
+follow-up question; a finished task stays quiet, a line in the bar. It speaks with voice.speak, only when you are not
+speaking; the mic is paused meanwhile, so Kairu never hears itself.
 
 Nothing here decides or approves anything, and nothing here writes words or sound anywhere.
 """
@@ -22,6 +24,7 @@ import threading
 import time
 
 from kairu import channel
+from kairu.brain import tenmin
 from kairu.guardian import Action, Refused
 from kairu.tasks import core as task_core
 from kairu.voice import link
@@ -33,17 +36,11 @@ START_SECONDS = 20  # the listener must reach the bar within this (Python, the m
 SPEAK_SECONDS = 20
 QUIET_BEFORE_SPEAKING = 0.6  # you have been silent this long
 ECHO_TAIL = 0.4  # the mic stays paused this long after Kairu has spoken, for the last sound in the room
-LONGEST_SPOKEN = 200
+NOT_CAUGHT = "Sorry, I didn't catch that. Could you say it again?"
 QUESTION = re.compile(r"(?:what|who|whom|whose|when|where|why|how|which|is|are|was|were|am|can|could|would|will|should|shall|do|"
                       r"does|did|has|have|had|tell|search|find|look|explain|define|give|show|say|translate|calculate|check)\b")
-
-
-def spoken(reply: str) -> str:
-    """One short line to say aloud: the first sentence of the reply (all of it is shown in the bar)."""
-    line = " ".join(reply.split())
-    first = re.match(r"(.+?[.!?])(?:\s|$)", line)
-    line = first.group(1) if first and len(first.group(1)) >= 12 else line
-    return line if len(line) <= LONGEST_SPOKEN else line[:LONGEST_SPOKEN - 1].rsplit(" ", 1)[0] + "…"
+NOT_AN_ANSWER = re.compile(r"(?:Not sent|Guardian refused|Guardian is not running|Your question|I couldn't answer|Safe Mode|"
+                           r"Something went wrong)\b")  # shown in the bar, never spoken: Kairu speaks to answer or to ask
 
 
 class VoiceControl:
@@ -269,16 +266,21 @@ class VoiceControl:
                 self.working = False
 
     def _order(self, text: str) -> None:
+        """Tenmin (kairu/brain/tenmin.py): a finished task stays quiet, a short line in the bar (K-7); Kairu speaks only to
+        answer a question, Tenmin's way, or to ask one."""
         task = task_core.understand(text, getattr(self.core, "skills", ()))
         if task.question and not task.steps and not QUESTION.match(text):
-            reply = "Sorry, I didn't catch that. Could you say it again?"  # neither a skill nor a question: never guessed at
-        else:
-            self.ui.say("…")
-            reply = self.core.handle(text)
+            reply = NOT_CAUGHT  # neither a skill nor a question: never guessed at, and one short question back
+            self.ui.say(reply)
+            self.speak(reply)
+            return
+        self.ui.say("…")
+        reply = self.core.handle(text)
         if self.state == "off":
             return
         self.ui.say(reply)
-        self.speak(spoken(reply))
+        if task.question and not task.steps and not NOT_AN_ANSWER.match(reply):
+            self.speak(tenmin.spoken(reply, text))
 
     def speak(self, line: str) -> None:
         """Say one short line with voice.speak, when you are not speaking. The mic is paused meanwhile."""
