@@ -19,6 +19,9 @@ import sys
 from kairu.voice import link, mic as microphone, models
 from kairu.worker import FAILED, REFUSED
 
+# vosk's package loads these for its model downloader and subtitles, which Kairu never uses (`kairu voice setup` downloads,
+# kairu/voice/models.py): about 9 MiB, and the way to the network through urllib3 and ssl. They are stood in for while it loads.
+DOWNLOADER_ONLY = {"requests": (), "tqdm": ("tqdm",), "srt": (), "urllib.request": ("urlretrieve",)}
 QUIET_CHUNKS = 30  # 3 seconds of a microphone that sends nothing at all
 QUIET_LEVEL = 2  # samples never above this: the microphone is off, at 0 % or blocked
 SILENT_MIC = ("The microphone sends only silence. Check it is on and its volume is up (Settings > System > Sound > Input), "
@@ -59,7 +62,7 @@ def _listen(line, data_dir: str, voice_model: str):
     except (models.NotSetUp, KeyError) as error:
         _tell(line, [{"problem": f"Voice is not ready: {error}."}])
         return FAILED
-    import vosk
+    vosk = load_vosk()
     vosk.SetLogLevel(-1)
     from kairu.voice.hearing import Hearing
     hearing = Hearing(vosk.Model(str(place)))
@@ -72,6 +75,30 @@ def _listen(line, data_dir: str, voice_model: str):
         return _hear(line, hearing, mic, data_dir)
     finally:
         mic.close()
+
+
+def load_vosk():
+    """vosk without its downloader: stand-ins for DOWNLOADER_ONLY while its package loads, gone from sys.modules after it,
+    so the real ones still load if anything asks for them. What vosk took from them refuses to run."""
+    import types
+
+    def downloader_only(*args, **kwargs):
+        raise RuntimeError("vosk's downloader is not loaded in the listener: `kairu voice setup` downloads models")
+
+    stand_ins = {}
+    for name, names in DOWNLOADER_ONLY.items():
+        if name not in sys.modules:
+            stand_ins[name] = types.ModuleType(name)
+            for attribute in names:
+                setattr(stand_ins[name], attribute, downloader_only)
+    sys.modules.update(stand_ins)
+    try:
+        import vosk
+    finally:
+        for name, stand_in in stand_ins.items():
+            if sys.modules.get(name) is stand_in:
+                del sys.modules[name]
+    return vosk
 
 
 def _hear(line, hearing, mic, data_dir: str):

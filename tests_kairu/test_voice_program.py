@@ -254,7 +254,7 @@ def test_thank_you_ends_the_session_and_an_order_without_kairu_then_does_nothing
 
 def test_kairus_own_voice_never_wakes_it_or_gives_an_order(bar, program_with_pin, mic, speaker, desk):
     """While Kairu says its greeting, the room's sound (here: Kairu saying "Kairu, open Notepad") reaches the mic."""
-    shutil.copy(SOUNDS / "kairus_own_voice.wav", speaker.folder / "echo.wav")
+    (speaker.folder / "echo.cue").write_text(str(SOUNDS / "kairus_own_voice.wav"), encoding="utf-8")
     switch_on(bar, speaker)
     wait_for(lambda: any(name.startswith("zz") for name in mic.played()), timeout=10)
     time.sleep(3)
@@ -324,7 +324,7 @@ def test_no_sound_is_written_and_the_audit_log_keeps_only_hashes_of_your_words(b
             for name in files:
                 path = os.path.join(root, name)
                 try:
-                    if os.path.getmtime(path) < began or os.path.dirname(path) == str(mic.folder):
+                    if os.path.getmtime(path) < began:
                         continue
                     with open(path, "rb") as file:
                         head = file.read(12)

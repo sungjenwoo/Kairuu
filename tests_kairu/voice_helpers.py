@@ -85,7 +85,8 @@ def unlink_model(place: Path) -> None:
 
 
 class PretendMic:
-    """The folder KAIRU_TEST_MIC names: each recorded sound put here is heard once, in name order, in real time."""
+    """The folder KAIRU_TEST_MIC names: each cue put here names one of the recordings in tests_kairu/voice, heard once, in
+    name order, in real time. The recordings are never copied: no sound is written anywhere, here or in the temp folder."""
 
     def __init__(self, folder: Path):
         self.folder = folder
@@ -93,10 +94,10 @@ class PretendMic:
 
     def say(self, name: str) -> str:
         self.count += 1
-        file = f"{self.count:03}_{name}.wav"
-        shutil.copy(SOUNDS / f"{name}.wav", self.folder / f"{file}.part")
-        os.replace(self.folder / f"{file}.part", self.folder / file)  # whole, never half-copied
-        return file
+        cue = f"{self.count:03}_{name}.cue"
+        (self.folder / f"{cue}.part").write_text(str(SOUNDS / f"{name}.wav"), encoding="utf-8")
+        os.replace(self.folder / f"{cue}.part", self.folder / cue)  # whole, never half-written
+        return cue
 
     def played(self) -> list[str]:
         log = self.folder / "played.log"

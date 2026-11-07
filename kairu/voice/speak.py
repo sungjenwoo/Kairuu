@@ -159,19 +159,16 @@ class WaveOut:
 
 
 def _stand_in(folder: Path, line: str) -> None:
-    """The tests' speaker. With echo.wav in its folder, that sound also reaches the pretend mic while it "speaks", as Kairu's
-    own voice reaches a real microphone, so a test can show the paused mic never hears it."""
+    """The tests' speaker. With echo.cue in its folder (naming one of the tests' recordings), the pretend mic hears that
+    recording while this "speaks", as Kairu's own voice reaches a real microphone, so a test can show the paused mic never
+    hears it (kairu/voice/mic.py). Nothing but the line is written."""
     with open(folder / "spoken.log", "a", encoding="utf-8") as log:
         log.write(line + "\n")
-    seconds, echo, mic = min(3.0, 0.04 * len(line)), folder / "echo.wav", os.environ.get("KAIRU_TEST_MIC")
-    if echo.exists() and mic:
-        import shutil
+    seconds, echo = min(3.0, 0.04 * len(line)), folder / "echo.cue"
+    if echo.exists():
         import wave
-        with wave.open(str(echo)) as sound:
+        with wave.open(echo.read_text(encoding="utf-8").strip()) as sound:
             seconds = sound.getnframes() / sound.getframerate()
-        heard = Path(mic) / f"zz{time.time_ns()}_echo.wav"
-        shutil.copy(echo, heard.with_suffix(".part"))
-        os.replace(heard.with_suffix(".part"), heard)  # whole, never half-copied
     time.sleep(seconds)
 
 

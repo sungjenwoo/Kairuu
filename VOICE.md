@@ -183,8 +183,8 @@ to public questions it chose) in `tests_kairu/tenmin_real_replies.json`, as test
 
 | Measure | Result |
 | --- | --- |
-| The voice at rest: `voice.listen`, the model, two recognizers (limit **200 MB**) | **181 MiB** (190 MB) |
-| The voice while Kairu speaks: the listener and `voice.speak` with Piper, the Indian voice, a long Explain Mode answer (limit **400 MB**) | **367 MiB** (385 MB): listener 180 + `voice.speak` 187 |
+| The voice at rest: `voice.listen`, the model, two recognizers (limit **200 MB**) | **171 MiB** (179 MB); 186 MiB on Linux (CI). vosk loads without its downloader (`load_vosk`, kairu/voice/listen.py): 10 MiB less on both |
+| The voice while Kairu speaks: the listener and `voice.speak` with Piper, the Indian voice, a long Explain Mode answer (limit **400 MB**) | **364 MiB** (382 MB): listener 171 + `voice.speak` 192 |
 | `voice.speak` with Piper, by voice and line (its Python and piper.exe) | short Tenmin line: 133-150 MiB; long Explain Mode line: 156 (us-hfc-female), 163 (uk-jenny), 190 (indian-svbi) |
 | Piper's first sound after the line | 0.6-0.9 s once warm; 1.8-3.3 s the first time after start-up (the voice is read from disk) |
 | The bar's own process with voice on (limit 60 MB) | 45 MiB |

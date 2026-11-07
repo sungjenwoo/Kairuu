@@ -91,9 +91,30 @@ def test_the_listener_never_runs_anything_itself():
     assert "safemode.emergency_stop(" in code_of("voice/listen.py")  # its one deed: "Kairu, stop"
 
 
+LOADS_VOSK = """import sys
+from kairu.voice import listen
+vosk = listen.load_vosk()
+assert vosk.Model and vosk.KaldiRecognizer and vosk.SetLogLevel
+print(sorted(name for name in ("requests", "urllib3", "ssl", "tqdm", "srt", "urllib.request") if name in sys.modules))
+import urllib.request
+print(urllib.request.urlopen.__module__)
+"""
+
+
+def test_the_listener_loads_vosk_without_its_downloader_and_so_without_a_way_to_the_network():
+    """About 9 MiB less (CI, 7 Nov 2026: the listener was 195.5 MiB on Linux against 190): requests, urllib3 and ssl stay out."""
+    import subprocess
+    done = subprocess.run([sys.executable, "-c", LOADS_VOSK], cwd=ROOT, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.split("\n")[:2] == ["[]", "urllib.request"]  # none loaded; the real one still loads afterwards
+    code = code_of("voice/listen.py")
+    assert "import vosk" not in code.split("def load_vosk")[0] and "vosk = load_vosk()" in code
+
+
 # --- no sound is ever written; words stay in memory ---------------------------------------------------------------
 
-WRITES = re.compile(r"""open\([^)]*["'](?:w|a|x)b?\+?["']|wave\.open\([^)]*["']w|\.write_bytes\(|\.write_text\(|tofile\(""")
+WRITES = re.compile(r"""open\([^)]*["'](?:w|a|x)b?\+?["']|wave\.open\([^)]*["']w|\.write_bytes\(|\.write_text\(|tofile\(|"""
+                    r"""shutil\.copy""")
 
 
 def test_no_voice_code_writes_sound_or_words_to_disk():
