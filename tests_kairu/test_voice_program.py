@@ -154,13 +154,15 @@ def switch_on(voice, speaker, how="button"):
     voice.mic_button() if how == "button" else voice.listen_key()
     wait_for(lambda: voice.state == "on", timeout=30)
     wait_for(lambda: GREETING in speaker.lines(), timeout=20)
-    wait_for(lambda: settled(voice), timeout=20)
+    assert settled(voice), "the voice never calmed down"
 
 
-def settled(voice, seconds=0.6):
-    """Nothing in hand for a while: no order, no answer being spoken."""
-    calm_since = time.monotonic()
+def settled(voice, seconds=0.6, most=15.0):
+    """Nothing in hand for a while: no order, no answer being spoken. False if it never calms down (Kairu answering itself)."""
+    calm_since = given_up = time.monotonic()
     while time.monotonic() - calm_since < seconds:
+        if time.monotonic() - given_up > most:
+            return False
         if voice.working or voice.paused or not voice._orders.empty():
             calm_since = time.monotonic()
         time.sleep(0.05)
@@ -172,7 +174,7 @@ def say(mic, voice, name, timeout=40):
     file = mic.say(name)
     wait_for(lambda: file in mic.played(), timeout=timeout)
     time.sleep(seconds_of(name) + 1.2)  # it is heard in real time, and the pause after it ends the utterance
-    wait_for(lambda: settled(voice), timeout=timeout)
+    assert settled(voice, most=timeout), "the voice never calmed down"
 
 
 def seconds_of(name) -> float:

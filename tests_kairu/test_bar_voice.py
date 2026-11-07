@@ -91,14 +91,62 @@ def test_stop_and_locking_the_pc_turn_the_mic_off(voice_bar, monkeypatch):
     assert off[-1] == "Mic off: the PC locked."
 
 
-def test_a_spoken_order_while_the_card_is_open_is_dropped(voice_bar):
+class Kept(list):
+    """Stands in for the voice's order queue: keeps what is put, hands nothing on."""
+
+    def put(self, item):
+        self.append(item)
+
+
+def test_a_spoken_order_while_the_card_is_open_is_dropped_never_kept_for_later(voice_bar, monkeypatch):
     from kairu.bar.voice import NO_VOICE_APPROVALS
+    kept = Kept()
+    monkeypatch.setattr(voice_bar.voice, "_orders", kept)
     voice_bar._answer = {"done": None}  # a card is open
-    voice_bar.voice._event({"order": "yes"})
+    voice_bar.voice._event({"order": "restart"})
     voice_bar.voice._event({"ignored": "yes or digits"})
     pump(voice_bar, lambda: voice_bar.reply_line.cget("text") == NO_VOICE_APPROVALS)
-    assert voice_bar.voice._orders.empty() and voice_bar.core.orders == []
+    assert kept == [] and voice_bar.core.orders == []
     voice_bar._answer = None
+    voice_bar.voice._event({"order": "restart"})
+    assert kept == [("order", "restart")]  # with no card open, the same order is handed on
+
+
+class Line:
+    """A listener at the other end of the voice link, as a test plays it."""
+
+    def __init__(self, hello):
+        self.waiting, self.answers = [hello], []
+
+    def receive(self, timeout=5):
+        from kairu.voice.link import LinkError
+        if not self.waiting:
+            raise LinkError("gone")
+        return self.waiting.pop(0)
+
+    def send(self, message, timeout=5):
+        self.answers.append(message)
+
+    last = send
+
+
+def test_only_the_token_of_the_mic_you_switched_on_is_accepted(voice_bar):
+    """Even while your own mic is starting, a listener with another token is refused, before it can open the microphone."""
+    voice = voice_bar.voice
+    voice.state, voice._token = "starting", "a" * 32  # as just after your click
+    for other in ("b" * 32, "a" * 31, "", None):
+        line = Line({"hello": other})
+        voice._converse(line)
+        assert line.answers == [{"ok": False}], other
+    right = Line({"hello": "a" * 32})
+    from kairu.voice.link import LinkError
+    with pytest.raises(LinkError):  # accepted; then this listener goes away
+        voice._converse(right)
+    assert right.answers[0] == {"ok": True}
+    voice.state, voice._token = "off", None
+    late = Line({"hello": "a" * 32})
+    voice._converse(late)
+    assert late.answers == [{"ok": False}]  # and none at all while the mic is off
 
 
 def test_the_bar_with_voice_stays_under_60_mb(voice_bar, voice_config):
