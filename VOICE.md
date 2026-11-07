@@ -153,9 +153,16 @@ Windows' privacy setting allowed desktop apps to use the microphone.
 ## Proposed ADR items (for you to accept or change; the ADR register is not edited)
 
 1. **Model: `small-en-us` (vosk-model-small-en-us-0.15) by default, `small-en-in` the other choice.** You preferred the Indian
-   English model. Both exist and both were tried on this PC. With the wake grammar, the Indian model found "Kairu" in
-   about 15 of 180 clips (it puts `[unk]` first), the US model in 180 of 180; the Indian model also lacks words like "notepad".
-   The test voices are US English, which favours the US model, so this is the less certain half: `voice.model: small-en-in`
+   English model. Both exist and both were tried on this PC, with the same hearing code and the same 300 synthetic clips:
+
+   | | small-en-us | small-en-in |
+   | --- | --- | --- |
+   | "Kairu" woke it (of 180) | **179** | 106 |
+   | "Kairu, stop" stopped it (of 36) | **36** | 22 |
+   | False wakes (of 120 sentences without "Kairu") | **7** | 50 |
+
+   The Indian model also lacks words Kairu needs, such as "notepad". The test voices are Windows' US English ones, which
+   favours the US model, so this is the less certain half of the choice: your gate test decides. `voice.model: small-en-in`
    switches, after `kairu voice setup`.
 2. **Wake method: a second recognizer with a small grammar** of the model's sound-alikes for "Kairu" (`cairo`, `kai ru`,
    `kai rue`, `carew`) plus `stop` and `[unk]`, on the same sound as the word recognizer; "Kairu" must begin the utterance, and
