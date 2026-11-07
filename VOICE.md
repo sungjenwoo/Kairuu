@@ -1,25 +1,34 @@
 # Kairu's light voice (Sprint Day 2)
 
 You switch the mic on in the Kairu bar, say "Kairu" (or press Ctrl+Alt+V), and talk. Your words appear in the bar as you say
-them, each order goes to the same task core as a typed one, Guardian decides every step, and Kairu answers aloud in one short
-line. Everything runs on this PC, offline, on the current 7.7 GB of RAM: no sound and no words ever leave it.
+them, each order goes to the same task core as a typed one, Guardian decides every step, and Kairu answers aloud the Tenmin
+way, in a natural offline voice (Piper). Everything runs on this PC, offline, on the current 7.7 GB of RAM: no sound and no
+words ever leave it.
 
-Built per *Staged Implementation Plan v1.8* (section 4a) and ADR-029 item 1 ("voice before the RAM upgrade, light"). The full
-voice (your-voice-only check, a bigger model) still comes after the RAM upgrade.
+Built per *Staged Implementation Plan v1.8* (section 4a), ADR-029 item 1 ("voice before the RAM upgrade, light") and the
+owner's Tenmin rule (22-24 Oct 2026). The full voice (your-voice-only check, a bigger model) still comes after the RAM upgrade.
 
 ## Set it up (once)
 
 In your Guardian folder:
 
 ```
-kairu voice setup            downloads the small speech model (39.3 MiB) from alphacephei.com, checks its SHA-256
-kairu voice status           the voice switch, the model, the key, and Windows' microphone setting
+kairu voice setup            the speech model, Piper and Kairu's three voices, each SHA-256 checked (about 220 MiB)
+kairu voice status           the voice switch, the model, Piper and your voice, the key, and Windows' microphone setting
 ```
 
-Setup is yours to run; it is never a Kairu action (no executor, skill or request can start it). It downloads from
-`alphacephei.com` only, checks the file's SHA-256 against the value pinned in `kairu/voice/models.py`, unpacks it into
-Guardian's data folder (`data/voice/`) and deletes the download. A file with the wrong hash is deleted and nothing is unpacked.
-The model never goes into the repository (`.gitignore`).
+Setup is yours to run; it is never a Kairu action (no executor, skill or request can start it). It downloads from the
+official sources only, each file checked against a SHA-256 pinned in `kairu/voice/models.py`, into Guardian's data folder
+(`data/voice/`). A file with the wrong hash, or one sent from anywhere else, is deleted and nothing is unpacked. Nothing of it
+goes into the repository (`.gitignore`).
+
+| What | From | Size |
+| --- | --- | --- |
+| Speech model `vosk-model-small-en-us-0.15` | alphacephei.com | 39.3 MiB |
+| Piper `2023.11.14-2`, Windows build | github.com/rhasspy/piper (release files) | 21.4 MiB |
+| Voice `indian-svbi`: `en_US-l2arctic-medium`, speaker SVBI, Indian English, female | huggingface.co/rhasspy/piper-voices, v1.0.0 | 73.2 MiB |
+| Voice `uk-jenny`: `en_GB-jenny_dioco-medium`, "Jenny (Dioco)", British English, female | the same | 60.3 MiB |
+| Voice `us-hfc-female`: `en_US-hfc_female-medium`, US English, female | the same | 60.3 MiB |
 
 Then turn voice on in `config.yaml` (it ships off) and restart Guardian and the bar:
 
@@ -28,6 +37,7 @@ voice:
   enabled: true
   # model: small-en-us   # or small-en-in (then run `kairu voice setup` again)
   # key: V               # Ctrl+Alt+this letter starts listening; never K, and not tasks.bar_key
+  # voice: indian-svbi   # Kairu's voice: indian-svbi, uk-jenny or us-hfc-female; the gate test lets you pick and saves it here
 ```
 
 ```
@@ -41,12 +51,14 @@ kairu bar
 
 | You | Kairu |
 | --- | --- |
-| Click **Mic** in the bar, or press **Ctrl+Alt+V** | The mic comes on ("Mic on", green), the bar says and shows "Go ahead, I'm listening." |
+| Click **Mic** in the bar, or press **Ctrl+Alt+V** | The mic comes on ("Mic on", green), and Kairu says "Go ahead, I'm listening." |
 | "Kairu" | Wakes up: the bar opens and says "Go ahead, I'm listening." |
-| "Kairu, open Chrome and set volume to 30" | Both steps, in order, each through Guardian. One short line back, aloud and in the bar |
+| "Kairu, open Chrome and set volume to 30" | Both steps, in order, each through Guardian. A short line in the bar, **and no speech**: finished tasks stay quiet |
 | Keep talking | Each order runs as soon as you pause (about half a second), while you say the next |
 | "um", "okay so" | Ignored |
 | "Kairu, open" | One short question ("Open what?"), never a guess |
+| "Kairu, who is the prime minister of India?" | "Narendra Modi. Want to know more about him?" The full answer is shown in the bar |
+| "explain it simply", "explain like a teacher" | Explain Mode: simpler words and one small example, then one follow-up |
 | "Kairu, search the weather" | Goes to `brain.ask` (with web research if it is on); the short answer is spoken and shown |
 | "Kairu, restart" | The approval card opens. Only your **typed** "yes" and PIN answer it. A spoken "yes" or PIN is ignored |
 | "thank you" | "You're welcome." The session ends; Kairu waits for "Kairu" again |
@@ -67,6 +79,27 @@ the microphone (a test proves it hears nothing).
 microphone for desktop apps (Settings > Privacy & security > Microphone > ...)"). Kairu only reads the setting, never changes
 it, and never tries another way in. If the microphone sends only silence (for example, its volume is at 0 %), the bar says that too.
 
+## Tenmin: how Kairu talks
+
+The owner's rule, in `kairu/brain/tenmin.py`. Every spoken answer follows it:
+
+- **Warm and encouraging, like a kind teacher**; explains simply.
+- **Correct and short.** A simple question gets just the answer: "who is the prime minister of India" is only the name.
+- **Kairu waits, answers, then offers exactly one short follow-up question.** It never leads, and never asks two.
+- **Short, quick turns**; no speeches.
+- **Explain Mode**: "explain it simply" or "explain like a teacher" gives simpler words and one small example.
+- **Finished tasks stay quiet** (K-7): a short line in the bar, no speech. Kairu speaks only to answer or to ask.
+
+Two halves keep it. The rules go to the AI with every question (the brain's own instructions, `kairu/brain/gateway.py`), so
+the answer is written this way; Explain Mode adds "simple words, at most three short sentences, one small example". Then
+`tenmin.spoken()` holds every spoken answer to it, whatever the AI wrote: the answer first and short, exactly one short
+follow-up question at the end, no second question, no lists, links, notes in brackets or markdown, no "Great question!" first.
+The whole answer is still shown in the bar; only what is said aloud is cut.
+
+The Tenmin tests use replies written the way the free models answer, not recorded from a live provider, so **your gate's
+Tenmin step, with real AI answers, is the real check**. If you say yes there, the gate keeps those three replies (text only,
+to public questions it chose) in `tests_kairu/tenmin_real_replies.json`, as test inputs for later.
+
 ## How it works
 
 ```
@@ -76,7 +109,7 @@ it, and never tries another way in. If the microphone sends only silence (for ex
  voice link (named pipe) ◀────────────── hello + token ─────────────────────────── connects; mic opens only if accepted
  shows live words        ◀────────────── what was heard, every 0.1 s ──────────── waveIn → Vosk (two recognizers)
  task core.handle(order) ── each step: check / run ──▶ decides, runs it
- voice.speak {line}      ── run ──▶ decides (Low) ──▶ Windows' own voice (SAPI)
+ an answer: tenmin.spoken ── run voice.speak {line} ──▶ decides (Low) ──▶ piper.exe → waveOut, in your voice
  "paused" while speaking ────────────────────────────────────────────────────▶ hears silence instead of the mic
                                                                                 "Kairu, stop" → the emergency stop
 ```
@@ -89,12 +122,28 @@ it, and never tries another way in. If the microphone sends only silence (for ex
 - **Words** (`kairu/voice/words.py`): fillers out, levels as digits ("thirty" → 30), the small model's usual mishearings put
   right ("said volume" → "set volume", "note pad" → "notepad"). A lone verb gets one short question. A free-form sentence that
   is neither a skill nor a question gets "Sorry, I didn't catch that", never a guess.
-- **Speaking** (`kairu/voice/speak.py`): SpVoice through ctypes and COM, as plain text (words in it can never change the voice).
-  One short line: the first sentence of the reply; the whole reply is shown. Kairu waits until you have been quiet for 0.6 s.
+- **Speaking** (`kairu/voice/speak.py`): `voice.speak` starts Piper's `piper.exe` as a separate program, gives it the line as
+  plain text (no markup), and plays its sound through Windows' own waveOut functions as each sentence is ready, with a 0.25 s
+  pause between sentences, at Piper's natural speed. The voice is `voice.voice` in Guardian's `config.yaml`; a request never
+  chooses it. Until setup has put Piper in place, Windows' own voice (SAPI) speaks instead. Kairu speaks only when you have
+  been quiet for 0.6 s.
 - **The mic pauses while Kairu speaks**: the bar tells the listener, which feeds the model silence instead of the microphone
   until 0.4 s after Kairu has finished, so Kairu never hears or obeys itself.
 - **The microphone** (`kairu/voice/mic.py`): Windows' own waveIn functions through ctypes; 16 kHz mono, a tenth of a second at a
   time, in memory only, and wiped when it closes.
+
+## Licences
+
+- **Vosk** (Apache 2.0), the only new Python package, and its small model (Apache 2.0).
+- **Piper**: the MIT-licensed build of rhasspy/piper, release 2023.11.14-2 (the project is archived; this is its last
+  release). It is run as a separate program and nothing of it is imported or linked. Kairu does **not** use the `piper-tts`
+  package on PyPI, which now comes from another project under GPL-3.0.
+- **The Piper build bundles espeak-ng, which is GPL-3.0** (for pronunciation), and onnxruntime (MIT). It runs on your own PC,
+  for personal use; Kairu does not distribute it.
+- **The voices**: rhasspy/piper-voices v1.0.0; each voice's licence follows its training data, as its model card says:
+  `indian-svbi` (L2-ARCTIC) is **CC BY-NC 4.0**, `us-hfc-female` (Hi-Fi CAPTAIN) is **CC BY-NC-SA 4.0**: non-commercial use
+  only, which personal use is. `uk-jenny` allows commercial use but asks that the voice be called "Jenny (Dioco)", which Kairu
+  does wherever it names it.
 
 ## How the safety rules are kept
 
@@ -110,7 +159,7 @@ it, and never tries another way in. If the microphone sends only silence (for ex
   hashes are kept. Tests check both, after a whole spoken session.
 - **The listener runs nothing itself.** Its one deed is "Kairu, stop", which it writes straight to Guardian's database (the
   same function as the bar's Stop), so it works even while the bar is busy.
-- **Its processes belong to Guardian**: an emergency stop ends `voice.listen` and `voice.speak` with everything they started.
+- **Its processes belong to Guardian**: an emergency stop ends `voice.listen` and `voice.speak`, with `piper.exe`.
 - **The emergency stop is still under 1 second**, and Ctrl+Alt+K is untouched.
 
 ## Honest limits
@@ -124,36 +173,37 @@ it, and never tries another way in. If the microphone sends only silence (for ex
 - **No barge-in**: while Kairu speaks the mic is paused, so words you say over it are not heard.
 - **"Kairu, stop" is heard at the end of the utterance**, about 0.9 s after you finish the word; the stop itself then takes
   under 0.1 s. Ctrl+Alt+K and the bar's Stop are still the fastest.
-- **Voice is built for Windows.** On Linux the listener says there is no microphone; the tests run there with recorded sounds.
+- **Piper has no Indian English voice of its own.** `indian-svbi` is an Indian (Hindi-speaking) speaker of English from the
+  L2-ARCTIC recordings, inside a US English voice.
+- **The memory margin while Kairu speaks is thin**: 385 MB at worst against 400 MB (below). A longer spoken line needs more.
+- **Voice is built for Windows.** On Linux the listener says there is no microphone and Piper's build is not there; the tests
+  run there with recorded sounds.
 
 ## Measured while building (6-7 Nov 2026, the owner's PC, i5-1135G7, 7.7 GB, Python 3.12)
 
 | Measure | Result |
 | --- | --- |
-| The voice process (`voice.listen`, the model, two recognizers), limit 300 MB | **183 MiB** (192 MB) |
-| The bar's own process with voice on, limit 60 MB | 45 MiB |
+| The voice at rest: `voice.listen`, the model, two recognizers (limit **200 MB**) | **181 MiB** (190 MB) |
+| The voice while Kairu speaks: the listener and `voice.speak` with Piper, the Indian voice, a long Explain Mode answer (limit **400 MB**) | **367 MiB** (385 MB): listener 180 + `voice.speak` 187 |
+| `voice.speak` with Piper, by voice and line (its Python and piper.exe) | short Tenmin line: 133-150 MiB; long Explain Mode line: 156 (us-hfc-female), 163 (uk-jenny), 190 (indian-svbi) |
+| Piper's first sound after the line | 0.6-0.9 s once warm; 1.8-3.3 s the first time after start-up (the voice is read from disk) |
+| The bar's own process with voice on (limit 60 MB) | 45 MiB |
 | "Kairu, stop" during `kairu demo`, through a real test Guardian | halted **0.069 s** after the stop; the mic off |
 | "Kairu, stop" heard after the word ended | 0.87 s (sound time) |
 | Wake word, 180 synthetic clips (3 Windows voices × 4 ways of saying "Kairu" × 3 speeds × 5 follow-ups) | **179 woke, 1 missed** |
 | "Kairu, stop", 36 of those clips | 36 stopped; **0 false stops** in the other 144 and in 120 sentences without "Kairu" |
 | False wakes, 120 synthetic sentences without "Kairu" (40 × 3 voices) | **7**, all on look-alike names at the start ("Kai went…", "Kyra and Cyrus…", "Carry the bags…"); **0 of the 81 ordinary sentences** |
 | Orders understood exactly after "Kairu" ("open notepad", "what time is it", "set volume to 20") | 91 of 108 (84 %); the misses are the model mishearing one synthetic voice |
-| `kairu voice setup`, real download from alphacephei.com | 36 s, SHA-256 checked |
-| Windows' voice (SAPI through ctypes) | works; a short line takes about 3.5 s with start-up |
+| `kairu voice setup`, real downloads | model 36 s; Piper and the three voices 55 s; every SHA-256 checked |
 
-None of these used your voice: the microphone here was only opened for a 2-second level check, which read 0 % input volume (see
-"Your microphone", below). The gate test measures the real thing.
-
-## Your microphone
-
-On 6 Nov 2026 the default microphone, "Microphone (Realtek(R) Audio)", was **not muted but its input volume was at 0 %**, so it
-sent silence. Please raise it before the gate test: Settings > System > Sound > Input > Volume. Kairu never changes it.
-Windows' privacy setting allowed desktop apps to use the microphone.
+None of these used your voice, and nothing was played aloud while building: Piper was measured without playing, and the
+speakers only with silence. The microphone was opened once, for a 2-second level check (it read 0 % input volume, since fixed).
 
 ## Proposed ADR items (for you to accept or change; the ADR register is not edited)
 
 1. **Model: `small-en-us` (vosk-model-small-en-us-0.15) by default, `small-en-in` the other choice.** You preferred the Indian
-   English model. Both exist and both were tried on this PC, with the same hearing code and the same 300 synthetic clips:
+   English model, then accepted the US one for now (7 Nov); your gate test decides. Both were tried on this PC, with the same
+   hearing code and the same 300 synthetic clips:
 
    | | small-en-us | small-en-in |
    | --- | --- | --- |
@@ -162,8 +212,7 @@ Windows' privacy setting allowed desktop apps to use the microphone.
    | False wakes (of 120 sentences without "Kairu") | **7** | 50 |
 
    The Indian model also lacks words Kairu needs, such as "notepad". The test voices are Windows' US English ones, which
-   favours the US model, so this is the less certain half of the choice: your gate test decides. `voice.model: small-en-in`
-   switches, after `kairu voice setup`.
+   favours the US model. `voice.model: small-en-in` switches, after `kairu voice setup`.
 2. **Wake method: a second recognizer with a small grammar** of the model's sound-alikes for "Kairu" (`cairo`, `kai ru`,
    `kai rue`, `carew`) plus `stop` and `[unk]`, on the same sound as the word recognizer; "Kairu" must begin the utterance, and
    word times say where it ends.
@@ -175,18 +224,30 @@ Windows' privacy setting allowed desktop apps to use the microphone.
    instead of going to `brain.ask` as typed ones do: by voice, a misheard order must not become a question to the cloud.
 8. **`voice.speak` is `private: true` too** (you asked it for `voice.listen`): its line may repeat your words.
 9. **The listener writes "Kairu, stop" itself**, with the same function as the bar's Stop, rather than through the bar.
+10. **The voice's memory limit: under 200 MB at rest (the listener only), under 400 MB while Kairu speaks** (the listener and
+    `voice.speak` with Piper), instead of 300 MB for the whole (your decision, 7 Nov 2026, after Piper measured 335-367 MiB
+    with the listener).
+11. **Piper: the MIT Windows build of rhasspy/piper 2023.11.14-2, run as a separate program**; never the GPL `piper-tts`
+    package. Its bundled espeak-ng is GPL-3.0, for personal use, not distributed.
+12. **The three voices** you chose to pick from, pinned to rhasspy/piper-voices v1.0.0, and **`voice.voice`** saves your pick;
+    `indian-svbi` until you pick. The gate writes your pick into `config.yaml` only after you choose it.
+13. **Tenmin in code as well as in the AI's instructions**: what is said aloud is held to the rule whatever the AI writes. A
+    task's result, a refusal and an error are shown and not spoken; the greeting, "You're welcome", and Kairu's short questions
+    ("Open what?") are spoken, as asks and answers.
 
-## The gate test (you, about 15 minutes)
+## The gate test (you, about 20 minutes)
 
-After `kairu voice setup`, voice on, Guardian and the bar restarted, your microphone volume up:
+After `kairu voice setup`, voice on, Guardian and the bar restarted:
 
 ```
 .venv-guardian\Scripts\python tools\sprint_day2_gate.py
 ```
 
-It walks you through 9 steps, one spoken order at a time, waiting until each reaches Guardian, and prints PASS or FAIL for each.
-`--step N` runs one again. It never hears you itself and never types into the bar; typing into its window never answers a
-question. It puts your volume back afterwards. Step 7 ends in Safe Mode, and it asks for your typed "yes" and PIN to leave it.
+It walks you through 11 steps and prints PASS or FAIL for each; `--step N` runs one again. Step 1 plays the three voices and
+saves your pick as `voice.voice`, then starts Guardian and the bar again so they use it. Step 6 is Tenmin: Kairu answers three
+questions aloud, and you judge each (warm and Tenmin-like? short? exactly one follow-up?). The tool waits for each spoken order
+to reach Guardian, never hears you itself and never types into the bar; typing into its window never answers a question. It
+puts your volume back afterwards. Step 9 ends in Safe Mode, and it asks for your typed "yes" and PIN to leave it.
 
 ## Files
 
@@ -195,12 +256,13 @@ kairu/voice/
   hearing.py   sound in, events out: the two recognizers, the wake word, sessions, "thank you", "Kairu, stop"
   words.py     what was heard, made into an order: fillers, numbers, mishearings, the one short question
   listen.py    voice.listen: the mic, the model and the voice link; opens the mic only for the bar's token
-  speak.py     voice.speak: Windows' own voice
+  speak.py     voice.speak: Piper (piper.exe) to waveOut; Windows' own voice until Piper is set up
   mic.py       waveIn through ctypes, Windows' privacy setting (read only), the tests' pretend mic
   link.py      the bar's private line to its listener
-  models.py    the two models, pinned, and `kairu voice setup`
+  models.py    the model, Piper and the three voices, pinned, and `kairu voice setup`
+kairu/brain/tenmin.py   Tenmin: the AI's instructions and the rules for every spoken answer
 kairu/bar/
-  voice.py          the mic switch, orders one at a time, answers aloud, mic off on every stop
+  voice.py          the mic switch, orders one at a time, Tenmin answers aloud, mic off on every stop
   session_watch.py  lock, sign-out and sleep turn the mic off
 tests_kairu/voice/  the recorded test sounds (Windows' own voices; make.ps1 makes them)
 tools/sprint_day2_gate.py   the gate test

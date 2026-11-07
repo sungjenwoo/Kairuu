@@ -88,17 +88,21 @@ def main() -> int:
     return summarize(results, tests.returncode)
 
 
-VOICE_MODEL = ("from kairu.voice import models; from pathlib import Path\n"
-               "try: models.ready(Path('data'), models.DEFAULT); print('ready')\n"
-               "except models.NotSetUp:\n"
-               "    try: models.setup(Path('data'), models.DEFAULT, say=lambda text: None); print('downloaded')\n"
-               "    except models.SetupError as error: print(f'not set up: {error}')")
+VOICE_MODEL = ("import sys; from kairu.voice import models; from pathlib import Path\n"
+               "quiet, data = (lambda text: None), Path('data')\n"
+               "try:\n"
+               "    models.setup(data, models.DEFAULT, say=quiet)\n"
+               "    if sys.platform == 'win32':\n"
+               "        models.setup_piper(data, say=quiet); models.setup_voice(data, models.DEFAULT_VOICE, say=quiet)\n"
+               "    print('ready')\n"
+               "except models.SetupError as error: print(f'not set up: {error}')")
 
 
 def set_up_the_voice_model() -> None:
-    """The voice tests hear recorded sounds with the real small model, in this folder's data/voice/ (as `kairu voice setup`
-    puts it there): downloaded once from alphacephei.com, its SHA-256 checked. It never goes into the repository."""
-    step("The small voice model for the voice tests (about 39 MiB, once, from alphacephei.com)")
+    """The voice tests hear recorded sounds with the real small model, and on Windows measure the real Piper voice, from this
+    folder's data/voice/ (as `kairu voice setup` puts them there): downloaded once from alphacephei.com, github.com/rhasspy/piper
+    and huggingface.co/rhasspy/piper-voices, each SHA-256 checked. They never go into the repository."""
+    step("The voice model, and on Windows Piper and one voice, for the voice tests (once, about 135 MiB)")
     answer = run([venv_python(), "-c", VOICE_MODEL]).stdout.strip() or "not set up: the check could not run"
     print(answer if answer.startswith("not set up") else f"{answer}, SHA-256 checked")
 

@@ -27,8 +27,14 @@ dependencies = [
     # Vosk (Apache 2.0) runs Kaldi's small models on the CPU with no account, key or network; wheels for Windows and Linux
     # (about 14 MB, with cffi, requests, tqdm, srt and websockets beside it). Its grammar mode is how "Kairu" is heard.
     # Only voice.listen's own process loads it, never the Guardian program or the bar. No audio-capture package: the
-    # microphone is read with Windows' own waveIn functions through ctypes, and the answers use Windows' own voice (SAPI).
+    # microphone is read with Windows' own waveIn functions through ctypes.
     "vosk>=0.3.45,<0.4",
+    # Kairu's spoken voice is Piper (VOICE.md), and it is not a Python package here. Windows has no natural offline voice a
+    # program may use; Piper is a free offline neural voice. Kairu uses the MIT-licensed standalone build of rhasspy/piper,
+    # release 2023.11.14-2 for Windows (piper.exe with onnxruntime, MIT), downloaded by `kairu voice setup` with a pinned
+    # SHA-256 and run by voice.speak as a separate program: nothing of it is imported or linked, and Kairu does not use the
+    # GPL piper-tts package on PyPI. The build bundles espeak-ng (GPL-3.0) for pronunciation; it is used on your own PC for
+    # personal use and is not distributed with Kairu. Its voices come from rhasspy/piper-voices v1.0.0, also SHA-256 pinned.
 ]
 
 [project.optional-dependencies]

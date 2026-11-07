@@ -1419,24 +1419,33 @@ def _voice(args, cfg) -> int:
     if args.voice_command == "setup":
         try:
             place = models.setup(cfg.data_dir, key)
+            print(f"Ready: {model.name} ({model.language}) in {place}.")
+            if sys.platform == "win32":  # Piper's build is for Windows; elsewhere there is no voice to set up
+                print(f"Ready: Piper in {models.setup_piper(cfg.data_dir).parent}.")
+                for voice in models.VOICES:  # all three, so the gate test can let you pick one
+                    print(f"Ready: the voice {voice} in {models.setup_voice(cfg.data_dir, voice).parent}.")
         except models.SetupError as error:
             print(f"Not set up: {error}.")
             return 1
-        print(f"Ready: {model.name} ({model.language}) in {place}.")
         if key != cfg.voice_model:
             print(f"To use it, set voice.model: {key} in config.yaml, then restart Guardian.")
         if not cfg.voice_enabled:
             print("Voice is still off: set voice.enabled: true in config.yaml, restart Guardian, then `kairu bar quit` and `kairu bar`.")
         return 0
-    try:
-        place = f"set up in {models.ready(cfg.data_dir, key)}"
-    except models.NotSetUp:
-        place = "not set up (`kairu voice setup`)"
+
+    def state(check) -> str:
+        try:
+            return f"set up in {check()}"
+        except models.NotSetUp:
+            return "not set up (`kairu voice setup`)"
     from kairu.voice import mic
     blocked = mic.privacy_problem() if sys.platform == "win32" else "Windows only"
+    voice = models.VOICES[cfg.voice_voice]
     print("Kairu voice")
     print(f"  voice:  {'on' if cfg.voice_enabled else 'off (voice.enabled: false in config.yaml)'}")
-    print(f"  model:  {key}, {model.name} ({model.language}, {model.mib:.1f} MiB): {place}")
+    print(f"  model:  {key}, {model.name} ({model.language}, {model.mib:.1f} MiB): {state(lambda: models.ready(cfg.data_dir, key))}")
+    print(f"  speaks: Piper {models.PIPER_RELEASE}: {state(lambda: models.piper_ready(cfg.data_dir).parent)}")
+    print(f"          voice {cfg.voice_voice}, {voice.label}: {state(lambda: models.voice_ready(cfg.data_dir, cfg.voice_voice)[0])}")
     print(f"  key:    Ctrl+Alt+{cfg.voice_key} starts listening; the mic button in the bar switches the mic on and off")
     print(f"  mic:    {blocked or 'Windows lets desktop apps use the microphone'}")
     return 0

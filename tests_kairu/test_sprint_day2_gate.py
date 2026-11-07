@@ -36,8 +36,23 @@ def test_an_answer_counts_as_spoken_only_when_voice_speak_ran_after_the_question
     assert not gate.spoken_after([row(1, "run", "voice.speak", "started"), *asked], "brain.ask")
 
 
-def test_it_has_the_nine_steps_and_never_types_into_the_bar_or_hears_you_itself():
-    assert all(hasattr(gate.Gate, f"step_{number}") for number in range(1, gate.STEPS + 1)) and gate.STEPS == 9
+def test_your_voice_pick_is_saved_as_voice_voice_and_nothing_else_in_config_changes():
+    text = "# mine\nvoice:\n  enabled: true   # on\n  # voice: indian-svbi  # a note\nresearch:\n  enabled: false\n"
+    saved = gate.with_voice(text, "uk-jenny")
+    assert saved.splitlines()[:3] == text.splitlines()[:3] and saved.splitlines()[4:] == text.splitlines()[4:]
+    assert saved.splitlines()[3].startswith("  voice: uk-jenny")
+    again = gate.with_voice(saved, "us-hfc-female")
+    assert again.count("voice: ") == 1 + 0 and "  voice: us-hfc-female" in again and "uk-jenny" not in again
+    assert "  voice: indian-svbi" in gate.with_voice("voice:\n  enabled: true\n", "indian-svbi")
+    from kairu import config
+    for key in ("uk-jenny", "us-hfc-female"):
+        assert key in config.VOICE_VOICES
+
+
+def test_it_has_the_eleven_steps_and_never_types_into_the_bar_or_hears_you_itself():
+    assert all(hasattr(gate.Gate, f"step_{number}") for number in range(1, gate.STEPS + 1)) and gate.STEPS == 11
+    assert gate.TENMIN_QUESTIONS[0] == "who is the prime minister of India?" and len(gate.TENMIN_QUESTIONS) == 3
+    assert (gate.AT_REST_MB, gate.SPEAKING_MB) == (200, 400)
     code = (ROOT / "tools" / "sprint_day2_gate.py").read_text(encoding="utf-8")
     for word in ("SendInput", "keybd_event", "open_mic", "WaveIn", "yes_box", "pin_box", ".approve("):
         assert word not in code, word

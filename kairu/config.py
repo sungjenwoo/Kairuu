@@ -26,7 +26,8 @@ It can never be K, Guardian's emergency stop.
 
 voice (VOICE.md): enabled switches speech in and out on; voice.model is the small offline model Kairu hears with
 (small-en-us or small-en-in; `kairu voice setup` downloads it); voice.key is the letter for Ctrl+Alt+letter that starts
-listening (V; never K, and not the bar's own letter).
+listening (V; never K, and not the bar's own letter); voice.voice is the Piper voice Kairu answers in (indian-svbi,
+uk-jenny or us-hfc-female; the gate test lets you pick).
 """
 
 import os
@@ -43,6 +44,7 @@ DEFAULT_RELAY = "https://ntfy.sh"
 RELAY = re.compile(r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*")  # scheme, host, port, path; nothing else
 PROVIDER_NAMES = ("groq", "cloudflare", "openrouter")  # kairu/brain/providers.py describes each
 VOICE_MODELS = ("small-en-us", "small-en-in")  # kairu/voice/models.py describes each; the first is the default
+VOICE_VOICES = ("indian-svbi", "uk-jenny", "us-hfc-female")  # Piper's voices in kairu/voice/models.py; the first is the default
 MODEL = re.compile(r"[A-Za-z0-9@._:/-]{1,100}")
 MISSION_LIMITS = {  # setting -> (default, lowest, highest)
     "max_hours": (4, 0.001, 12),
@@ -80,6 +82,7 @@ class Config:
     bar_key: str = "Space"
     voice_model: str = "small-en-us"
     voice_key: str = "V"
+    voice_voice: str = "indian-svbi"
 
     @property
     def work_folder(self) -> Path:
@@ -175,8 +178,8 @@ def load(path: Path | None = None) -> Config:
 
 def _voice(path, section, bar_key: str) -> dict:
     section = section or {}
-    if set(section) - {"enabled", "model", "key"}:
-        raise ConfigError(f"{path}: voice takes only enabled, model and key")
+    if set(section) - {"enabled", "model", "key", "voice"}:
+        raise ConfigError(f"{path}: voice takes only enabled, model, key and voice")
     model = section.get("model", VOICE_MODELS[0])
     if model not in VOICE_MODELS:
         raise ConfigError(f"{path}: voice.model must be one of {', '.join(VOICE_MODELS)}")
@@ -185,7 +188,10 @@ def _voice(path, section, bar_key: str) -> dict:
         raise ConfigError(f"{path}: voice.key must be one letter, not K (Ctrl+Alt+K is the emergency stop)")
     if key.upper() == bar_key.upper():
         raise ConfigError(f"{path}: voice.key and tasks.bar_key must be different letters")
-    return {"voice_model": model, "voice_key": key.upper()}
+    voice = section.get("voice", VOICE_VOICES[0])
+    if voice not in VOICE_VOICES:
+        raise ConfigError(f"{path}: voice.voice must be one of {', '.join(VOICE_VOICES)}")
+    return {"voice_model": model, "voice_key": key.upper(), "voice_voice": voice}
 
 
 def _bar_key(path, section) -> str:

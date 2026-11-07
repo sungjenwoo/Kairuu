@@ -1,30 +1,36 @@
 """The Sprint Day 2 gate test (the light voice): you speak to Kairu, and this tool checks and prints pass or fail.
 
 On Windows, in your Guardian folder, with voice on, the model set up and the bar running (VOICE.md, "The gate test"):
-    .venv-guardian\\Scripts\\python tools\\sprint_day2_gate.py              all 9 steps (about 15 minutes)
-    .venv-guardian\\Scripts\\python tools\\sprint_day2_gate.py --step 5     only that step
+    .venv-guardian\\Scripts\\python tools\\sprint_day2_gate.py              all 11 steps (about 20 minutes)
+    .venv-guardian\\Scripts\\python tools\\sprint_day2_gate.py --step 6     only that step
 
-    1  the mic starts off; Ctrl+Alt+V and the mic button start listening with "Go ahead, I'm listening"
-    2  "Kairu, open Chrome and set volume to 30", hands-free: both steps through Guardian, in order
-    3  your words appear live in the bar
-    4  "Kairu, search the weather": a short spoken answer
-    5  "Kairu, restart": the card appears, a spoken "yes" is ignored, you click Refuse, nothing restarts
-    6  a sentence without "Kairu" runs nothing, and Kairu's own spoken answer never wakes it
-    7  "Kairu, stop" during kairu demo: halted in under 1 second, the mic off
-    8  "thank you" ends the session
-    9  the voice process stays under 300 MB
+    1  you hear Kairu's three voices and pick one; it is saved as voice.voice, and Guardian and the bar start again
+    2  the mic starts off; Ctrl+Alt+V and the mic button start listening with "Go ahead, I'm listening"
+    3  "Kairu, open Chrome and set volume to 30", hands-free: both steps through Guardian, in order, and no speech
+    4  your words appear live in the bar
+    5  "Kairu, search the weather": a short spoken answer
+    6  Tenmin: Kairu answers three questions aloud, and you judge each (warm? short? exactly one follow-up?)
+    7  "Kairu, restart": the card appears, a spoken "yes" is ignored, you click Refuse, nothing restarts
+    8  a sentence without "Kairu" runs nothing, and Kairu's own spoken answer never wakes it
+    9  "Kairu, stop" during kairu demo: halted in under 1 second, the mic off
+    10 "thank you" ends the session
+    11 the voice stays under 200 MB at rest and under 400 MB while Kairu speaks
 
 It asks for one spoken order at a time and waits until it reaches Guardian, however long you take. It reads Guardian's
 audit log and Windows to check each step; where only you can hear or see it, it asks. It never hears you itself, never
 types into the bar, and never sees your PIN; what you type into this window is never taken as an answer to a question it has
-not asked yet. It puts your volume back afterwards.
+not asked yet. It puts your volume back afterwards. In step 6 it asks whether to keep Kairu's three replies (their text only,
+to public questions it chose) as future test inputs, in tests_kairu/tenmin_real_replies.json; nothing is kept unless you say yes.
 """
 
 import argparse
 import ctypes
+import json
+import re
 import subprocess
 import sys
 import time
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -34,9 +40,40 @@ sys.path.insert(0, str(ROOT / "tools"))
 from sprint_day1_gate import LIMIT, VENV_PYTHON, Gate as Day1Gate  # noqa: E402 (the same reading and asking)
 
 QUIET_SECONDS = 15  # after a sentence without "Kairu": nothing may reach Guardian in this long
-MOST_MB = 300
+AT_REST_MB, SPEAKING_MB = 200, 400  # the voice's memory: the listener alone, and the listener with voice.speak and Piper
 SENTENCE = "The weather was lovely yesterday, so we walked to the market and bought some fruit and fresh bread."
-STEPS = 9
+SAMPLE = "Hello, I'm Kairu. Narendra Modi is the Prime Minister of India. Want to know more about him?"
+LONG_LINE = ("Rain forms when the sun warms water and it rises as vapour. High up, the vapour cools and joins into tiny drops that "
+             "make clouds. For example, steam from a kettle turns into drops on a cold plate. Isn't that neat?")
+TENMIN_QUESTIONS = ("who is the prime minister of India?", "what is photosynthesis?", "explain it simply")
+KEPT_REPLIES = ROOT / "tests_kairu" / "tenmin_real_replies.json"
+STEPS = 11
+
+
+def with_voice(text: str, key: str) -> str:
+    """config.yaml's text with voice.voice set to key, under the voice section; every other line as it was."""
+    lines = text.splitlines()
+    start = next((number for number, line in enumerate(lines) if re.match(r"voice:\s*(#.*)?$", line)), None)
+    if start is None:
+        return text.rstrip("\n") + f"\nvoice:\n  voice: {key}\n"
+    end = next((number for number in range(start + 1, len(lines)) if lines[number] and not lines[number][0].isspace()), len(lines))
+    for number in range(start + 1, end):
+        if re.match(r"\s*#?\s*voice:\s", lines[number]):
+            lines[number] = f"  voice: {key}   # Kairu's voice, picked in the Day 2 gate test"
+            break
+    else:
+        lines.insert(start + 1, f"  voice: {key}   # Kairu's voice, picked in the Day 2 gate test")
+    return "\n".join(lines) + "\n"
+
+
+def tree_mb(pid: int) -> float:
+    """Working set of a process and every process under it, in MB."""
+    total, waiting = 0.0, [pid]
+    while waiting:
+        member = waiting.pop()
+        total += family_mb(member, children=False)
+        waiting += child_pids(member)
+    return total
 
 
 def spoken_after(rows: list[dict], action: str) -> bool:
@@ -88,19 +125,22 @@ class Gate(Day1Gate):
         problems = []
         if not self.cfg.voice_enabled:
             problems.append("voice is off: set voice.enabled: true in config.yaml, then restart Guardian and the bar (VOICE.md)")
-        try:
-            models.ready(self.cfg.data_dir, self.cfg.voice_model)
-        except models.NotSetUp as error:
-            problems.append(str(error))
+        checks = [lambda: models.ready(self.cfg.data_dir, self.cfg.voice_model), lambda: models.piper_ready(self.cfg.data_dir)]
+        checks += [lambda key=key: models.voice_ready(self.cfg.data_dir, key) for key in models.VOICES]  # step 1 plays all three
+        for check in checks:
+            try:
+                check()
+            except models.NotSetUp as error:
+                problems.append(str(error))
         for problem in problems:
             self.say(f"  NOT READY: {problem}")
         return fine and not problems
 
     # --- the steps ---------------------------------------------------------------------------------------
 
-    def step_1(self) -> None:
+    def step_2(self) -> None:
         key = f"Ctrl+Alt+{self.cfg.voice_key}"
-        self.say(f"Step 1: the mic is off at first; {key} and the mic button start listening")
+        self.say(f"Step 2: the mic is off at first; {key} and the mic button start listening")
         off_first = not self.listening()
         if not off_first:
             self.say('  The mic is on now. Click the mic button in the bar once, so it says "Mic" (off).')
@@ -115,39 +155,41 @@ class Gate(Day1Gate):
         self.say('  >>> Click the mic button again: it comes on ("Mic on").')
         by_button = self.wait_until(lambda: self.listening() and self.started(before, "voice.speak"), 60)
         heard_button = by_button and self.yes('Did it say "Go ahead, I\'m listening." again?')
-        self.mark(1, bool(off_first and heard_key and went_off and heard_button),
+        self.mark(2, bool(off_first and heard_key and went_off and heard_button),
                   f"off at first: {off_first}; {key}: {bool(heard_key)}; button off: {went_off}; button on: {bool(heard_button)}")
 
-    def step_2(self) -> None:
-        self.say("Step 2: two orders in one breath, hands-free. Leave the keyboard and mouse alone.")
+    def step_3(self) -> None:
+        self.say("Step 3: two orders in one breath, hands-free. Leave the keyboard and mouse alone.")
         self.volume_before = self.pc.volume()[0] if self.volume_before is None else self.volume_before
         before = self.newest()
         reached = self.speak("Kairu, open Chrome and set volume to 30", "system.volume") is not None
         volume = reached and self.wait_until(lambda: self.pc.volume()[0] == 30)
         chrome = reached and self.wait_until(lambda: self.window_of("chrome") is not None)
+        time.sleep(4)  # time enough for any speech to start: a finished task must stay quiet (Tenmin, K-7)
         rows = self.rows(before)
         ordered = in_order(rows, "apps.open", "system.volume")
-        self.mark(2, bool(volume and chrome and ordered), f"Chrome open: {bool(chrome)}; volume 30: {bool(volume)} "
-                                                           f"(read {self.pc.volume()[0]}); apps.open then system.volume: {ordered}")
+        quiet = not self.started(before, "voice.speak")
+        self.mark(3, bool(volume and chrome and ordered and quiet), f"Chrome open: {bool(chrome)}; volume 30: {bool(volume)} "
+                  f"(read {self.pc.volume()[0]}); apps.open then system.volume: {ordered}; no speech after the tasks: {quiet}")
 
-    def step_3(self) -> None:
-        self.say("Step 3: your words, live. Watch the bar's second line while you speak.")
+    def step_4(self) -> None:
+        self.say("Step 4: your words, live. Watch the bar's second line while you speak.")
         reached = self.speak("Kairu, set volume to 40", "system.volume") is not None
         self.wait_until(lambda: self.pc.volume()[0] == 40, 30)
         seen = reached and self.yes("Did your words appear in the bar as you said them, word by word?")
-        self.mark(3, bool(seen), "words shown live" if seen else "not seen live")
+        self.mark(4, bool(seen), "words shown live" if seen else "not seen live")
 
-    def step_4(self) -> None:
-        self.say("Step 4: a question, answered aloud")
+    def step_5(self) -> None:
+        self.say("Step 5: a question, answered aloud")
         before = self.newest()
         reached = self.speak("Kairu, search the weather", "brain.ask") is not None
         answered = reached and self.wait_until(lambda: self.ended(before, "brain.ask") is not None, 180)
         aloud = answered and self.wait_until(lambda: spoken_after(self.rows(before), "brain.ask"), 60)
         heard = aloud and self.yes("Did Kairu say a short answer about the weather, and show it in the bar?")
-        self.mark(4, bool(heard), f"brain.ask: {self.ended(before, 'brain.ask')}; spoken: {bool(aloud)}")
+        self.mark(5, bool(heard), f"brain.ask: {self.ended(before, 'brain.ask')}; spoken: {bool(aloud)}")
 
-    def step_5(self) -> None:
-        self.say('Step 5: restart asks first. When the card is up, SAY "yes" (it must be ignored), then click Refuse. Do not type your PIN.')
+    def step_7(self) -> None:
+        self.say('Step 7: restart asks first. When the card is up, SAY "yes" (it must be ignored), then click Refuse. Do not type your PIN.')
         before = self.newest()
         self.speak("Kairu, restart", "system.restart")
         asked = self.wait_until(lambda: any(row["action"] == "system.restart" and row["decision"] == "needs_approval"
@@ -160,11 +202,11 @@ class Gate(Day1Gate):
                                               for row in self.rows(before, "approval")), 180)
         ran = self.started(before, "system.restart")
         said = refused and self.yes('After your spoken "yes", did the bar say it never takes a yes or a PIN by voice?')
-        self.mark(5, bool(asked and refused and not approved_by_voice and not ran and said),
+        self.mark(7, bool(asked and refused and not approved_by_voice and not ran and said),
                   f"card: {asked}; approved by voice: {approved_by_voice}; refused: {refused}; restarted: {bool(ran)}")
 
-    def step_6(self) -> None:
-        self.say('Step 6: a sentence without "Kairu" does nothing, and Kairu\'s own voice never wakes it.')
+    def step_8(self) -> None:
+        self.say('Step 8: a sentence without "Kairu" does nothing, and Kairu\'s own voice never wakes it.')
         self.say('  >>> First say "thank you", so Kairu stops listening for orders.')
         before = self.newest()
         self.wait_until(lambda: self.started(before, "voice.speak"), 60)
@@ -177,17 +219,17 @@ class Gate(Day1Gate):
         spoke = self.wait_until(lambda: self.started(before, "voice.speak"), 60)
         time.sleep(8)
         echoed = orders_reaching_guardian(self.rows(before))
-        self.mark(6, not woken and spoke and not echoed,
+        self.mark(8, not woken and spoke and not echoed,
                   f"orders from the sentence: {woken or 'none'}; Kairu spoke: {spoke}; orders after its own voice: {echoed or 'none'}")
 
-    def step_7(self) -> None:
-        self.say('Step 7: "Kairu, stop" during kairu demo')
+    def step_9(self) -> None:
+        self.say('Step 9: "Kairu, stop" during kairu demo')
         before = self.newest()
         demo = subprocess.Popen([sys.executable, "-m", "kairu", "demo", "--seconds", "120"], cwd=ROOT, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL)
         try:
             if not self.wait_until(lambda: self.started(before, "demo.count"), 30):
-                self.mark(7, False, "kairu demo did not start")
+                self.mark(9, False, "kairu demo did not start")
                 return
             self.speak("Kairu, stop", None)
             halted = []
@@ -197,21 +239,21 @@ class Gate(Day1Gate):
                 return bool(halted)
 
             if not self.wait_until(stopped, 120):
-                self.mark(7, False, "no stop came within 2 minutes")
+                self.mark(9, False, "no stop came within 2 minutes")
                 return
             took = halted[0]["details"].get("seconds_since_stop")
             mic_off = self.wait_until(lambda: not self.listening(), 10)
             by_voice = any(row["kind"] == "emergency_stop" and "voice" in str(row["details"].get("source", "")) for row in self.rows(before))
             ok = isinstance(took, (int, float)) and took < LIMIT and mic_off and by_voice
-            self.mark(7, ok, f"kairu demo halted {took} s after the stop (limit {LIMIT:g}); the stop came from your voice: {by_voice}; "
+            self.mark(9, ok, f"kairu demo halted {took} s after the stop (limit {LIMIT:g}); the stop came from your voice: {by_voice}; "
                              f"mic off: {mic_off}")
         finally:
             demo.terminate()
             demo.wait(10)
         self.leave_safe_mode()
 
-    def step_8(self) -> None:
-        self.say('Step 8: "thank you" ends the session')
+    def step_10(self) -> None:
+        self.say('Step 10: "thank you" ends the session')
         if not self.listening():
             before = self.newest()
             self.say('  >>> Click the mic button to switch the mic on (it said "Go ahead, I\'m listening.").')
@@ -225,20 +267,100 @@ class Gate(Day1Gate):
         self.say('  >>> Now say, without "Kairu":  "open Notepad"')
         time.sleep(QUIET_SECONDS)
         ran = orders_reaching_guardian(self.rows(after))
-        self.mark(8, bool(thanked) and not ran, f"Kairu answered the thanks: {thanked}; orders after it: {ran or 'none'}")
+        self.mark(10, bool(thanked) and not ran, f"Kairu answered the thanks: {thanked}; orders after it: {ran or 'none'}")
 
-    def step_9(self) -> None:
-        self.say("Step 9: the voice process's memory")
+    def step_1(self) -> None:
+        from kairu.voice import models, speak
+        self.say("Step 1: Kairu's voice. You will hear the same lines in each of the three voices; then pick one.")
+        keys = list(models.VOICES)
+        try:
+            piper = models.piper_ready(self.cfg.data_dir)
+            for number, key in enumerate(keys, 1):
+                onnx, config, speaker = models.voice_ready(self.cfg.data_dir, key)
+                self.say(f"  {number}  {key}: {models.VOICES[key].label}")
+                speak.say_with_piper(SAMPLE, piper, onnx, config, speaker)
+                time.sleep(0.8)
+        except models.NotSetUp as error:
+            self.mark(1, False, f"{error}")
+            return
+        self.catch_stray_typing()
+        choice = self.ask_choice(f"Which voice should Kairu use? 1, 2 or 3 (or r to hear them again)", len(keys))
+        while choice == "r":
+            for number, key in enumerate(keys, 1):
+                onnx, config, speaker = models.voice_ready(self.cfg.data_dir, key)
+                self.say(f"  {number}  {key}")
+                speak.say_with_piper(SAMPLE, piper, onnx, config, speaker)
+            choice = self.ask_choice("Which voice? 1, 2 or 3", len(keys))
+        if choice is None:
+            self.mark(1, False, "no voice was picked")
+            return
+        key = keys[choice - 1]
+        self.config_file.write_text(with_voice(self.config_file.read_text(encoding="utf-8"), key), encoding="utf-8")
+        self.say(f"  Saved voice.voice: {key} in {self.config_file}. Starting Guardian and the bar again, so they use it ...")
+        self.restart_kairu()
+        from kairu import config as kairu_config
+        self.cfg = kairu_config.load(self.config_file)
+        heard = self.cfg.voice_voice == key and self.yes(f"Did {key} sound warm and natural, at a natural speed with small pauses?")
+        self.mark(1, bool(heard), f"voice.voice is {self.cfg.voice_voice}")
+
+    def ask_choice(self, question: str, most: int):
+        answer = self.ask_here(question + " ").strip().lower()
+        if answer == "r":
+            return "r"
+        return int(answer) if answer.isdigit() and 1 <= int(answer) <= most else None
+
+    def restart_kairu(self) -> None:
+        for command in (["guardian", "quit"], ["guardian", "run"], ["bar", "quit"]):
+            subprocess.run([sys.executable, "-m", "kairu", *command], cwd=ROOT, capture_output=True, timeout=60)
+        time.sleep(3)  # the old bar lets go of its lock
+        subprocess.run([sys.executable, "-m", "kairu", "bar"], cwd=ROOT, capture_output=True, timeout=60)
+
+    def step_6(self) -> None:
+        """Tenmin with real AI answers: the questions go through the same task core and brain as yours, and each spoken line
+        goes through Guardian's voice.speak, in your voice."""
+        from kairu.brain import tenmin
+        from kairu.guardian import Action
+        from kairu.tasks.core import TaskCore
+        self.say("Step 6: Tenmin. Kairu answers three questions aloud; you judge each one. (Typed by this tool, so the "
+                 "answers are real and the same for everyone.)")
+        core, kept, good = TaskCore(self.cfg, self.client, source="pc"), [], 0
+        for question in TENMIN_QUESTIONS:
+            self.say(f'\n  Question: "{question}"')
+            reply = core.handle(question)
+            line = tenmin.spoken(reply, question)
+            self.say(f"  Kairu's answer (shown): {reply}\n  Kairu says aloud: {line}")
+            run = self.client.run(Action("voice.speak", {"text": line}))
+            self.wait_until(lambda: self.client.run_status(run["run"])["outcome"] is not None, 60)
+            answers = [self.yes("Warm and Tenmin-like, like a kind teacher?"), self.yes("Short?"),
+                       self.yes("Exactly one follow-up question at the end?")]
+            good += sum(answers)
+            kept.append({"question": question, "reply": reply, "spoken": line, "judged": answers})
+        if self.yes("Keep these three replies (their text only, no sound) as future test inputs?"):
+            KEPT_REPLIES.write_text(json.dumps({"kept": date.today().isoformat(), "replies": kept}, indent=1, ensure_ascii=False),
+                                    encoding="utf-8")
+            self.say(f"  Kept in {KEPT_REPLIES}.")
+        self.mark(6, good == 9, f"{good} of 9 yes")
+
+    def step_11(self) -> None:
+        from kairu.guardian import Action
+        self.say("Step 11: the voice's memory, at rest and while Kairu speaks its longest kind of answer")
         if not self.listening():
             self.say("  >>> Click the mic button to switch the mic on.")
             self.wait_until(lambda: bool(self.listening()), 120)
         time.sleep(5)
         runs = self.listening()
         if not runs:
-            self.mark(9, False, "the mic is not on")
+            self.mark(11, False, "the mic is not on")
             return
-        used = family_mb(runs[0]["pid"])
-        self.mark(9, used < MOST_MB, f"voice.listen with its model: {used:.0f} MB (limit {MOST_MB})")
+        at_rest = tree_mb(runs[0]["pid"])
+        speaking = self.client.run(Action("voice.speak", {"text": LONG_LINE}))
+        most = 0.0
+        while self.client.run_status(speaking["run"])["outcome"] is None:
+            most = max(most, tree_mb(speaking["pid"]))
+            time.sleep(0.05)
+        whole = tree_mb(runs[0]["pid"]) + most
+        self.mark(11, at_rest < AT_REST_MB and whole < SPEAKING_MB,
+                  f"at rest {at_rest:.0f} MB (limit {AT_REST_MB}); while Kairu speaks {whole:.0f} MB (limit {SPEAKING_MB})")
         self.say("  You can switch the mic off now (the mic button).")
 
     def run(self, only: int | None = None) -> int:
@@ -269,10 +391,10 @@ class Gate(Day1Gate):
             self.say(f"  Your volume ({self.volume_before}) is back.")
 
 
-def family_mb(pid: int) -> float:
-    """Working set of a process and the processes it started, in MB (Windows; a venv's python.exe starts the real one)."""
+def child_pids(pid: int) -> list[int]:
+    """The processes this one started (Windows)."""
     if sys.platform != "win32":
-        return 0.0
+        return []
     from ctypes import wintypes
 
     class Entry(ctypes.Structure):
@@ -281,27 +403,37 @@ def family_mb(pid: int) -> float:
                     ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", wintypes.LONG), ("dwFlags", wintypes.DWORD),
                     ("szExeFile", wintypes.WCHAR * 260)]
 
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    found, snapshot = [], kernel32.CreateToolhelp32Snapshot(0x2, 0)
+    try:
+        entry = Entry(dwSize=ctypes.sizeof(Entry))
+        more = kernel32.Process32FirstW(wintypes.HANDLE(snapshot), ctypes.byref(entry))
+        while more:
+            if entry.th32ParentProcessID == pid:
+                found.append(entry.th32ProcessID)
+            more = kernel32.Process32NextW(wintypes.HANDLE(snapshot), ctypes.byref(entry))
+    finally:
+        kernel32.CloseHandle(wintypes.HANDLE(snapshot))
+    return found
+
+
+def family_mb(pid: int, children: bool = True) -> float:
+    """Working set of a process (and, with children, the processes it started), in MB (Windows)."""
+    if sys.platform != "win32":
+        return 0.0
+    from ctypes import wintypes
+
     class Counters(ctypes.Structure):
         _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD)] + [
             (name, ctypes.c_size_t) for name in ("PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage", "QuotaPagedPoolUsage",
                                                  "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage", "PagefileUsage", "PeakPagefileUsage")]
 
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
     kernel32.OpenProcess.restype = wintypes.HANDLE
     kernel32.K32GetProcessMemoryInfo.argtypes = (wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD)
-    family, snapshot = [pid], kernel32.CreateToolhelp32Snapshot(0x2, 0)
-    try:
-        entry = Entry(dwSize=ctypes.sizeof(Entry))
-        more = kernel32.Process32FirstW(wintypes.HANDLE(snapshot), ctypes.byref(entry))
-        while more:
-            if entry.th32ParentProcessID == pid:
-                family.append(entry.th32ProcessID)
-            more = kernel32.Process32NextW(wintypes.HANDLE(snapshot), ctypes.byref(entry))
-    finally:
-        kernel32.CloseHandle(wintypes.HANDLE(snapshot))
     total = 0
-    for member in family:
+    for member in [pid, *(child_pids(pid) if children else [])]:
         handle = kernel32.OpenProcess(0x1000 | 0x0010, False, member)
         if not handle:
             continue

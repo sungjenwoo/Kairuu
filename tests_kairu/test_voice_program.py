@@ -335,10 +335,78 @@ def test_no_sound_is_written_and_the_audit_log_keeps_only_hashes_of_your_words(b
     assert made == []
 
 
-def test_the_voice_process_stays_under_300_mb(bar, program_with_pin, mic, speaker):
+AT_REST_MIB, SPEAKING_MIB = 190, 381  # 200 MB with the listener alone; 400 MB while Kairu speaks (proposed ADR, VOICE.md)
+PIPER_SPEAKS = """import sys, time
+from pathlib import Path
+from kairu.voice import models, speak
+data = Path(sys.argv[1])
+piper, (onnx, config, speaker) = models.piper_ready(data), models.voice_ready(data, models.DEFAULT_VOICE)
+line = ("Rain forms when the sun warms water and it rises as vapour. High up, the vapour cools and joins into tiny drops that "
+        "make clouds. For example, steam from a kettle turns into drops on a cold plate. Isn't that neat?")  # Explain Mode: the longest
+for _ in range(2):
+    for piece in speak.synthesize(line, piper, onnx, speaker):
+        pass
+"""
+
+
+def tree_mib(pid: int) -> float:
+    """Working set of a process and every process under it, however deep (voice.speak's Python, then piper.exe)."""
+    from tests_kairu.program import children, memory_mib
+    total, waiting = 0.0, [pid]
+    while waiting:
+        member = waiting.pop()
+        try:
+            total += memory_mib(member)[0]
+        except (AssertionError, OSError, FileNotFoundError):
+            continue
+        waiting += children(member)
+    return total
+
+
+def piper_peak_mib() -> float:
+    """voice.speak's family while Piper speaks: its Python and piper.exe, with the voice the owner starts with (not played)."""
+    import subprocess
+    import sys
+    from kairu.config import ROOT
+    from kairu.voice import models
+    try:
+        models.piper_ready(ROOT / "data")
+        models.voice_ready(ROOT / "data", models.DEFAULT_VOICE)
+    except models.NotSetUp:
+        pytest.skip("Piper is not set up in this folder: run `kairu voice setup` (tools/check_guardian.py does it)")
+    speaking = subprocess.Popen([sys.executable, "-c", PIPER_SPEAKS, str(ROOT / "data")], cwd=ROOT)
+    most = 0.0
+    try:
+        while speaking.poll() is None:
+            try:
+                most = max(most, tree_mib(speaking.pid))
+            except (AssertionError, OSError, LookupError):
+                pass
+            time.sleep(0.05)
+    finally:
+        if speaking.poll() is None:
+            speaking.kill()
+    assert speaking.returncode == 0
+    return most
+
+
+def listener_peak(bar, program, mic, speaker) -> float:
     switch_on(bar, speaker)
     say(mic, bar, "kairu_open_chrome_and_volume")
-    [run] = listening(program_with_pin)
-    now, peak = family_memory_mib(run["pid"])
-    print(f"\n  Voice process memory (voice.listen, the small model, two recognizers): {now:.0f} MiB (peak {peak:.0f} MiB); limit 300 MB")
-    assert peak < 286  # 300 MB
+    [run] = listening(program)
+    return max(family_memory_mib(run["pid"])[1], tree_mib(run["pid"]))
+
+
+def test_the_voice_stays_under_200_mb_at_rest(bar, program_with_pin, mic, speaker):
+    peak = listener_peak(bar, program_with_pin, mic, speaker)
+    print(f"\n  Voice process memory at rest (voice.listen, the small model, two recognizers): peak {peak:.0f} MiB; limit 200 MB")
+    assert peak < AT_REST_MIB
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the Piper build Kairu uses (rhasspy/piper 2023.11.14-2) is for Windows")
+def test_the_whole_voice_stays_under_400_mb_while_kairu_speaks(bar, program_with_pin, mic, speaker):
+    peak = listener_peak(bar, program_with_pin, mic, speaker)
+    speaking = piper_peak_mib()
+    print(f"\n  Voice process memory while Kairu speaks (listener {peak:.0f} MiB + voice.speak with Piper {speaking:.0f} MiB): "
+          f"{peak + speaking:.0f} MiB; limit 400 MB")
+    assert peak + speaking < SPEAKING_MIB

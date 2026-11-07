@@ -61,6 +61,9 @@ Kairu's light voice (Sprint Day 2: the small offline model, "Kairu" and Ctrl+Alt
   typed one, and voice can never approve (High needs "yes" and the PIN typed in the bar's card; a spoken yes or PIN is never an
   order). The mic is off at every start, stop, lock and sleep, and only the owner's own click or Ctrl+Alt+V switches it on; the
   listener opens the microphone only for the bar's session token. No sound is ever written to disk; no sound or transcript leaves
-  the PC or reaches the audit log (hashes only). The model comes only from `kairu voice setup` (alphacephei.com, SHA-256 pinned),
-  never a Kairu action, and is never committed. Voice tests use recorded sounds (KAIRU_TEST_MIC, KAIRU_TEST_VOICE), never a mic.
+  the PC or reaches the audit log (hashes only). The model, Piper and its voices come only from `kairu voice setup` (official
+  sources, SHA-256 pinned), never a Kairu action, and are never committed. Piper is the MIT rhasspy/piper build run as a separate
+  program; never the GPL piper-tts package. Every spoken answer follows Tenmin (kairu/brain/tenmin.py: answer first and short,
+  exactly one follow-up question); finished tasks stay quiet. The voice stays under 200 MB at rest and 400 MB while speaking.
+  Voice tests use recorded sounds (KAIRU_TEST_MIC, KAIRU_TEST_VOICE), never a mic, and play nothing aloud.
 - Run the checks before pushing: `python tools/check_guardian.py` (Windows: `py -3.12 tools\check_guardian.py`).
