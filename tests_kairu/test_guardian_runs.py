@@ -102,7 +102,7 @@ def test_after_a_stop_guardian_runs_nothing_until_you_resume(program_with_pin):
 
 def test_guardian_runs_only_its_own_code_with_only_the_details_it_takes(program, tmp_path):
     guardian = program.client
-    for name in ("chat.reply", "files.write", "files.delete", "credentials.reveal", "system.destroy", "files.shred"):
+    for name in ("chat.reply", "files.write", "message.send", "credentials.reveal", "system.destroy", "files.shred"):  # files.delete has code since Day 4
         with pytest.raises(Refused, match="no code"):
             guardian.run(name)
     bait = tmp_path / "bait.txt"  # demo.count's heartbeat would rewrite it; Guardian must not let a request ask for that

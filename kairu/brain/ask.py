@@ -50,6 +50,14 @@ def private(data_dir: str, question: str, provider: str, ask: str, source: str, 
     _keep(data_dir, ask, source, gateway.send_private(question, provider, source, search, found, started))
 
 
+def plan(data_dir: str, order: str, ask: str, source: str, brain: dict | None = None) -> None:
+    """brain.plan: an order the rules don't know, as steps of Kairu's own skills (kairu/tasks/plan.py). Only text comes back."""
+    from kairu.tasks.plan import PLANNABLE, instructions
+    _check(ask, source)
+    gateway = Gateway(data_dir, brain)
+    _keep(data_dir, ask, source, gateway.plan(order, source, instructions(PLANNABLE)))
+
+
 def _check(ask: str, source: str) -> None:
     if not ASK_ID.fullmatch(ask) or not SOURCE.fullmatch(source):
         print("brain: an answer id is 16 hex digits, and a source is pc, a device id or mission:N", file=sys.stderr)

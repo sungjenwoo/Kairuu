@@ -153,6 +153,26 @@ actions:
     private: true
     description: Lock this PC
 
+  # Low: files, waiting and plans (Sprint Day 4, BAR.md)
+  files.find:
+    tier: Low
+    read_only: true
+    private: true
+    description: Find files in your work folder (tasks.work_folder) by name and date only; it never opens them
+  task.wait:
+    tier: Low
+    read_only: true
+    private: true
+    description: Wait some seconds (1 to 60) between the steps of a task
+  task.plan:
+    tier: Low
+    private: true
+    description: Keep a free-form plan you approved, before its first step runs - its steps, and whether you said yes or yes and your PIN (only a hash here; data/tasks.db keeps the record)
+  brain.plan:
+    tier: Low
+    private: true
+    description: Ask the free cloud AI to turn an order the rules don't know into steps of Kairu's own skills (a public order only; personal ones are not sent); every step is shown to you and decided by Guardian
+
   # Medium
   files.write:
     tier: Medium
@@ -186,11 +206,28 @@ actions:
     tier: Medium
     private: true
     description: Turn Wi-Fi on or off; while it is off, your phone cannot reach this PC
+  files.move:
+    tier: Medium
+    private: true
+    description: Move files into a folder inside your work folder (made if missing); it overwrites nothing and can be undone
+  web.open:
+    tier: Medium
+    private: true
+    description: Open an http or https address in your Chrome or Edge with Kairu's own profile (never yours); Kairu doesn't read the page
+  web.search:
+    tier: Medium
+    private: true
+    description: Search Google in Kairu's own browser profile; the words pass the privacy filter first, and personal ones are refused here
 
   # High
   files.delete:
     tier: High
-    description: Move a file in the folder you approved to the Recycle Bin
+    private: true
+    description: Move one file or folder in your work folder to the Recycle Bin (never deleted for good); undo restores it
+  web.search_private:
+    tier: High
+    private: true
+    description: Search Google for words the privacy filter calls personal, in Kairu's own browser profile; secrets are never searched, even so
   message.send:
     tier: High
     description: Send an email or message for you

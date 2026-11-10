@@ -84,7 +84,14 @@ class StandIn:
         return self.state().get("apps", {})
 
     def launch(self, path: str) -> None:
+        time.sleep(float(self.state().get("slow", 0)))  # a test's slow step, to stop in the middle of a plan
         self._change(f"launch {path}")
+
+    def browsers(self) -> dict[str, str]:
+        return self.state().get("browsers", {})
+
+    def browse(self, browser: str, arguments: list[str], shortcuts) -> None:
+        self._change("browse " + " ".join([browser, *arguments]))
 
     def close(self, window: Window) -> bool:
         kept = [item for item in self.state()["windows"] if (item["app"], item["title"]) != (window.app, window.title)]
@@ -225,6 +232,40 @@ class Windows:
         subprocess.Popen([str(explorer), path], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(0.3)  # Explorer hands it to the desktop's own Explorer, and this one ends
 
+    # --- Kairu's own browser (kairu/tasks/web.py) ---------------------------------------------------
+
+    def browsers(self) -> dict[str, str]:
+        """Chrome and Edge, where installed: from App Paths, then their usual folders. Nothing typed ever becomes this path."""
+        import winreg
+        found: dict[str, str] = {}
+        for name, program in (("chrome", "chrome.exe"), ("edge", "msedge.exe")):
+            for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+                try:
+                    with winreg.OpenKey(hive, rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{program}") as key:
+                        value = os.path.expandvars(str(winreg.QueryValueEx(key, "")[0]).strip().strip('"'))
+                except OSError:
+                    continue
+                if value.lower().endswith(program) and Path(value).is_file():
+                    found.setdefault(name, value)
+            for root, rest in ((os.environ.get("ProgramFiles"), BROWSER_FOLDERS[name]), (os.environ.get("ProgramFiles(x86)"), BROWSER_FOLDERS[name]),
+                               (os.environ.get("LOCALAPPDATA"), BROWSER_FOLDERS[name])):
+                if root and name not in found and (Path(root) / rest / program).is_file():
+                    found[name] = str(Path(root) / rest / program)
+        return found
+
+    def browse(self, browser: str, arguments: list[str], shortcuts) -> None:
+        """Start the browser with these arguments, through a shortcut that Explorer opens: no shell, no command line typed.
+
+        Through Explorer, so the browser belongs to your desktop and stays open when this action ends.
+        """
+        folder = Path(shortcuts)
+        folder.mkdir(parents=True, exist_ok=True)
+        for old in sorted(folder.glob("open-*.lnk"))[:-5]:  # only the newest few are kept
+            old.unlink(missing_ok=True)
+        link = folder / f"open-{time.time_ns()}.lnk"
+        make_shortcut(link, browser, subprocess.list2cmdline(arguments))
+        self.launch(str(link))
+
     # --- sound -----------------------------------------------------------------------------------
 
     def volume(self) -> tuple[int, bool]:
@@ -304,6 +345,59 @@ class Windows:
 
     def shutdown(self) -> None:
         _shutdown("/s")
+
+
+BROWSER_FOLDERS = {"chrome": Path("Google") / "Chrome" / "Application", "edge": Path("Microsoft") / "Edge" / "Application"}
+
+
+def make_shortcut(link: Path, target: str, arguments: str) -> None:
+    """A Windows shortcut (.lnk) to `target` with these arguments, through the Shell's own IShellLinkW (ctypes, no package)."""
+    import ctypes
+    ole32 = ctypes.WinDLL("ole32")
+    ole32.CoInitialize(None)
+    shell_link, persist = ctypes.c_void_p(), ctypes.c_void_p()
+    try:
+        made = ole32.CoCreateInstance(ctypes.byref(_guid("00021401-0000-0000-C000-000000000046")), None, 1,
+                                      ctypes.byref(_guid("000214F9-0000-0000-C000-000000000046")), ctypes.byref(shell_link))
+        if made or not shell_link:
+            raise PcProblem("Windows could not make a shortcut for the browser")
+        _com(shell_link, 20, ctypes.c_wchar_p)(shell_link, target)  # SetPath
+        _com(shell_link, 11, ctypes.c_wchar_p)(shell_link, arguments)  # SetArguments
+        _com(shell_link, 0, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))(
+            shell_link, ctypes.byref(_guid("0000010B-0000-0000-C000-000000000046")), ctypes.byref(persist))  # QueryInterface
+        if not persist:
+            raise PcProblem("Windows could not save the browser's shortcut")
+        saved = _com(persist, 6, ctypes.c_wchar_p, ctypes.c_int)(persist, str(link), 1)  # IPersistFile::Save
+        if saved:
+            raise PcProblem("Windows could not save the browser's shortcut")
+    except OSError as error:
+        raise PcProblem(f"Windows' shell did not answer ({type(error).__name__})") from None
+    finally:
+        for held in (persist, shell_link):
+            if held:
+                _release(held)
+
+
+def read_shortcut(link: Path) -> tuple[str, str]:
+    """(target, arguments) of a shortcut: for the tests."""
+    import ctypes
+    ole32 = ctypes.WinDLL("ole32")
+    ole32.CoInitialize(None)
+    shell_link, persist = ctypes.c_void_p(), ctypes.c_void_p()
+    ole32.CoCreateInstance(ctypes.byref(_guid("00021401-0000-0000-C000-000000000046")), None, 1,
+                           ctypes.byref(_guid("000214F9-0000-0000-C000-000000000046")), ctypes.byref(shell_link))
+    try:
+        _com(shell_link, 0, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))(
+            shell_link, ctypes.byref(_guid("0000010B-0000-0000-C000-000000000046")), ctypes.byref(persist))
+        _com(persist, 5, ctypes.c_wchar_p, ctypes.c_uint)(persist, str(link), 0)  # IPersistFile::Load
+        target, arguments = ctypes.create_unicode_buffer(1024), ctypes.create_unicode_buffer(4096)
+        _com(shell_link, 3, ctypes.c_wchar_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint)(shell_link, target, 1024, None, 0)
+        _com(shell_link, 10, ctypes.c_wchar_p, ctypes.c_int)(shell_link, arguments, 4096)
+        return target.value, arguments.value
+    finally:
+        for held in (persist, shell_link):
+            if held:
+                _release(held)
 
 
 WIFI_SCRIPT = r"""

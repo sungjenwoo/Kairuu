@@ -1,0 +1,147 @@
+"""Free-form orders (Sprint Day 4): the brain may map an order the rules don't know to steps of Kairu's KNOWN skills.
+
+    catalogue()      what the brain is told it may use: only the skills in PLANNABLE, with their details
+    parse(text, ..)  the brain's answer, read strictly: JSON only, at most MOST_STEPS steps, each a plannable skill that exists
+                     (in policy.yaml, not Critical), with exactly that skill's details, all short text. Anything else: no plan.
+    describe(step)   one short line for the plan you see in the bar before anything runs
+
+What a plan cannot do, whatever the AI writes:
+  - invent a skill: an action outside PLANNABLE, or one the registry refused at load, makes the whole plan void;
+  - raise or lower a tier: a step has no tier; Guardian decides each step by policy.yaml, as for a typed order;
+  - leave the work folder: the file skills' own fence refuses any name outside it, as for a typed order;
+  - run without you: the plan is shown first; you type "yes", and "yes" plus your PIN if a step is High.
+The AI only ever sees your order (after the privacy filter), never a file name, a window title or a page.
+"""
+
+import json
+import re
+
+MOST_STEPS = 8
+LONGEST_DETAIL = 200
+PLANNABLE = ("files.find", "files.move", "files.rename", "files.delete", "web.open", "web.search", "apps.open", "apps.close",
+             "apps.arrange", "apps.list_open", "system.volume", "system.brightness", "system.status", "system.lock", "task.wait")
+DETAILS = {  # each skill's details, as its executor in kairu/executors.py takes them (a test checks they agree)
+    "files.find": ("what", "when"), "files.move": ("name", "to"), "files.rename": ("old", "new"), "files.delete": ("name",),
+    "web.open": ("url",), "web.search": ("query",), "apps.open": ("name",), "apps.close": ("name",), "apps.arrange": ("name", "how"),
+    "apps.list_open": (), "system.volume": ("setting",), "system.brightness": ("setting",), "system.status": (), "system.lock": (),
+    "task.wait": ("seconds",),
+}
+OPTIONAL = {"files.find": {"when": "", "what": ""}}
+WHAT = {
+    "files.find": ("list files in the work folder by name (never opening them)",
+                   'what: words in the name, a kind such as "pdfs" or "images", or a pattern such as "*.pdf"; '
+                   'when: "", "today", "yesterday", "this week" or "last week"'),
+    "files.move": ("move files into a folder inside the work folder (made if missing); overwrites nothing",
+                   'name: a file name, or a pattern such as "*.pdf"; to: the folder\'s name'),
+    "files.rename": ("rename one file in the work folder", "old: its name now; new: its new name"),
+    "files.delete": ("move ONE file or folder to the Recycle Bin (the owner must approve it)", "name: its name; no patterns"),
+    "web.open": ("open a web page in the browser", 'url: an http or https address, or a site such as "youtube"'),
+    "web.search": ("search Google in the browser", "query: the words"),
+    "apps.open": ("open an installed app by its name", 'name: such as "Notepad"'),
+    "apps.close": ("close an app politely", "name"),
+    "apps.arrange": ("place an app's window", 'name; how: "left", "right", "maximize", "minimize" or "front"'),
+    "apps.list_open": ("say which apps are open", "no details"),
+    "system.volume": ("set the volume", 'setting: 0 to 100, "up", "down", "mute" or "unmute"'),
+    "system.brightness": ("set the screen brightness", 'setting: 0 to 100, "up" or "down"'),
+    "system.status": ("say free memory, battery and CPU", "no details"),
+    "system.lock": ("lock the PC", "no details"),
+    "task.wait": ("wait between steps", "seconds: 1 to 60"),
+}
+EXAMPLE = ('Order: put all the pdfs in Kairu-files into a folder called pdfs\n'
+           '{"steps": [{"action": "files.find", "details": {"what": "*.pdf", "when": ""}}, '
+           '{"action": "files.move", "details": {"name": "*.pdf", "to": "pdfs"}}]}\n'
+           'Order: open github and search for python tutorials\n'
+           '{"steps": [{"action": "web.open", "details": {"url": "github.com"}}, '
+           '{"action": "web.search", "details": {"query": "python tutorials"}}]}\n'
+           'Order: make me a sandwich\n{"steps": []}')
+
+
+class NoPlan(Exception):
+    """The brain's answer is not a plan Kairu can use. Its text says why, shortly."""
+
+
+def details_of(action: str) -> tuple[str, ...]:
+    """The details a skill takes from you: its executor's arguments, without the job id Kairu adds."""
+    return DETAILS[action]
+
+
+def catalogue(usable_actions) -> str:
+    """The skills the brain may use, one line each: only plannable ones that exist."""
+    lines = []
+    for action in PLANNABLE:
+        if action in usable_actions:
+            what, details = WHAT[action]
+            names = ", ".join(details_of(action)) or "none"
+            lines.append(f"- {action} (details: {names}): {what}. {details}")
+    return "\n".join(lines)
+
+
+def instructions(usable_actions) -> str:
+    return ("You turn one order for a Windows PC into steps, using ONLY the skills below. Reply with JSON only, nothing else:\n"
+            '{"steps": [{"action": "<skill>", "details": {"<name>": "<text>"}}]}\n'
+            f"- At most {MOST_STEPS} steps, in the order they should run. Every detail is text.\n"
+            "- Use only these skills and exactly their detail names. Never add a step the order did not ask for.\n"
+            "- File and folder names are relative to the work folder (Kairu-files): never a whole path or a drive.\n"
+            '- If the order can\'t be done with these skills, reply {"steps": []}.\n'
+            "Skills:\n" + catalogue(usable_actions) + "\nExamples:\n" + EXAMPLE)
+
+
+def parse(text: str, usable_actions) -> list[tuple[str, dict]]:
+    """[(action, details), ...] from the brain's answer, or NoPlan. An empty list means the brain found no way."""
+    body = text.strip()
+    fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", body, re.DOTALL)
+    if fenced:
+        body = fenced.group(1)
+    try:
+        data = json.loads(body)
+    except ValueError:
+        raise NoPlan("the AI's answer wasn't a plan") from None
+    if not isinstance(data, dict) or set(data) != {"steps"} or not isinstance(data["steps"], list):
+        raise NoPlan("the AI's answer wasn't a plan")
+    steps = data["steps"]
+    if len(steps) > MOST_STEPS:
+        raise NoPlan(f"the plan had more than {MOST_STEPS} steps")
+    plan = []
+    for step in steps:
+        if not isinstance(step, dict) or set(step) - {"action", "details"} or not isinstance(step.get("action"), str):
+            raise NoPlan("a step of the plan wasn't a skill and its details")
+        action, details = step["action"], step.get("details") or {}
+        if action not in PLANNABLE or action not in usable_actions:
+            raise NoPlan(f"the plan named a skill Kairu doesn't have ({action[:40]})")
+        if not isinstance(details, dict):
+            raise NoPlan("a step's details weren't names and text")
+        wanted = details_of(action)
+        filled = {**OPTIONAL.get(action, {}), **details}
+        if set(filled) != set(wanted):
+            raise NoPlan(f"the plan gave {action} the wrong details")
+        for name, value in filled.items():
+            if not isinstance(value, str) or len(value) > LONGEST_DETAIL or re.search(r"[\x00-\x1f]", value):
+                raise NoPlan(f"the plan gave {action} a detail that isn't short text")
+        plan.append((action, {name: value.strip() for name, value in filled.items()}))
+    return plan
+
+
+def describe(action: str, details: dict) -> str:
+    """One short line for a step: what you will see before it runs. Details are shown as they are: they are data."""
+    d = details
+    lines = {
+        "files.find": lambda: f"find {d.get('what') or 'files'}{' from ' + d['when'] if d.get('when') else ''} in your work folder",
+        "files.move": lambda: f"move {d['name']} into {d['to']}",
+        "files.rename": lambda: f"rename {d['old']} to {d['new']}",
+        "files.delete": lambda: f"put {d['name']} in the Recycle Bin",
+        "web.open": lambda: f"open {d['url']} in Kairu's browser",
+        "web.search": lambda: f"search Google for {d['query']}",
+        "apps.open": lambda: f"open {d['name']}",
+        "apps.close": lambda: f"close {d['name']}",
+        "apps.arrange": lambda: f"{d['how']} {d['name']}",
+        "apps.list_open": lambda: "say what's open",
+        "system.volume": lambda: f"volume {d['setting']}",
+        "system.brightness": lambda: f"brightness {d['setting']}",
+        "system.status": lambda: "say the free RAM, battery and CPU",
+        "system.lock": lambda: "lock the PC",
+        "task.wait": lambda: f"wait {d['seconds']} seconds",
+    }
+    try:
+        return lines[action]()
+    except KeyError:
+        return f"{action} " + ", ".join(f"{name}: {value}" for name, value in d.items())

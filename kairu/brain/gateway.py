@@ -172,6 +172,33 @@ class Gateway:
                                 self._dated_note(router.DATED.search(question) is not None), started, pinned=True)
         return Result(result.status, "L3", result.text, result.provider, result.note, verdict.reasons, result.seconds)
 
+    # --- a plan (Sprint Day 4) ------------------------------------------------------------------------
+
+    def plan(self, order: str, source: str, instructions: str) -> Result:
+        """Steps of Kairu's own skills for an order the rules don't know, as the AI writes them (kairu/tasks/plan.py).
+
+        The same privacy filter first: a secret is never sent; an order with personal words is not sent to be planned (there
+        is no approval path for plans yet), and neither is anything while brain.public_to_cloud is false. The answer is only
+        text: the task core reads it strictly, shows it to you, and Guardian decides every step. The brain runs nothing.
+        """
+        started = self.now()
+        order = order.strip()
+        if not order or len(order) > LONGEST_QUESTION:
+            return Result(REFUSED, "L3", f"An order is 1 to {LONGEST_QUESTION} characters long.")
+        verdict = privacy.classify(order)
+        if verdict.secret:
+            return Result(REFUSED, "L3", f"Not sent: it has {verdict.why()}. Secrets never leave this PC, not even with your "
+                                         "approval.", reasons=verdict.reasons)
+        if verdict.personal:
+            return Result(NOT_SENT, "L3", f"I didn't send it to be planned: it has personal words ({verdict.why()}), and plans are made by a "
+                                          "cloud AI. Say it as separate orders.", reasons=verdict.reasons)
+        if not self.settings.get("public_to_cloud"):
+            return Result(NOT_SENT, "L3", "I didn't send it to be planned: brain.public_to_cloud is false. Say it as separate "
+                                          "orders.")
+        messages = [{"role": "system", "content": instructions}, {"role": "user", "content": f"Order: {order}"}]
+        result = self._send(messages, self.order, "", started)
+        return Result(result.status, "L3", result.text, result.provider, result.note, (), result.seconds)
+
     # --- what the web said ---------------------------------------------------------------------------
 
     def from_the_web(self, question: str, found, source: str, route: router.Route, started: float) -> Result:

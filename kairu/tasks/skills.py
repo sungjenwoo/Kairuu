@@ -11,12 +11,23 @@ from types import MappingProxyType
 from typing import Mapping
 
 from kairu.policy import Rule, Tier
+from kairu.tasks import web
 
 I = re.IGNORECASE
 LEVEL = r"(?P<setting>\d{1,3})(?: ?%| percent)?"
 UP_DOWN = r"(?P<setting>up|down)"
 APP = r"(?P<name>[^\\/:*?\"<>|&;%$`]+?)"  # a name, never a path or a command line
 THE = r"(?:the )?"
+Q = r"[\"'“”]?"  # a name may be in quotes
+FILE = r"(?P<name>.+?(?:\*[^ ]*|\.[A-Za-z0-9]{1,8}))"  # a file name with its extension, or a pattern such as *.pdf
+FOLDER = r"(?P<to>[^\"“”]+?)"
+WORD = r"(?!(?:of|for|to|near|about|in|on|at|with|from|out|how|what|where|why|who|when|a|an|someone|somebody)\b)[\w.*?-]+"
+FIND_WHAT = rf"(?P<what>{WORD}(?: {WORD}){{0,2}})"
+WHEN = r"(?: (?:from|made|changed|modified|saved|added) (?P<when>today|yesterday|this week|last week))?"
+IN_THE_FOLDER = r"(?: in (?:the |my )?(?:work folder|kairu-files))?"
+SITE = "|".join(re.escape(name) for name in sorted(web.SITES, key=len, reverse=True))
+URL = rf"(?P<url>{SITE}|{web.DOMAIN.pattern}|[a-z][a-z0-9+.-]+:\S*)"
+SEARCH_FOR = r"(?P<query>.+?)"
 
 
 @dataclass(frozen=True)
@@ -51,6 +62,26 @@ SKILLS = (
         rf"(?P<how>maximi[sz]e|minimi[sz]e) {THE}{APP}",
         (rf"bring {THE}{APP} to {THE}front", {"how": "front"}),
         (rf"(?:switch to|focus(?: on)?) {THE}{APP}", {"how": "front"}))),
+    # Sprint Day 4: files in your work folder, Kairu's own browser, waiting (before apps.open: "open youtube" is a site)
+    Skill("files.move", "kairu.tasks.actions:move_files", _phrases(
+        (rf"(?:move|put) {Q}{FILE}{Q} (?:in|into|to) (?:the |a |my )?(?:new )?(?:folder )?(?:called |named )?{Q}{FOLDER}{Q}(?: folder)?", {}),
+        rf"(?:move|put) {THE}folder {Q}(?P<name>[^\"“”]+?){Q} (?:in|into|to) (?:the |a |my )?(?:new )?(?:folder )?(?:called |named )?{Q}{FOLDER}{Q}(?: folder)?")),
+    Skill("files.delete", "kairu.tasks.actions:delete", _phrases(
+        rf"(?:delete|remove|trash|recycle|bin) {Q}{FILE}{Q}",
+        rf"(?:delete|remove|trash|recycle) {THE}folder {Q}(?P<name>[^\"“”]+?){Q}",
+        rf"(?:delete|remove|trash|recycle) {THE}{Q}(?P<name>[^ \"“”]+){Q} folder")),
+    Skill("files.find", "kairu.tasks.actions:find_files", _phrases(
+        (rf"(?:find|look for|where (?:is|are)) (?:me )?(?:all )?(?:the |my )?(?:files? (?:called|named) )?{Q}{FIND_WHAT}{Q}(?: files?)?{WHEN}{IN_THE_FOLDER}", {"when": ""}),
+        (r"(?:list|show)(?: me)? (?:the |my |all )?(?:my )?files(?: in (?:the |my )?(?:work folder|kairu-files))?", {"what": "", "when": ""}),
+        (r"what(?:'s| is) in (?:the |my )?(?:work folder|kairu-files)", {"what": "", "when": ""}))),
+    Skill("web.open", "kairu.tasks.actions:web_open", _phrases(
+        rf"(?:open|go to|visit) (?:up )?{URL}(?: website| site| in (?:the |my |kairu's )?browser)?")),
+    Skill("web.search", "kairu.tasks.actions:web_search", _phrases(
+        rf"google {SEARCH_FOR}", rf"search (?:on )?google for {SEARCH_FOR}", rf"search (?:for )?{SEARCH_FOR} on google",
+        rf"look up {SEARCH_FOR} on google", rf"search (?:for )?{SEARCH_FOR} in (?:the |my |kairu's )?browser")),
+    Skill("task.wait", "kairu.tasks.actions:wait", _phrases(
+        r"wait (?:for )?(?P<seconds>\d{1,3}) ?(?:seconds?|secs?|s)", (r"wait (?:for )?(?:a|one) (?:second|sec)", {"seconds": "1"}),
+        (r"wait (?:for )?(?:a )?(?:few|couple of) seconds", {"seconds": "3"}), (r"wait (?:for )?(?:a|one) minute", {"seconds": "60"}))),
     Skill("apps.open", "kairu.tasks.actions:open_app", _phrases(rf"(?:open|launch|start) (?:up )?{THE}{APP}(?: app)?")),
     Skill("system.volume", "kairu.tasks.actions:volume", _phrases(
         rf"(?:set )?{THE}(?:volume|sound)(?: to| at)? {LEVEL}", rf"(?:turn )?{THE}(?:volume|sound) {UP_DOWN}",

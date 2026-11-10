@@ -89,6 +89,18 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     # opens the mic only for the session token of a mic you switched on in the bar
     "voice.listen": Executor("kairu.voice.listen:main", _takes(session=str), ("data_dir", "voice_model", "voice_engine"), single=True),
     "voice.speak": Executor("kairu.voice.speak:main", _takes(text=str), ("data_dir", "voice_voice"), single=True),
+    # Files, Kairu's own browser and plans (Sprint Day 4, BAR.md): work_folder and the browser profile come from Guardian's
+    # own config.yaml and data folder, never from a request
+    "files.find": Executor("kairu.tasks.actions:find_files", _takes(job=str, what=str, when=str), ("data_dir", "work_folder")),
+    "files.move": Executor("kairu.tasks.actions:move_files", _takes(job=str, name=str, to=str), ("data_dir", "work_folder")),
+    "files.delete": Executor("kairu.tasks.actions:delete", _takes(job=str, name=str), ("data_dir", "work_folder")),
+    "web.open": Executor("kairu.tasks.actions:web_open", _takes(job=str, url=str), ("data_dir",)),
+    "web.search": Executor("kairu.tasks.actions:web_search", _takes(job=str, query=str), ("data_dir",)),
+    "web.search_private": Executor("kairu.tasks.actions:web_search_private", _takes(job=str, query=str), ("data_dir",)),
+    "task.wait": Executor("kairu.tasks.actions:wait", _takes(job=str, seconds=str), ("data_dir",)),
+    "task.plan": Executor("kairu.tasks.actions:record_plan",
+                          _takes(job=str, plan=str, approved=str, request=str, source=str), ("data_dir",)),
+    "brain.plan": Executor("kairu.brain.ask:plan", _takes(order=str, ask=str, source=str), ("data_dir", "brain")),
 })
 
 _KINDS = {str: "text", float: "a number", bool: "true or false"}

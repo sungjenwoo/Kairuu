@@ -17,11 +17,15 @@ before it lets the window go: Tcl stops the whole program if a thread is the las
 With voice.enabled (VOICE.md), the bar also has a mic button, off at every start, and holds Ctrl+Alt+V: only your own click
 or keystroke switches the mic on (kairu/bar/voice.py). While the mic is on, a second line shows your words as you say them.
 The mic goes off on Stop, on every emergency stop, and when the PC locks or sleeps (kairu/bar/session_watch.py).
+A plan for a free-form order (Sprint Day 4) is shown on the same card before anything runs: "yes" runs it, and if one of
+its steps is High, the card has the PIN box too, once for the whole plan. Typing "stop" (or "Kairu, stop") does what Stop
+does, even while a task is running: the step that runs halts, and the rest of the plan never starts.
 """
 
 import argparse
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -39,6 +43,7 @@ BACKGROUND, FIELD, TEXT, QUIET, RED, GREEN = "#1f2023", "#2b2d31", "#f2f3f5", "#
 HIDDEN_FROM_THE_CARD = ("job", "ask", "source")
 QUIT_FILE, LOG_FILE, ALREADY_RUNNING = "bar.quit", "bar.log", 3
 KEY_LOOK_MS = 1500
+STOP_WORDS = re.compile(r"(?:(?:hey )?kairu[,.!]? )?(?:stop|stop it|stop everything|cancel)[.!]?", re.IGNORECASE)
 WINDOW_TRIES = 3
 
 
@@ -47,7 +52,8 @@ class Bar:
         import tkinter as tk
         self.tk, self.cfg = tk, cfg
         self.client = client or GuardianClient(cfg)
-        self.core = core or TaskCore(cfg, self.client, approver=self.ask_approval, confirmer=self.ask_confirmation)
+        self.core = core or TaskCore(cfg, self.client, approver=self.ask_approval, confirmer=self.ask_confirmation,
+                                     plan_approver=self.ask_plan_approval)
         self.busy, self.visible = False, False
         self._threads: list[threading.Thread] = []
         self._ui: queue.SimpleQueue = queue.SimpleQueue()
@@ -172,6 +178,10 @@ class Bar:
     def send(self) -> None:
         order = self.order_box.get().strip()
         if not order:
+            return
+        if STOP_WORDS.fullmatch(order):  # also while a task runs: what Stop does
+            self.order_box.delete(0, "end")
+            self.stop()
             return
         if self.busy or (self.voice and self.voice.working):
             self.say("Still on the last one.")
@@ -300,12 +310,18 @@ class Bar:
         self._ui.put(self._close_card)
         return None
 
-    def ask_approval(self, decision):
+    def ask_plan_approval(self, decision, plan: str):
+        """The core's plan approver: the whole plan on the card, with the one High step's "yes" and PIN."""
+        return self.ask_approval(decision, plan)
+
+    def ask_approval(self, decision, plan: str = ""):
         """The core's approver: a High action's card, then GuardianClient.approve. An Approval, or None."""
-        lines = [f"{decision.action.name}: {decision.description}"]
+        lines = [plan, "This step needs your PIN:"] if plan else []
+        lines += [f"{decision.action.name}: {decision.description}"]
         lines += [f"{key}: {value}" for key, value in decision.action.details.items() if key not in HIDDEN_FROM_THE_CARD]
-        lines.append(f"Tier: {decision.tier}. This approves it once.")
-        answer = self._ask("Guardian asks for your approval", "\n".join(lines), True)
+        lines.append(f"Tier: {decision.tier}. This approves it once." + (" Yes runs the whole plan." if plan else ""))
+        answer = self._ask("Guardian asks for your approval of this plan" if plan else "Guardian asks for your approval",
+                           "\n".join(lines), True)
         typed, pin = (answer["yes"], answer["pin"]) if answer else ("", "")
         try:
             return self.client.approve(decision.request_id, typed, pin)  # Guardian records your answer, also a refusal

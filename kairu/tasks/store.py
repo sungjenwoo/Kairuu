@@ -2,6 +2,8 @@
 
     replies   each step's short answer, under a random job id, deleted as it is read. Guardian runs a skill in its own
               process, so this is how its answer comes back. What nobody read goes with the next reply after KEEP_MINUTES.
+    plans     every free-form plan that ran (Sprint Day 4): when, from where, how you approved it, its steps' skill names, and
+              the same hash of its details that Guardian's audit log keeps for its task.plan run. Never the words of the plan.
     undo      the newest MOST_UNDO changes that can be reversed. A rename is kept as two names inside your work folder;
               task.undo checks them again with the same fence, so this file cannot point Kairu outside it.
 
@@ -27,6 +29,15 @@ CREATE TABLE IF NOT EXISTS replies (
     at   REAL NOT NULL,
     ok   INTEGER NOT NULL,
     text TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS plans (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    at       REAL NOT NULL,
+    source   TEXT NOT NULL,   -- pc, a paired device's id
+    approved TEXT NOT NULL,   -- yes, or yes+PIN
+    request  TEXT NOT NULL,   -- Guardian's approval request for the High step, or ''
+    steps    TEXT NOT NULL,   -- JSON: the skills' names, in order
+    sha256   TEXT NOT NULL    -- as Guardian's audit log keeps it for this plan's task.plan run
 );
 CREATE TABLE IF NOT EXISTS undo (
     id     INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -77,6 +88,18 @@ class TaskStore:
         with self.connect() as db:
             row = db.execute("DELETE FROM replies WHERE job = ? RETURNING ok, text", (job,)).fetchone()
         return SkillReply(bool(row[0]), row[1]) if row else None
+
+    def keep_plan(self, source: str, approved: str, request: str, steps: list[str], sha256: str) -> int:
+        with self.connect() as db:
+            return db.execute("INSERT INTO plans (at, source, approved, request, steps, sha256) VALUES (?, ?, ?, ?, ?, ?)",
+                              (time.time(), source, approved, request, json.dumps(steps), sha256)).lastrowid
+
+    def plans(self, most: int = 20) -> list[dict]:
+        with self.connect() as db:
+            rows = db.execute("SELECT id, at, source, approved, request, steps, sha256 FROM plans ORDER BY id DESC LIMIT ?",
+                              (most,)).fetchall()
+        return [{"id": row[0], "at": row[1], "source": row[2], "approved": row[3], "request": row[4],
+                 "steps": json.loads(row[5]), "sha256": row[6]} for row in rows]
 
     def remember(self, kind: str, detail: dict) -> None:
         """One more change that can be undone; only the newest MOST_UNDO are kept."""
