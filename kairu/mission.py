@@ -235,10 +235,25 @@ def _powercfg(*args: str) -> str:
 
 # --- the saved value, and putting it back -----------------------------------------------------------
 
+BUSY_TRIES, BUSY_SECONDS = 50, 0.01  # Windows refuses a file for a moment while another process replaces or deletes it
+
+
+def _patiently(do):
+    """do(), again for up to about 0.5 s while Windows says the file is busy (PermissionError): on Windows a file
+    that another process is replacing, deleting or still has open cannot be opened, replaced or deleted for that
+    moment. After that the PermissionError is raised: then something really does keep the file from Kairu."""
+    for _ in range(BUSY_TRIES):
+        try:
+            return do()
+        except PermissionError:
+            time.sleep(BUSY_SECONDS)
+    return do()
+
+
 def saved(data_dir) -> dict | None:
     """What restore() would put back, or None when nothing is changed."""
     try:
-        return json.loads((Path(data_dir) / STATE_NAME).read_text())
+        return json.loads(_patiently((Path(data_dir) / STATE_NAME).read_text))
     except FileNotFoundError:
         return None
     except ValueError:
@@ -265,13 +280,13 @@ def restore(data_dir, pc=None) -> str | None:
     pc.set_lid(scheme, value)
     if pc.lid_of(scheme) != value:
         raise MissionError("Windows did not take the lid setting back")
-    path.unlink(missing_ok=True)
+    _patiently(lambda: path.unlink(missing_ok=True))
     return f"the lid setting on mains power is back to \"{LID_ACTIONS[value]}\"{note}"
 
 
 def last_ending(data_dir) -> dict | None:
     try:
-        return json.loads((Path(data_dir) / LAST_NAME).read_text())
+        return json.loads(_patiently((Path(data_dir) / LAST_NAME).read_text))
     except (FileNotFoundError, ValueError):
         return None
 
@@ -282,7 +297,7 @@ def _write(path: Path, data: dict) -> None:
         json.dump(data, out)
         out.flush()
         os.fsync(out.fileno())
-    os.replace(temp, path)
+    _patiently(lambda: os.replace(temp, path))
 
 
 # --- the action -------------------------------------------------------------------------------------
