@@ -5,8 +5,11 @@ from alphacephei.com only (the address is built here, never taken from a setting
 the value pinned below, unpacks it into Guardian's data folder (data/voice/NAME), and deletes the download. A file whose
 hash is wrong is deleted and nothing is unpacked. The models never go into the repository (.gitignore).
 
-    small-en-us   vosk-model-small-en-us-0.15, US English, 39.3 MiB: the default (VOICE.md says why)
+    small-en-us   vosk-model-small-en-us-0.15, US English, 39.3 MiB: the Vosk default (voice.engine: vosk, the fallback)
     small-en-in   vosk-model-small-en-in-0.4, Indian English, 35.8 MiB: the other choice, voice.model in config.yaml
+
+Whisper tiny.en (voice.engine: whisper, the default) comes from huggingface.co instead, file by file, each SHA-256 pinned
+below; Piper and its voices from github.com and huggingface.co, the same way.
 """
 
 import json
@@ -94,6 +97,91 @@ def setup(data_dir, key: str, say=print, opener=None) -> Path:
     finally:
         download.unlink(missing_ok=True)
     return ready(data_dir, key)
+
+
+# --- Whisper, the default way Kairu hears you (voice.engine: whisper) -------------------------------------------------
+#
+# OpenAI's Whisper tiny.en (MIT, weights MIT), converted for CTranslate2 by Systran, run by faster-whisper (MIT) on the CPU,
+# int8. The files come from huggingface.co/Systran/faster-whisper-tiny.en, exactly as at the pinned commit, each SHA-256
+# checked, into data/voice/faster-whisper-tiny.en (the same folder and mark tools/hearing_test.py uses). base.en is pinned
+# for the hearing test only: it is over the voice's memory limit (VOICE.md).
+
+ENGINES = ("whisper", "vosk")  # voice.engine; the first is the default (config.VOICE_ENGINES lists the same)
+WHISPER_MARK = "kairu-whisper.json"
+
+
+@dataclass(frozen=True)
+class Whisper:
+    key: str
+    repo: str
+    commit: str  # the model's files exactly as at this commit
+    files: tuple[tuple[str, str, int], ...]  # (name, SHA-256, size)
+
+    def folder(self, data_dir) -> Path:
+        return Path(data_dir) / FOLDER / f"faster-whisper-{self.key}"
+
+    @property
+    def mib(self) -> float:
+        return sum(size for *_, size in self.files) / 2**20
+
+
+_TOKENIZER = ("tokenizer.json", "929c5252409436dce1b38a75d1abbcb5e132d170d8e324e4e04ed915fa2d22df", 2128466)
+_VOCABULARY = ("vocabulary.txt", "ff77588746d3a2595d32ab5b69ffd7b95ce2441ac57533cb66fc3eb575a115cf", 422309)
+WHISPERS = {
+    "tiny.en": Whisper("tiny.en", "Systran/faster-whisper-tiny.en", "0d3d19a32d3338f10357c0889762bd8d64bbdeba", (
+        ("config.json", "14b1b421a90349bc551b881461426b561a874049cb9e4c4864f2ca384f6a7cc5", 2317),
+        ("model.bin", "1a5afae06a4db91c975c9a9d78be5cc110ee4ea022ad57d55492e4550e936b2a", 75537502), _TOKENIZER, _VOCABULARY)),
+    "base.en": Whisper("base.en", "Systran/faster-whisper-base.en", "3d3d5dee26484f91867d81cb899cfcf72b96be6c", (
+        ("config.json", "f3bc3821e9fc76a27bae538e11ae5b677dcdd352b4600429ce7951d398569aeb", 2227),
+        ("model.bin", "2a166925539a16005f14ff328359f9b9adb9dc4fb631bb3b227526862e93e2ef", 145216508), _TOKENIZER, _VOCABULARY)),
+}
+WHISPER = "tiny.en"  # the one the listener uses: base.en is over the memory limit
+
+
+def whisper_mark(whisper: Whisper) -> dict:
+    return {"repo": whisper.repo, "commit": whisper.commit, "sha256": [sha for _, sha, _ in whisper.files]}
+
+
+def whisper_ready(data_dir, key: str = WHISPER) -> Path:
+    """The Whisper model's folder, if `kairu voice setup` (or the hearing test) put it there and checked it."""
+    whisper = WHISPERS[key]
+    place = whisper.folder(data_dir)
+    try:
+        mark = json.loads((place / WHISPER_MARK).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        mark = None
+    if mark != whisper_mark(whisper) or not all((place / name).is_file() for name, *_ in whisper.files):
+        raise NotSetUp(f"the Whisper model ({whisper.key}) is not set up: run `kairu voice setup` (VOICE.md)")
+    return place
+
+
+def setup_whisper(data_dir, key: str = WHISPER, say=print, opener=None) -> Path:
+    """Download and check the Whisper model's files. Returns its folder. Raises SetupError; a bad file is deleted."""
+    try:
+        return whisper_ready(data_dir, key)
+    except NotSetUp:
+        pass
+    whisper = WHISPERS[key]
+    place = whisper.folder(data_dir)
+    place.mkdir(parents=True, exist_ok=True)
+    (place / WHISPER_MARK).unlink(missing_ok=True)
+    say(f"Downloading Whisper {whisper.key} ({whisper.mib:.0f} MiB) from huggingface.co/{whisper.repo} ...")
+    for name, sha256, size in whisper.files:
+        part = place / f"{name}.part"
+        try:
+            _fetch(f"https://huggingface.co/{whisper.repo}/resolve/{whisper.commit}/{name}", sha256, size, name, part, opener,
+                   say, VOICE_HOSTS)
+            os.replace(part, place / name)
+        finally:
+            part.unlink(missing_ok=True)
+    (place / WHISPER_MARK).write_text(json.dumps(whisper_mark(whisper)), encoding="utf-8")
+    say("SHA-256 checked.")
+    return whisper_ready(data_dir, key)
+
+
+def hearing_ready(data_dir, engine: str, vosk_model: str) -> Path:
+    """The folder of the model this engine hears with (voice.engine, voice.model). Raises NotSetUp."""
+    return whisper_ready(data_dir) if engine == "whisper" else ready(data_dir, vosk_model)
 
 
 # --- Piper, the offline voice Kairu answers with ---------------------------------------------------------------------

@@ -1,4 +1,5 @@
-"""voice.listen, the Guardian action that hears you: the microphone, the small offline model, and the voice link to the bar.
+"""voice.listen, the Guardian action that hears you: the microphone, the offline speech engine (voice.engine: Whisper
+tiny.en by default, kairu/voice/whisper.py; or the small Vosk model, kairu/voice/hearing.py), and the voice link to the bar.
 
 Guardian starts it (kairu/executors.py) when you switch the mic on in the Kairu bar, and an emergency stop ends it with
 everything it started. It first says hello to the bar with the session token the bar gave for it, and opens the
@@ -28,7 +29,7 @@ SILENT_MIC = ("The microphone sends only silence. Check it is on and its volume 
               "and that Windows lets desktop apps use it.")
 
 
-def main(session: str, data_dir: str, voice_model: str):
+def main(session: str, data_dir: str, voice_model: str, voice_engine: str = "vosk"):
     try:
         line = link.connect(data_dir)
     except link.LinkError as error:
@@ -43,7 +44,7 @@ def main(session: str, data_dir: str, voice_model: str):
         if not accepted:
             print("voice.listen: the Kairu bar did not switch this mic on; it stays off", file=sys.stderr, flush=True)
             return REFUSED
-        return _listen(line, data_dir, voice_model)
+        return _listen(line, data_dir, voice_model, voice_engine)
     except link.LinkError as error:
         print(f"voice.listen: {error}; the mic is off", file=sys.stderr, flush=True)
         return None
@@ -56,16 +57,13 @@ def _tell(line, events: list[dict], **state) -> dict:
     return line.receive()
 
 
-def _listen(line, data_dir: str, voice_model: str):
+def _listen(line, data_dir: str, voice_model: str, voice_engine: str):
     try:
-        place = models.ready(data_dir, voice_model)
+        place = models.hearing_ready(data_dir, voice_engine, voice_model)
     except (models.NotSetUp, KeyError) as error:
         _tell(line, [{"problem": f"Voice is not ready: {error}."}])
         return FAILED
-    vosk = load_vosk()
-    vosk.SetLogLevel(-1)
-    from kairu.voice.hearing import Hearing
-    hearing = Hearing(vosk.Model(str(place)))
+    hearing = _hearing(place, voice_engine)
     try:
         mic = microphone.open_mic()
     except microphone.MicProblem as error:
@@ -75,6 +73,18 @@ def _listen(line, data_dir: str, voice_model: str):
         return _hear(line, hearing, mic, data_dir)
     finally:
         mic.close()
+        getattr(hearing, "close", lambda: None)()
+
+
+def _hearing(place, voice_engine: str):
+    """Whisper (the default) or Vosk (the fallback), by voice.engine in Guardian's config.yaml."""
+    if voice_engine == "whisper":
+        from kairu.voice.whisper import WhisperHearing, transcriber
+        return WhisperHearing(transcriber(place))
+    vosk = load_vosk()
+    vosk.SetLogLevel(-1)
+    from kairu.voice.hearing import Hearing
+    return Hearing(vosk.Model(str(place)))
 
 
 def load_vosk():

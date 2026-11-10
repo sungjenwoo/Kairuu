@@ -30,7 +30,13 @@ TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seve
 NUMBER_WORDS = frozenset({*UNITS, *TENS, "hundred", "a"})
 DIGITS = frozenset({*UNITS, "oh", "for", "to", "too", "won", "ate"})  # how a PIN said aloud comes out
 
-FIXES = (  # the small model's usual mishearings in Kairu's own orders
+FIXES = (  # the small model's usual mishearings in Kairu's own orders, then Whisper's in the owner's own voice (10 Nov 2026)
+    (re.compile(r"\b(set|said|sat) (the )?value\b"), r"\1 \2volume"),  # Whisper: "set the value to 30"
+    (re.compile(r"\bvalue(?= (?:to |at )?(?:\d|(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|forty|"
+                r"fifty|sixty|seventy|eighty|ninety|a hundred)\b))"), "volume"),  # "value to 30"
+    (re.compile(r"^(?:wants|want's|whats|watts|once) open$"), "what's open"),  # Whisper: "wants open"
+    (re.compile(r"^starts\b"), "search"),  # Whisper: "starts the weather"
+    (re.compile(r"^set a (volume|brightness)\b"), r"set the \1"),  # Whisper: "set a volume to 80"
     (re.compile(r"\bsaid (the )?(volume|sound|brightness)\b"), r"set \1\2"),
     (re.compile(r"\bsat (the )?(volume|sound|brightness)\b"), r"set \1\2"),
     (re.compile(r"\bnote pad\b"), "notepad"),
@@ -51,6 +57,8 @@ BARE = {  # an order that is only its verb: one short question, never a guess
 }
 NOT_CAUGHT = "Sorry, I didn't catch that. Could you say it again?"
 SURE = 0.5  # below this average confidence, the model was not sure what it heard
+LEVEL_DIGITS = re.compile(r"\b(volume|sound|brightness)\b(?: (?:to|at|two|too))? (\d+(?: \d+)*)\b")
+PLACES = {"volume": "volume", "sound": "volume", "brightness": "brightness"}
 
 
 def number(words: list[str]) -> int | None:
@@ -107,11 +115,36 @@ def is_yes_or_digits(text: str) -> bool:
     return bool(words) and (all(word in YES_NO for word in words) or all(word in DIGITS or word.isdigit() for word in words))
 
 
+def level_question(text: str) -> tuple[str, str] | None:
+    """A level out of range ("volume 230"): (the one short question, the order to say instead), never a guess at the number.
+
+    A level is 0 to 100. Whisper sometimes writes "to 30" as "230" (or "2 30"), and "for 30" as "430": then Kairu asks "Did
+    you mean 30?" and does nothing; you answer by saying it again ("volume 30"). Any other number out of range gets the range."""
+    for found in LEVEL_DIGITS.finditer(text):
+        place, groups = PLACES[found.group(1)], found.group(2).split()
+        digits = "".join(groups)
+        if len(groups) == 1 and int(digits) <= 100:
+            continue
+        rest = groups[-1] if len(groups) > 1 else digits[1:]
+        if (len(groups) > 1 or digits[0] in "24") and rest and int(rest) <= 100:
+            return f"Did you mean {int(rest)}?", f"{place} {int(rest)}"
+        return f"{place.capitalize()} goes from 0 to 100. What level?", f"{place} 50"
+    return None
+
+
 def unclear(text: str, sure: float) -> str:
     """The one short question for an order that is unclear, or "" if it is clear enough to hand on."""
     if sure < SURE:
         return NOT_CAUGHT
+    asked = level_question(text)
+    if asked:
+        return asked[0]
     return BARE.get(text, "")
+
+
+def say_it_again(example: str) -> str:
+    """After "Did you mean 30?", a spoken "yes" is still never an order: you say the order again, with the number."""
+    return f'Please say it again with the number, like "{example}".'
 
 
 def shown(words: list[str], strip_kairu: bool) -> str:

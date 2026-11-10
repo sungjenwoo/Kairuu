@@ -9,8 +9,16 @@ The engines, all offline and free; your voice never leaves the PC:
     vosk-small-en-us    Vosk, vosk-model-small-en-us-0.15: what Kairu uses now (Apache-2.0)
     vosk-small-en-in    Vosk, vosk-model-small-en-in-0.4: Indian English (Apache-2.0)
     vosk-en-us-lgraph   Vosk, vosk-model-en-us-0.22-lgraph: the smallest of the big English models (Apache-2.0)
-    whisper-tiny.en     Whisper tiny.en through faster-whisper 1.2.1, int8 on the CPU (MIT; the weights MIT)
+    whisper-tiny.en     Whisper tiny.en through faster-whisper 1.2.1, int8 on the CPU (MIT; the weights MIT), told only how
+                        "Kairu", "Notepad" and "Chrome" are spelled (as before 10 Nov 2026)
     whisper-base.en     Whisper base.en, the same way
+    whisper-tiny.en+hint  what Kairu now does (voice.engine: whisper): tiny.en with Kairu's order words as its hint, through
+                        the listener's own hearing (kairu/voice/whisper.py: the speech gate, Whisper, the words)
+    whisper-base.en+hint  base.en the same way (over the voice's memory limit, for comparison only)
+
+To hear your voice with the hint, compared with tiny.en without it:
+
+    .venv-hearing\\Scripts\\python tools\\hearing_test.py --engines whisper-tiny.en,whisper-tiny.en+hint,whisper-base.en+hint
 
 For each order the test shows what each engine heard, whether it heard "Kairu", the order Kairu would act on, and a word
 error score (the share of the order's words it got wrong). For each engine: how long after you stop speaking its words are
@@ -18,8 +26,8 @@ ready, and its memory, against the voice's limits (under 200 MB at rest, 400 MB 
 
 Your recordings stay in this program's memory and go to each engine through a pipe: no sound is ever written to disk, and
 they are gone when it ends. The engines run one at a time, each in its own process, so each one's memory is its own. The
-models are downloaded only by --setup, from alphacephei.com and huggingface.co, each file SHA-256 checked. faster-whisper is
-installed only into .venv-hearing, never into Guardian's .venv-guardian: Kairu does not use it unless you choose it.
+models are downloaded only by --setup, from alphacephei.com and huggingface.co, each file SHA-256 checked. .venv-hearing
+keeps the test apart from Guardian's .venv-guardian (which now has faster-whisper too, as Kairu's default engine).
 
 The bigger Vosk models (vosk-model-en-us-0.22, 1.8 GiB; vosk-model-en-in-0.5, 926 MiB) are not tried: alphacephei.com says
 the big models need several GB of memory, far over the voice's limits.
@@ -43,6 +51,7 @@ sys.path.insert(0, str(ROOT))
 
 from kairu.voice import models  # noqa: E402
 from kairu.voice import words as w  # noqa: E402
+from kairu.voice.whisper import KAIRU_END, KAIRU_HEARD, PROMPT, split_wake, tokens  # noqa: E402,F401 (Kairu's own)
 
 RATE = 16000
 CHUNK = 3200  # bytes: 0.1 s of 16-bit mono at 16 kHz
@@ -72,33 +81,16 @@ LGRAPH = models.Model("en-us-lgraph", "vosk-model-en-us-0.22-lgraph",
                       "d9838b4aaa82a75c4a17f5aca300eaca129aaab2a7cbf951bafbb500eb9c4334", 130557655, "US English")  # md5 as listed
 
 
-@dataclass(frozen=True)
-class Whisper:
-    key: str
-    repo: str
-    commit: str  # the model's files exactly as at this commit
-    files: tuple[tuple[str, str, int], ...]  # (name, SHA-256, size)
-
-    def folder(self, data_dir) -> Path:
-        return Path(data_dir) / models.FOLDER / f"faster-whisper-{self.key}"
-
-
-TOKENIZER = ("tokenizer.json", "929c5252409436dce1b38a75d1abbcb5e132d170d8e324e4e04ed915fa2d22df", 2128466)
-VOCABULARY = ("vocabulary.txt", "ff77588746d3a2595d32ab5b69ffd7b95ce2441ac57533cb66fc3eb575a115cf", 422309)
-WHISPERS = {
-    "tiny.en": Whisper("tiny.en", "Systran/faster-whisper-tiny.en", "0d3d19a32d3338f10357c0889762bd8d64bbdeba", (
-        ("config.json", "14b1b421a90349bc551b881461426b561a874049cb9e4c4864f2ca384f6a7cc5", 2317),
-        ("model.bin", "1a5afae06a4db91c975c9a9d78be5cc110ee4ea022ad57d55492e4550e936b2a", 75537502), TOKENIZER, VOCABULARY)),
-    "base.en": Whisper("base.en", "Systran/faster-whisper-base.en", "3d3d5dee26484f91867d81cb899cfcf72b96be6c", (
-        ("config.json", "f3bc3821e9fc76a27bae538e11ae5b677dcdd352b4600429ce7951d398569aeb", 2227),
-        ("model.bin", "2a166925539a16005f14ff328359f9b9adb9dc4fb631bb3b227526862e93e2ef", 145216508), TOKENIZER, VOCABULARY)),
-}
+Whisper = models.Whisper  # the models are pinned in kairu/voice/models.py, where `kairu voice setup` finds tiny.en too
+WHISPERS = models.WHISPERS
 ENGINES = {  # name -> (kind, model)
     "vosk-small-en-us": ("vosk", models.MODELS["small-en-us"]),
     "vosk-small-en-in": ("vosk", models.MODELS["small-en-in"]),
     "vosk-en-us-lgraph": ("vosk", LGRAPH),
     "whisper-tiny.en": ("whisper", WHISPERS["tiny.en"]),
     "whisper-base.en": ("whisper", WHISPERS["base.en"]),
+    "whisper-tiny.en+hint": ("whisper+hint", WHISPERS["tiny.en"]),
+    "whisper-base.en+hint": ("whisper+hint", WHISPERS["base.en"]),
 }
 
 
@@ -187,25 +179,8 @@ def venv_python() -> Path:
 
 # --- what was heard, scored ------------------------------------------------------------------------------------------
 
-KAIRU_HEARD = frozenset({"kairu", "kyru", "kairo", "cairo", "kiru", "karu", "kyro", "kairou", "kyrou", "carew", "cairu",
-                         "kairoo", "kyroo", "kaeru", "kaoru", "kayru", "kiro", "kyle", "kai"})  # Whisper's spellings of it
-KAIRU_END = frozenset({"ru", "roo", "rue", "rou", "ro"})
-PROMPT = "Kairu, Notepad, Chrome."  # how these names are spelled; never a whole order, which Whisper would then "hear"
-
-
-def tokens(text: str) -> list[str]:
-    return re.sub(r"[^a-z0-9' ]", " ", text.lower().replace("-", " ")).split()
-
-
-def split_wake(text: str) -> tuple[bool, list[str]]:
-    """(did it begin with "Kairu", the words after it), for an engine that writes whole sentences (Whisper)."""
-    said = tokens(text)
-    if said and (said[0] in KAIRU_HEARD or difflib.SequenceMatcher(None, said[0], "kairu").ratio() >= 0.75):
-        rest = said[1:]
-        return True, rest[1:] if rest[:1] and rest[0] in KAIRU_END else rest  # "kai ru", "ky roo"
-    if len(said) >= 2 and difflib.SequenceMatcher(None, said[0] + said[1], "kairu").ratio() >= 0.8:
-        return True, said[2:]  # "car ooh"
-    return False, said
+# PROMPT (how the names are spelled; never a whole order, which Whisper would then "hear"), tokens() and split_wake() are
+# the listener's own, from kairu/voice/whisper.py.
 
 
 def outcome(wake: bool, order_words: list[str]) -> str:
@@ -246,7 +221,12 @@ def engine_main(name: str, data_dir: str) -> int:
     os.environ["HF_HUB_OFFLINE"] = "1"  # faster-whisper never reaches the network: the model is a folder here
     kind, model = ENGINES[name]
     began = time.perf_counter()
-    hear, raw = vosk_engine(vosk_place(data_dir, model)) if kind == "vosk" else whisper_engine(model.folder(data_dir))
+    if kind == "vosk":
+        hear, raw = vosk_engine(vosk_place(data_dir, model))
+    elif kind == "whisper+hint":
+        hear, raw = whisper_hint_engine(model.folder(data_dir))
+    else:
+        hear, raw = whisper_engine(model.folder(data_dir))
     send({"loaded": round(time.perf_counter() - began, 2)})
     stdin, clips = sys.stdin.buffer, []
     while size := struct.unpack("<I", stdin.read(4))[0]:
@@ -340,6 +320,34 @@ def whisper_engine(place: Path):
         wake, order_words = split_wake(text)
         return {"raw": text, "events": outcome(wake, order_words), "compute": round(ended - began, 3),
                 "after_end": round(ended - began, 3), "live_update": round(time.perf_counter() - part, 3)}
+
+    return hear, None
+
+
+def whisper_hint_engine(place: Path):
+    """What Kairu now does: the listener's own Whisper hearing (kairu/voice/whisper.py), its speech gate, Kairu's order
+    words as the hint, and the same words rules, on each order and the pause after it."""
+    from kairu.voice import whisper as kairu_whisper
+    model = kairu_whisper.Whisper(place)
+    tail = bytes(int(RATE * 1.2) * 2)
+    said = []
+
+    def heard(sound: bytes):
+        said.append(model(sound))
+        return said[-1]
+
+    def hear(sound: bytes) -> dict:
+        hearing, events = kairu_whisper.WhisperHearing(heard, background=False), []
+        said.clear()
+        began = time.perf_counter()
+        for i in range(0, len(sound), CHUNK):
+            events += hearing.feed(sound[i:i + CHUNK])
+        spoken = time.perf_counter()
+        for i in range(0, len(tail), CHUNK):
+            events += hearing.feed(tail[i:i + CHUNK])
+        ended = time.perf_counter()
+        return {"raw": " | ".join(item.text for item in said), "events": vosk_outcome(events), "compute": round(ended - began, 3),
+                "after_end": round(ended - spoken, 3), "gated": True}
 
     return hear, None
 
@@ -481,7 +489,8 @@ def score(results: dict, said: list[tuple[str, str]]) -> None:
             wrong, total = wrong + errors, total + size
         after = sorted(a["after_end"] for a in answers)[len(answers) // 2] + ENDPOINT_SECONDS
         live = (f"each update {sorted(a['live_update'] for a in answers)[len(answers) // 2]:.2f} s"
-                if "live_update" in answers[0] else "word by word, as you speak")
+                if "live_update" in answers[0] else "none: the words show once heard" if answers[0].get("gated")
+                else "word by word, as you speak")
         speaking = result["steady"] + PIPER_MIB
 
         def over(value, limit):

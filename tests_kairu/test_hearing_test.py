@@ -80,3 +80,25 @@ def test_an_engine_hears_through_a_pipe_and_answers_what_kairu_would_do(tmp_path
     assert stop["events"] == "stop" and "weather" in weather["events"]  # what Kairu would do: the listener's own hearing
     assert "stop" in stop_words["raw"] and "weather" in weather_words["raw"]  # what the model heard, only after "measure"
     assert set(os.listdir(tmp_path)) == before  # nothing written where it ran
+
+
+def test_the_hint_engines_hear_through_the_listeners_own_whisper_hearing(tmp_path):
+    """whisper-tiny.en+hint: Kairu's own speech gate, Whisper with the hint, and the words rules, in its own process."""
+    pytest.importorskip("faster_whisper")
+    try:
+        models.whisper_ready(ROOT / "data")
+    except models.NotSetUp:
+        pytest.skip("Whisper tiny.en is not set up here (`kairu voice setup`)")
+    assert hearing_test.ENGINES["whisper-tiny.en+hint"] == ("whisper+hint", models.WHISPERS["tiny.en"])
+    assert hearing_test.ENGINES["whisper-base.en+hint"] == ("whisper+hint", models.WHISPERS["base.en"])
+    clips = []
+    for name in ("kairu_stop", "kairu_search_weather"):
+        with wave.open(str(SOUNDS / f"{name}.wav")) as sound:
+            clips.append(sound.readframes(sound.getnframes()))
+    feed = b"".join(struct.pack("<I", len(clip)) + clip for clip in clips) + struct.pack("<I", 0) + b"m"
+    done = subprocess.run([sys.executable, str(ROOT / "tools" / "hearing_test.py"), "--engine", "whisper-tiny.en+hint",
+                           "--data", str(ROOT / "data")], input=feed, capture_output=True, cwd=tmp_path, timeout=180)
+    assert done.returncode == 0, done.stderr.decode(errors="replace")
+    loaded, stop, weather, *_ = [json.loads(line) for line in done.stdout.decode().splitlines()]
+    assert "loaded" in loaded and stop["events"] == "stop" and weather["events"] == "search the weather"
+    assert "stop" in stop["raw"].lower() and weather["gated"] is True

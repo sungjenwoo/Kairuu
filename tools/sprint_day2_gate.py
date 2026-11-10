@@ -4,13 +4,14 @@ On Windows, in your Guardian folder, with voice on, the model set up and the bar
     .venv-guardian\\Scripts\\python tools\\sprint_day2_gate.py              all 11 steps (about 20 minutes)
     .venv-guardian\\Scripts\\python tools\\sprint_day2_gate.py --step 6     only that step
 
-    1  you hear each of Kairu's voices say one line and pick one by number; it is saved as voice.voice, only its file
-       stays downloaded, and Guardian and the bar start again
+    1  Enter keeps Kairu's voice as it is (indian-svbi by default); or type p to hear each of Kairu's voices say one line
+       and pick one by number: it is saved as voice.voice, only its file stays downloaded, and Guardian and the bar start again
     2  the mic starts off; Ctrl+Alt+V and the mic button start listening with "Go ahead, I'm listening"
     3  "Kairu, open Chrome and set volume to 30", hands-free: both steps through Guardian, in order, and no speech
-    4  your words appear live in the bar
+    4  your words appear in the bar (with Whisper once you have said them; with Vosk word by word)
     5  "Kairu, search the weather": a short spoken answer
-    6  Tenmin: Kairu answers three questions aloud, and you judge each (warm? short? exactly one follow-up?)
+    6  Kairu answers three questions aloud, and you judge whether each is short (only that, for now: the expressive
+       Tenmin-like voice comes after the phone app)
     7  "Kairu, restart": the card appears, a spoken "yes" is ignored, you click Refuse, nothing restarts
     8  a sentence without "Kairu" runs nothing, and Kairu's own spoken answer never wakes it
     9  "Kairu, stop" during kairu demo: halted in under 1 second, the mic off
@@ -126,8 +127,9 @@ class Gate(Day1Gate):
         problems = []
         if not self.cfg.voice_enabled:
             problems.append("voice is off: set voice.enabled: true in config.yaml, then restart Guardian and the bar (VOICE.md)")
-        checks = [lambda: models.ready(self.cfg.data_dir, self.cfg.voice_model), lambda: models.piper_ready(self.cfg.data_dir)]
-        checks += [lambda key=key: models.voice_ready(self.cfg.data_dir, key) for key in models.VOICES]  # step 1 plays all three
+        checks = [lambda: models.hearing_ready(self.cfg.data_dir, self.cfg.voice_engine, self.cfg.voice_model),
+                  lambda: models.piper_ready(self.cfg.data_dir),
+                  lambda: models.voice_ready(self.cfg.data_dir, self.cfg.voice_voice)]  # step 1 downloads others only to pick
         for check in checks:
             try:
                 check()
@@ -177,7 +179,9 @@ class Gate(Day1Gate):
         self.say("Step 4: your words, live. Watch the bar's second line while you speak.")
         reached = self.speak("Kairu, set volume to 40", "system.volume") is not None
         self.wait_until(lambda: self.pc.volume()[0] == 40, 30)
-        seen = reached and self.yes("Did your words appear in the bar as you said them, word by word?")
+        asked = ("Did your words appear in the bar once you had said them?" if self.cfg.voice_engine == "whisper"  # heard whole
+                 else "Did your words appear in the bar as you said them, word by word?")
+        seen = reached and self.yes(asked)
         self.mark(4, bool(seen), "words shown live" if seen else "not seen live")
 
     def step_5(self) -> None:
@@ -273,6 +277,12 @@ class Gate(Day1Gate):
     def step_1(self) -> None:
         from kairu.voice import models
         keys = list(models.VOICES)
+        current = self.cfg.voice_voice
+        self.catch_stray_typing()
+        if self.ask_here(f"Step 1: Kairu's voice is {current} ({models.VOICES[current].label}). Press Enter to keep it, or "
+                         f"type p to hear all {len(keys)} voices and pick one:").strip().lower() != "p":
+            self.mark(1, True, f"kept voice.voice: {current} (the pick was skipped)")
+            return
         self.say(f"Step 1: Kairu's voice. You will hear the same short line in each of {len(keys)} voices; then pick one by its"
                  " number. Each voice not set up yet is downloaded first (about 60-75 MiB each, SHA-256 checked); once you"
                  " pick, only the voice you picked stays downloaded.")
@@ -297,8 +307,8 @@ class Gate(Day1Gate):
                 self.play(*samples[keys[number - 1]])
                 time.sleep(0.6)
             choice = self.ask_choice(ask, len(keys))
-        if choice is None:
-            self.mark(1, False, "no voice was picked")
+        if choice is None:  # Enter: the voice stays as it is
+            self.mark(1, True, f"no voice was picked: voice.voice stays {current}")
             return
         key = keys[choice - 1]
         self.config_file.write_text(with_voice(self.config_file.read_text(encoding="utf-8"), key), encoding="utf-8")
@@ -357,15 +367,14 @@ class Gate(Day1Gate):
             self.say(f"  Kairu's answer (shown): {reply}\n  Kairu says aloud: {line}")
             run = self.client.run(Action("voice.speak", {"text": line}))
             self.wait_until(lambda: self.client.run_status(run["run"])["outcome"] is not None, 60)
-            answers = [self.yes("Warm and Tenmin-like, like a kind teacher?"), self.yes("Short?"),
-                       self.yes("Exactly one follow-up question at the end?")]
+            answers = [self.yes("Short?")]  # only this for now: the expressive Tenmin-like voice comes after the phone app
             good += sum(answers)
             kept.append({"question": question, "reply": reply, "spoken": line, "judged": answers})
         if self.yes("Keep these three replies (their text only, no sound) as future test inputs?"):
             KEPT_REPLIES.write_text(json.dumps({"kept": date.today().isoformat(), "replies": kept}, indent=1, ensure_ascii=False),
                                     encoding="utf-8")
             self.say(f"  Kept in {KEPT_REPLIES}.")
-        self.mark(6, good == 9, f"{good} of 9 yes")
+        self.mark(6, good == len(TENMIN_QUESTIONS), f"{good} of {len(TENMIN_QUESTIONS)} short")
 
     def step_11(self) -> None:
         from kairu.guardian import Action

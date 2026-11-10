@@ -6,7 +6,7 @@ On Linux:
     python3.12 tools/check_guardian.py
 
 It makes a private Python environment in .venv-guardian (first run only), installs Kairu and its
-packages from PyPI into it (PyYAML, argon2-cffi, PyNaCl, segno, ddgs, vosk, pytest), sets up the small voice
+packages from PyPI into it (PyYAML, argon2-cffi, PyNaCl, segno, ddgs, vosk, faster-whisper, pytest), sets up the small voice
 model in data/voice/ if it is not there yet (VOICE.md), runs every Guardian test, and prints the summary. The full
 test output goes to guardian-check-report.txt. The voice tests use recorded sounds, never your microphone.
 
@@ -57,7 +57,7 @@ def main() -> int:
             print("FAILED\n" + made.stderr)
             return 1
         print("done")
-    step("Installing Kairu, PyYAML, argon2-cffi, PyNaCl, segno, ddgs, vosk and pytest")
+    step("Installing Kairu, PyYAML, argon2-cffi, PyNaCl, segno, ddgs, vosk, faster-whisper and pytest")
     installed = run([venv_python(), "-m", "pip", "install", "--disable-pip-version-check", "-q", "-e", ".[test]"])
     if installed.returncode:
         print("FAILED\n" + installed.stdout + installed.stderr)

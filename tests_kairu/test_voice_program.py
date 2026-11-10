@@ -68,7 +68,7 @@ def speaker(tmp_path, monkeypatch):
 @pytest.fixture
 def config_path(tmp_path, monkeypatch, desk, mic, speaker, providers, model_copy):
     path = tmp_path / "config.yaml"
-    path.write_text(yaml.safe_dump({"voice": {"enabled": True}, "research": {"enabled": False},
+    path.write_text(yaml.safe_dump({"voice": {"enabled": True, "engine": "vosk"}, "research": {"enabled": False},  # Vosk, the fallback
                                     "brain": {"public_to_cloud": True, "providers": ["groq"]},
                                     "tasks": {"work_folder": str(tmp_path / "Kairu-files")},
                                     "guardian": {"policy": str(POLICY), "data_dir": "data"}}))
