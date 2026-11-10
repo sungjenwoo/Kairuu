@@ -1,5 +1,5 @@
 """voice.listen, the Guardian action that hears you: the microphone, the offline speech engine (voice.engine: Whisper
-tiny.en by default, kairu/voice/whisper.py; or the small Vosk model, kairu/voice/hearing.py), and the voice link to the bar.
+base.en by default, or tiny.en, kairu/voice/whisper.py; or the small Vosk model, kairu/voice/hearing.py), and the voice link to the bar.
 
 Guardian starts it (kairu/executors.py) when you switch the mic on in the Kairu bar, and an emergency stop ends it with
 everything it started. It first says hello to the bar with the session token the bar gave for it, and opens the
@@ -78,7 +78,7 @@ def _listen(line, data_dir: str, voice_model: str, voice_engine: str):
 
 def _hearing(place, voice_engine: str):
     """Whisper (the default) or Vosk (the fallback), by voice.engine in Guardian's config.yaml."""
-    if voice_engine == "whisper":
+    if voice_engine in models.WHISPER_ENGINES:  # base.en or tiny.en: the folder says which
         from kairu.voice.whisper import WhisperHearing, transcriber
         return WhisperHearing(transcriber(place))
     vosk = load_vosk()

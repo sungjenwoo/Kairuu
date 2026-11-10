@@ -59,6 +59,8 @@ NOT_CAUGHT = "Sorry, I didn't catch that. Could you say it again?"
 SURE = 0.5  # below this average confidence, the model was not sure what it heard
 LEVEL_DIGITS = re.compile(r"\b(volume|sound|brightness)\b(?: (?:to|at|two|too))? (\d+(?: \d+)*)\b")
 PLACES = {"volume": "volume", "sound": "volume", "brightness": "brightness"}
+SEARCHED_SETTING = re.compile(r"\bsearch\b.*?\b(volume|sound|brightness|wifi)\b(.*)$")  # "search" with a setting after it
+SPOKEN_SETTINGS = {"volume": "volume", "sound": "volume", "brightness": "brightness", "wifi": "Wi-Fi"}
 
 
 def number(words: list[str]) -> int | None:
@@ -132,11 +134,44 @@ def level_question(text: str) -> tuple[str, str] | None:
     return None
 
 
+def setting_question(text: str) -> tuple[str, str] | None:
+    """A heard "search" with a setting word after it (volume, brightness, Wi-Fi): (the one short question, the order to say
+    instead). Never a search: Whisper heard the owner's "set the volume" as "search the volume" (10 Nov 2026), and a search
+    would send their words to the web. Kairu asks "Did you mean set the volume to 30?" and does nothing; you answer by saying
+    the order again. A level out of range is never guessed here either ("search the volume to 230": "... to 30?")."""
+    found = SEARCHED_SETTING.search(text)
+    if not found:
+        return None
+    setting, rest = found.group(1), found.group(2)
+    place, spoken = PLACES.get(setting, setting), SPOKEN_SETTINGS[setting]
+    if setting == "wifi":
+        state = re.search(r"\b(on|off)\b", rest)
+        if state:
+            return f"Did you mean turn {spoken} {state.group(1)}?", f"turn wifi {state.group(1)}"
+        return f"Did you mean turn {spoken} on or off?", "turn wifi on"
+    level = re.search(r"\b(\d+(?: \d+)*)\b", rest)
+    if level:
+        value = level_question(f"{place} {level.group(1)}")
+        if value and not value[0].startswith("Did you mean"):
+            return value[0], value[1]  # no number to offer: the range
+        number = value[1].split()[-1] if value else str(int(level.group(1)))
+        return f"Did you mean set the {spoken} to {number}?", f"set the {place} to {number}"
+    way = re.search(r"\b(up|down)\b", rest)
+    if way:
+        return f"Did you mean turn the {spoken} {way.group(1)}?", f"turn the {place} {way.group(1)}"
+    return f"Did you mean set the {spoken}?", f"set the {place} to 50"
+
+
+def asked_instead(text: str) -> tuple[str, str] | None:
+    """(the "Did you mean ...?" question, the order to say instead), for a heard order Kairu must not guess at, or None."""
+    return setting_question(text) or level_question(text)
+
+
 def unclear(text: str, sure: float) -> str:
     """The one short question for an order that is unclear, or "" if it is clear enough to hand on."""
     if sure < SURE:
         return NOT_CAUGHT
-    asked = level_question(text)
+    asked = asked_instead(text)
     if asked:
         return asked[0]
     return BARE.get(text, "")
@@ -144,6 +179,8 @@ def unclear(text: str, sure: float) -> str:
 
 def say_it_again(example: str) -> str:
     """After "Did you mean 30?", a spoken "yes" is still never an order: you say the order again, with the number."""
+    if not any(character.isdigit() for character in example):
+        return f'Please say the whole order again, like "{example}".'
     return f'Please say it again with the number, like "{example}".'
 
 

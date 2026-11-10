@@ -13,13 +13,13 @@ owner's Tenmin rule (22-24 Oct 2026). The full voice (your-voice-only check, a b
 In your Guardian folder:
 
 ```
-kairu voice setup            the speech model (Whisper tiny.en), Piper and Kairu's voices, each SHA-256 checked
+kairu voice setup            the speech model (Whisper base.en), Piper and Kairu's voices, each SHA-256 checked
 kairu voice status           the voice switch, the engine and its model, Piper and your voice, the key, and Windows' microphone setting
 ```
 
 If your Guardian folder had voice before 10 Nov 2026, first install the new package into it (faster-whisper, see Licences):
 `.venv-guardian\Scripts\python -m pip install -e .` in your Guardian folder. If you ran the hearing test there, Whisper
-tiny.en is already in place and `kairu voice setup` finds it.
+base.en (and tiny.en) are already in place and `kairu voice setup` finds them.
 
 Setup is yours to run; it is never a Kairu action (no executor, skill or request can start it). It downloads from the
 official sources only, each file checked against a SHA-256 pinned in `kairu/voice/models.py`, into Guardian's data folder
@@ -28,7 +28,8 @@ goes into the repository (`.gitignore`).
 
 | What | From | Size |
 | --- | --- | --- |
-| Speech model: Whisper `tiny.en` for faster-whisper (Systran/faster-whisper-tiny.en, pinned commit) | huggingface.co | 74.2 MiB |
+| Speech model: Whisper `base.en` for faster-whisper (Systran/faster-whisper-base.en, pinned commit) | huggingface.co | 141.0 MiB |
+| Only with `voice.engine: whisper-tiny.en`: Whisper `tiny.en` (Systran/faster-whisper-tiny.en, pinned commit) | huggingface.co | 74.2 MiB |
 | Only for the fallback (`voice.engine: vosk`, then `kairu voice setup --model small-en-us`): `vosk-model-small-en-us-0.15` | alphacephei.com | 39.3 MiB |
 | Piper `2023.11.14-2`, Windows build | github.com/rhasspy/piper (release files) | 21.4 MiB |
 | The one voice you picked (`voice.voice`), medium quality | huggingface.co/rhasspy/piper-voices, v1.0.0 | 60-75 MiB |
@@ -49,7 +50,8 @@ Then turn voice on in `config.yaml` (it ships off) and restart Guardian and the 
 ```yaml
 voice:
   enabled: true
-  # engine: whisper      # how Kairu hears you: whisper (Whisper tiny.en, the default) or vosk (the small Vosk model, the fallback)
+  # engine: whisper-base.en  # how Kairu hears you: whisper-base.en (the default; "whisper" means it too), whisper-tiny.en
+  #                          # (smaller, heard you less well), or vosk (the small Vosk model, the fallback)
   # model: small-en-us   # the Vosk model, with engine: vosk only; or small-en-in (then run `kairu voice setup --model ...`)
   # key: V               # Ctrl+Alt+this letter starts listening; never K, and not tasks.bar_key
   # voice: indian-svbi   # Kairu's voice, one of the 16 below; the gate test lets you hear each, pick, and saves it here
@@ -73,6 +75,7 @@ kairu bar
 | "um", "okay so" | Ignored |
 | "Kairu, open" | One short question ("Open what?"), never a guess |
 | "Kairu, set the volume to 230" (Whisper heard "to 30" as "230") | "Did you mean 30?" and nothing changes. Say it again with the number ("volume 30"); a spoken "yes" is never an order, so Kairu asks for that |
+| "Kairu, search the volume to 30" (tiny.en heard your "set the volume" so) | Never a search: "Did you mean set the volume to 30?" and nothing runs. The same for brightness and Wi-Fi ("Did you mean turn Wi-Fi off?"). Say the order again ("set the volume to 30"); a spoken "yes" is never an order. To search the web for such a thing, type it in the bar |
 | "Kairu, who is the prime minister of India?" | "Narendra Modi. Want to know more about him?" The full answer is shown in the bar |
 | "explain it simply", "explain like a teacher" | Explain Mode: simpler words and one small example, then one follow-up |
 | "Kairu, search the weather" | Goes to `brain.ask` (with web research if it is on); the short answer is spoken and shown |
@@ -123,32 +126,39 @@ to public questions it chose) in `tests_kairu/tenmin_real_replies.json`, as test
  ─────────────────────                        ────────                         ───────────────────────────
  your click / Ctrl+Alt+V ── run voice.listen {session token} ──▶ decides (Low) ──▶ starts it, in its job
  voice link (named pipe) ◀────────────── hello + token ─────────────────────────── connects; mic opens only if accepted
- shows the words         ◀────────────── what was heard, every 0.1 s ──────────── waveIn → speech gate → Whisper tiny.en
+ shows the words         ◀────────────── what was heard, every 0.1 s ──────────── waveIn → speech gate → Whisper base.en
  task core.handle(order) ── each step: check / run ──▶ decides, runs it
  an answer: tenmin.spoken ── run voice.speak {line} ──▶ decides (Low) ──▶ piper.exe → waveOut, in your voice
  "paused" while speaking ────────────────────────────────────────────────────▶ hears silence instead of the mic
                                                                                 "Kairu, stop" → the emergency stop
 ```
 
-- **Hearing with Whisper** (`kairu/voice/whisper.py`, `voice.engine: whisper`, the default since 10 Nov 2026):
+- **Hearing with Whisper** (`kairu/voice/whisper.py`, `voice.engine: whisper-base.en`, the default since 10 Nov 2026; or
+  `whisper-tiny.en`, the same code with the smaller model):
   - **The speech gate** decides, a tenth of a second at a time, whether someone is speaking: the sound's level in 20 ms
     frames against the room's own steady noise (the quietest tenth of the last 3 seconds), with numpy. Two loud frames in a
     tenth of a second start an utterance; 0.6 s of quiet ends it; under 0.24 s of loud sound (a tap, a click, a cough) is
     dropped. **Whisper runs only on what the gate lets through**: in a silent room, never (measured below).
-  - **Whisper tiny.en** (faster-whisper, int8, 2 CPU threads) hears each utterance whole once it has ended, in a thread of
+  - **Whisper base.en** (faster-whisper, int8, 2 CPU threads) hears each utterance whole once it has ended, in a thread of
     its own so the microphone is never kept waiting. It is told how Kairu's words are spelled: the prompt is the names
     ("Kairu, Notepad, Chrome.") and its hotwords are Kairu's order words (`VOCABULARY`: Kairu, volume, brightness, open,
     close, Chrome, Notepad, what's open, search, weather, Google, find, move, rename, delete, undo, thank you, stop, yes, no).
     **Words only, never a whole order**: a whole example order made it "hear" that order when it was not said (8 Nov), and
     the tests check the hint holds none and that "Kairu" alone, noise and taps give no order. It decodes greedily (no
     random retries), at most 48 tokens. Outside a session, a "Kairu" it was not sure of never wakes it; in a session,
-    what it was not sure of gets "Sorry, I didn't catch that".
+    what it was not sure of gets "Sorry, I didn't catch that". **What Whisper itself scores as not speech is dropped
+    unheard**, with nothing said back: its no-speech score over 0.6, or over 0.3 when it was also unsure of the words
+    (keyboard taps that base.en wrote as "Pup, pup, pup" scored 0.84; the recorded orders 0.00-0.07).
   - Then **the same rules as Vosk**: "Kairu" must begin the utterance (Whisper's spellings of it, `split_wake`), or you
     are in a session; fillers out, levels as digits, its usual near-misses in your voice put right ("set the value to 30"
     → set the volume, "wants open" → what's open, "starts the weather" → search the weather, "said" → set, "set a volume"
     → set the volume); one short question instead of a guess.
   - **Numbers are never guessed**: a level over 100 ("volume 230", "2 30", "brightness 450") gets "Did you mean 30?" (or
     "Volume goes from 0 to 100. What level?") and nothing runs until you say the order again.
+  - **A heard "search" with a setting word after it is never a search** (volume, sound, brightness, Wi-Fi anywhere after
+    "search"): "Did you mean set the volume to 30?" (or "turn the volume up?", "turn Wi-Fi off?", "set the volume?") and
+    nothing runs, no web search included, until you say the order again. This holds with Vosk too (it is in the words
+    rules), and only for what is heard: typed orders are unchanged.
   - Your words show in the bar once heard, not live: hearing the start again every half second would cost 0.45 s of CPU
     each time. A spoken PIN's digits are never shown.
 - **Hearing with Vosk** (`kairu/voice/hearing.py`, `voice.engine: vosk`, the fallback): one small Vosk model, two recognizers on the same sound. The word recognizer has the
@@ -171,8 +181,8 @@ to public questions it chose) in `tests_kairu/tenmin_real_replies.json`, as test
 
 ## Licences
 
-- **faster-whisper** (MIT), the default engine's package since 10 Nov 2026, and Whisper tiny.en (MIT, OpenAI's weights as
-  converted by Systran). It brings ctranslate2 (MIT), numpy (BSD), tokenizers and huggingface-hub (Apache 2.0), onnxruntime
+- **faster-whisper** (MIT), the default engine's package since 10 Nov 2026, and Whisper base.en and tiny.en (MIT, OpenAI's
+  weights as converted by Systran). It brings ctranslate2 (MIT), numpy (BSD), tokenizers and huggingface-hub (Apache 2.0), onnxruntime
   (MIT), tqdm (MIT/MPL 2.0) and PyAV (BSD, with FFmpeg under the LGPL): about 260 MB on disk. The listener loads only
   faster-whisper, CTranslate2, tokenizers and numpy: never PyAV (it decodes sound files; Kairu hands sound over from
   memory), the Hugging Face downloader (`kairu voice setup` downloads) or onnxruntime (the speech gate is numpy, not Silero).
@@ -222,18 +232,24 @@ to public questions it chose) in `tests_kairu/tenmin_real_replies.json`, as test
 - **The speech gate measures loudness, not voices.** A loud room (music, a TV, someone else talking) makes Whisper run on it;
   without "Kairu" first it is still dropped, but it costs CPU (about 0.4 s of work for each sentence).
 - **Your words show once heard, not word by word**, about a second after you stop.
-- **Whisper's memory peak**: about 211 MiB for under half a second each time it hears a sentence, and once while it loads
-  when you switch the mic on; at rest it is about 135 MiB. The same peak comes back with each sentence (CTranslate2 works on
-  a 30-second window whatever you say), which is in the measures below; you accepted both (10 Nov).
+- **Whisper's memory peak**: with base.en about 308 MiB for under a second each time it hears a sentence, and once while it
+  loads when you switch the mic on; at rest it is about 182 MiB (tiny.en: 211 and 136). The same peak comes back with each
+  sentence (CTranslate2 works on a 30-second window whatever you say), which is in the measures below; you allowed about 307
+  for base.en (10 Nov).
+- **The memory margin with base.en is thin**: 182-183 MiB at rest against 190, and 370-378 MiB while Kairu speaks against
+  381 (the long Explain Mode line, the Indian voice). A longer spoken line, or a later faster-whisper, could cross it:
+  `voice.engine: whisper-tiny.en` leaves about 50 MiB more.
 - **The small Vosk model (the fallback) can mishear**, especially names it does not know and fast speech. It was chosen and
   tested with Windows' own (US English) voices, and it heard your own voice badly (wake word 0-4 of 10): `voice.engine: vosk`
   only if Whisper cannot run. Then `voice.model: small-en-in` is the other choice.
 - **"Kairu" is heard as a sound-alike**, so a name like "Kai" or "Kyra" at the start of a sentence can wake it (see below).
 - **No barge-in**: while Kairu speaks the mic is paused, so words you say over it are not heard.
-- **"Kairu, stop" is heard at the end of the utterance**: with Whisper about 1.1 s after you finish the word on an idle PC
-  (the 0.6 s pause, then Whisper's 0.4 s), and up to about 2.2 s while the PC is busy; everything halts about 0.2 s after
-  Whisper has heard it. (Vosk: about 0.9 s after the word.) You accepted this for the sprint (10 Nov); it is on the list
-  for Phase K (Hardening). Ctrl+Alt+K and the bar's Stop are still the fastest.
+- **"Kairu, stop" is heard at the end of the utterance**: with base.en about 1.6 s after you finish the word on an idle PC
+  (the 0.6 s pause, then Whisper's 0.85-0.94 s), slower than tiny.en's 1.1 s; everything halts about 0.1 s after Whisper
+  has heard it. While the PC is busy it will be slower: tiny.en took up to 2.2 s then, and base.en has not been measured
+  busy (it does about twice tiny.en's work, so perhaps 3 s). (Vosk: about 0.9 s after the word.) You accepted the busy-PC
+  time for the sprint (10 Nov); it is on the list for Phase K (Hardening). Ctrl+Alt+K and the bar's Stop are still the
+  fastest.
 - **Piper has no Indian English voice of its own.** `indian-svbi` is an Indian (Hindi-speaking) speaker of English from the
   L2-ARCTIC recordings, inside a US English voice.
 - **The memory margin while Kairu speaks is thin**: 385 MB at worst against 400 MB (below). A longer spoken line needs more.
@@ -257,7 +273,23 @@ to public questions it chose) in `tests_kairu/tenmin_real_replies.json`, as test
 | Orders understood exactly after "Kairu" ("open notepad", "what time is it", "set volume to 20") | 91 of 108 (84 %); the misses are the model mishearing one synthetic voice |
 | `kairu voice setup`, real downloads | model 36 s; Piper and the three voices 55 s; every SHA-256 checked |
 
-### Whisper, the default engine (10 Nov 2026, the same PC)
+### Whisper base.en, the default engine since your hearing re-run (10 Nov 2026, the same PC, idle: about 6 % CPU)
+
+| Measure | Result |
+| --- | --- |
+| The listener at rest with Whisper base.en, after an order, through a real test Guardian (limit **190 MiB**, 200 MB), three runs | **182-183 MiB** |
+| Its peak: while it loads, and for under a second each time it hears a sentence (about 307 allowed) | **308 MiB** in every run |
+| While Kairu speaks: the listener and `voice.speak` with Piper, the Indian voice, the long Explain Mode line (limit **381 MiB**, 400 MB), three runs | **370-378 MiB** (180-183 + 187-197) |
+| "Kairu, stop", Whisper base.en, from the end of the word, during `kairu demo`, idle PC, three runs | the stop written **1.56-1.57 s** after the word; `kairu demo` gone 0.02-0.10 s after that |
+| Whisper's time per sentence (base.en, 2 threads, beam 5; tiny.en beside it) | **0.85-0.94 s** (tiny.en 0.42-0.48 s) |
+| The 16 recorded test sounds, base.en with the hint | all 16 heard as Kairu should act on them |
+| "Kairu" then a loud hiss, keyboard taps and a fan-like hiss (the "invents no order" test) | before the no-speech rule: base.en wrote the taps as "Pup, pup, pup, pup, pup." and the hiss as "I'm sorry."; after it, nothing at all |
+
+Idle CPU and memory with the mic on and you silent were measured with tiny.en (below): the speech gate is the same, and
+Whisper never runs in silence whichever model it is, so base.en's idle cost is the same 0.35 % of one core; its memory at
+rest is base.en's 182 MiB.
+
+### Whisper tiny.en (10 Nov 2026, the same PC; now `voice.engine: whisper-tiny.en`)
 
 | Measure | Result |
 | --- | --- |
@@ -313,9 +345,11 @@ speakers only with silence. The microphone was opened once, for a 2-second level
 13. **Tenmin in code as well as in the AI's instructions**: what is said aloud is held to the rule whatever the AI writes. A
     task's result, a refusal and an error are shown and not spoken; the greeting, "You're welcome", and Kairu's short questions
     ("Open what?") are spoken, as asks and answers.
-14. **Engine: Whisper tiny.en by default (`voice.engine: whisper`), Vosk kept as the fallback (`voice.engine: vosk`)**, after
-    your hearing test on your own voice (10 Nov 2026: wake word 10/10 on both Whisper engines, Vosk 0-4/10). This replaces
-    item 1's default; items 2 and 5 now hold for Vosk only (Whisper's "Kairu" is its own spelling at the start of a sentence).
+14. **Engine: Whisper base.en by default (`voice.engine: whisper-base.en`; plain `whisper` means it too), Whisper tiny.en
+    (`whisper-tiny.en`) and Vosk (`vosk`, the fallback) kept as choices**. First tiny.en, after your hearing test on your own
+    voice (10 Nov 2026: wake word 10/10 on both Whisper engines, Vosk 0-4/10); then base.en, after your re-run with the hint
+    (10 Nov: base.en 10/10 orders, 0 % word errors; tiny.en 8/10). This replaces item 1's default; items 2 and 5 now hold for
+    Vosk only (Whisper's "Kairu" is its own spelling at the start of a sentence).
 15. **The hint: names as Whisper's prompt, Kairu's order words as its hotwords**, words only, never a whole order.
 16. **The speech gate is numpy (loudness against the room's noise), not Silero VAD.** Silero (onnxruntime, bundled with
     faster-whisper) is better at telling a voice from other sound, but it costs about 24 MiB more: the listener measured 140
@@ -325,10 +359,18 @@ speakers only with silence. The microphone was opened once, for a 2-second level
     **Accepted by you (10 Nov 2026): keep as built.**
 18. **The voice's memory with Whisper**: under 200 MB at rest and 400 MB while Kairu speaks, as before, with a short peak of
     about 211 MiB allowed, both when it loads and, for under half a second, with each sentence. **Accepted by you (10 Nov
-    2026), the per-sentence peak included.**
+    2026), the per-sentence peak included.** With base.en (your decision, 10 Nov): the short peak about 307 MiB, at rest
+    still under 190 MiB, and under 381 MiB with Piper.
 19. **"Kairu, stop" with Whisper takes about 1.1 s from the end of the word on an idle PC and up to about 2.2 s while the PC
     is busy** (everything halts within about 0.2 s of Whisper hearing it; Ctrl+Alt+K and the bar's Stop stay instant).
     **Accepted by you for the sprint (10 Nov 2026); to look at again in Phase K (Hardening)**, with the speed work there.
+    With base.en: 1.56-1.57 s on an idle PC (measured); busy, not yet measured.
+20. **A heard "search" with a setting word after it (volume, sound, brightness, Wi-Fi) is never a search**: "Did you mean
+    set the volume to 30?" and nothing runs until you say the order again (your decision, 10 Nov 2026, after tiny.en heard
+    "set the volume" as "search the volume"). A spoken yes gets "Please say it again ...". Only for what is heard, with
+    either engine; a typed search is unchanged.
+21. **What Whisper itself scores as not speech is dropped unheard** (no-speech over 0.6, or over 0.3 with low confidence),
+    added when base.en wrote keyboard taps as "Pup, pup, pup" and a hiss as "I'm sorry." (10 Nov 2026).
 
 ## The hearing test (which engine hears you best)
 
@@ -346,9 +388,10 @@ nothing is written to disk.
 ```
 
 **With the hint (10 Nov 2026).** Two more engines hear exactly as Kairu now does, through the listener's own code (the
-speech gate, Whisper with Kairu's order words as its hint, the words rules): `whisper-tiny.en+hint` (Kairu's default) and
-`whisper-base.en+hint` (for comparison; over the memory limit). To re-check them on your voice, beside tiny.en without the
-hint, after `git pull` in your Guardian folder:
+speech gate, Whisper with Kairu's order words as its hint, the words rules): `whisper-base.en+hint` (Kairu's default since
+your re-run on 10 Nov: 10 of 10 orders right, 0 % word errors, ready 0.50 s after you stop, steady 182 MiB, 374 MiB with
+Piper) and `whisper-tiny.en+hint` (8 of 10: it turned "set the volume" into "search the volume"). To re-check them on your
+voice, beside tiny.en without the hint, after `git pull` in your Guardian folder:
 
 ```
 .venv-guardian\Scripts\python tools\hearing_test.py --setup
@@ -360,11 +403,11 @@ alone and 56 with the hint, and invented no order from "Kairu" alone, three sent
 
 | Engine | Licence | Memory (steady / peak while loading) |
 | --- | --- | --- |
-| Vosk `vosk-model-small-en-us-0.15` (now) | Apache-2.0 | 145 / 175 MiB |
+| Vosk `vosk-model-small-en-us-0.15` (the fallback) | Apache-2.0 | 145 / 175 MiB |
 | Vosk `vosk-model-small-en-in-0.4` (Indian English) | Apache-2.0 | 112 / 139 MiB |
 | Vosk `vosk-model-en-us-0.22-lgraph` (the smallest big model) | Apache-2.0 | 364 / 476 MiB: over |
-| Whisper `tiny.en`, faster-whisper 1.2.1, int8 on the CPU | MIT (weights MIT) | 140 / 211 MiB: the peak is over |
-| Whisper `base.en`, the same | MIT (weights MIT) | 187 / 308-374 MiB: the peak is over |
+| Whisper `tiny.en`, faster-whisper 1.2.1, int8 on the CPU | MIT (weights MIT) | 140 / 211 MiB (the short peak you allowed) |
+| Whisper `base.en`, the same (the default) | MIT (weights MIT) | 182-187 / 308-374 MiB (you allowed about 307; see the measures above for the listener's own) |
 
 faster-whisper needs ctranslate2 (MIT), onnxruntime (MIT), tokenizers and huggingface-hub (Apache-2.0) and PyAV (BSD, with
 FFmpeg under the LGPL); the test installs them only into `.venv-hearing`, and PyAV is never loaded (it decodes sound files;
@@ -394,7 +437,7 @@ puts your volume back afterwards. Step 9 ends in Safe Mode, and it asks for your
 
 ```
 kairu/voice/
-  whisper.py   the default hearing: the speech gate, Whisper tiny.en and its hint, then the same events as hearing.py
+  whisper.py   the default hearing: the speech gate, Whisper base.en (or tiny.en) and its hint, then the same events as hearing.py
   hearing.py   the fallback (Vosk): sound in, events out: the two recognizers, the wake word, sessions, "thank you", "Kairu, stop"
   words.py     what was heard, made into an order: fillers, numbers, mishearings, the one short question
   listen.py    voice.listen: the mic, the model and the voice link; opens the mic only for the bar's token

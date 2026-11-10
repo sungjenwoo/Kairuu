@@ -8,8 +8,8 @@ hash is wrong is deleted and nothing is unpacked. The models never go into the r
     small-en-us   vosk-model-small-en-us-0.15, US English, 39.3 MiB: the Vosk default (voice.engine: vosk, the fallback)
     small-en-in   vosk-model-small-en-in-0.4, Indian English, 35.8 MiB: the other choice, voice.model in config.yaml
 
-Whisper tiny.en (voice.engine: whisper, the default) comes from huggingface.co instead, file by file, each SHA-256 pinned
-below; Piper and its voices from github.com and huggingface.co, the same way.
+Whisper base.en (voice.engine: whisper-base.en, the default) and tiny.en (whisper-tiny.en) come from huggingface.co
+instead, file by file, each SHA-256 pinned below; Piper and its voices from github.com and huggingface.co, the same way.
 """
 
 import json
@@ -99,14 +99,16 @@ def setup(data_dir, key: str, say=print, opener=None) -> Path:
     return ready(data_dir, key)
 
 
-# --- Whisper, the default way Kairu hears you (voice.engine: whisper) -------------------------------------------------
+# --- Whisper, the default way Kairu hears you (voice.engine: whisper-base.en) -----------------------------------------
 #
-# OpenAI's Whisper tiny.en (MIT, weights MIT), converted for CTranslate2 by Systran, run by faster-whisper (MIT) on the CPU,
-# int8. The files come from huggingface.co/Systran/faster-whisper-tiny.en, exactly as at the pinned commit, each SHA-256
-# checked, into data/voice/faster-whisper-tiny.en (the same folder and mark tools/hearing_test.py uses). base.en is pinned
-# for the hearing test only: it is over the voice's memory limit (VOICE.md).
+# OpenAI's Whisper base.en and tiny.en (MIT, weights MIT), converted for CTranslate2 by Systran, run by faster-whisper (MIT)
+# on the CPU, int8. The files come from huggingface.co/Systran/faster-whisper-<model>, exactly as at the pinned commit, each
+# SHA-256 checked, into data/voice/faster-whisper-<model> (the same folders and mark tools/hearing_test.py uses). base.en
+# is the default since the owner's hearing test (10 Nov 2026: 10 of 10 orders right in their voice, tiny.en 8 of 10); its
+# short peak of about 307 MiB, while it loads and with each sentence, is allowed by the owner (VOICE.md).
 
-ENGINES = ("whisper", "vosk")  # voice.engine; the first is the default (config.VOICE_ENGINES lists the same)
+ENGINES = ("whisper-base.en", "whisper-tiny.en", "vosk")  # voice.engine; the first is the default (config.VOICE_ENGINES)
+WHISPER_ENGINES = {"whisper-base.en": "base.en", "whisper-tiny.en": "tiny.en"}  # engine -> the Whisper model it hears with
 WHISPER_MARK = "kairu-whisper.json"
 
 
@@ -135,7 +137,7 @@ WHISPERS = {
         ("config.json", "f3bc3821e9fc76a27bae538e11ae5b677dcdd352b4600429ce7951d398569aeb", 2227),
         ("model.bin", "2a166925539a16005f14ff328359f9b9adb9dc4fb631bb3b227526862e93e2ef", 145216508), _TOKENIZER, _VOCABULARY)),
 }
-WHISPER = "tiny.en"  # the one the listener uses: base.en is over the memory limit
+WHISPER = WHISPER_ENGINES[ENGINES[0]]  # base.en, the default engine's model
 
 
 def whisper_mark(whisper: Whisper) -> dict:
@@ -181,7 +183,9 @@ def setup_whisper(data_dir, key: str = WHISPER, say=print, opener=None) -> Path:
 
 def hearing_ready(data_dir, engine: str, vosk_model: str) -> Path:
     """The folder of the model this engine hears with (voice.engine, voice.model). Raises NotSetUp."""
-    return whisper_ready(data_dir) if engine == "whisper" else ready(data_dir, vosk_model)
+    if engine in WHISPER_ENGINES:
+        return whisper_ready(data_dir, WHISPER_ENGINES[engine])
+    return ready(data_dir, vosk_model)
 
 
 # --- Piper, the offline voice Kairu answers with ---------------------------------------------------------------------

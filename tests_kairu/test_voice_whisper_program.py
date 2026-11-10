@@ -1,10 +1,11 @@
-"""The light voice with Whisper (voice.engine: whisper, the default) through the real Guardian program: the bar's voice side
+"""The light voice with Whisper (voice.engine: whisper-base.en, the default) through the real Guardian program: the bar's voice side
 with a stand-in window, the real listener and its speech gate, the pretend microphone playing the recorded sounds in real
 time, the pretend speaker and the pretend PC, as in test_voice_program.py (which keeps Vosk, the fallback).
 
 Whisper is the tests' pretend one (KAIRU_TEST_WHISPER: what it "hears" for each recording is written below), so these run
-everywhere with nothing downloaded. Where Whisper tiny.en is set up in this folder (the owner's PC), the tests marked "real"
-run with it instead, through the same Guardian, and measure it.
+everywhere with nothing downloaded. Where Whisper base.en and tiny.en are set up in this folder (the owner's PC), the tests
+marked "real" run with each of them instead (voice.engine: whisper-base.en, whisper-tiny.en), through the same Guardian, and
+measure them.
 """
 
 import json
@@ -33,41 +34,47 @@ WHAT_WHISPER_HEARS = {  # recording -> what the pretend Whisper hears, an uttera
     "yes": ["Yes."],
     "set_volume_twenty": ["Set volume to 20."],
     "kairu_search_weather": ["Kairu, search the weather."],
+    "kairu_filler": ["Kairu, search the volume to 30."],  # tiny.en heard the owner's "set the volume" so (10 Nov 2026)
 }
-LOAD_PEAK_MIB = 215  # the owner allows a short peak of about 211 MiB, at load and with each sentence (10 Nov 2026)
+LOAD_PEAK_MIB = {  # the short peak the owner allows, at load and with each sentence (10 Nov 2026)
+    "base.en": 315,  # about 307 MiB
+    "tiny.en": 215,  # about 211 MiB
+}
 
 
-@pytest.fixture(params=["pretend", "real"])
+@pytest.fixture(params=["pretend", "base.en", "tiny.en"])
 def hearing(request, tmp_path_factory, monkeypatch, tmp_path):
-    """The pretend Whisper everywhere; Whisper tiny.en where it is set up here (a copy, linked into the test's data)."""
+    """The pretend Whisper everywhere; Whisper base.en (the default) and tiny.en where they are set up here (a copy of each,
+    linked into the test's data). (kind, the model's folder, the engine in config.yaml)."""
     if request.param == "pretend":
         script = tmp_path / "whisper.json"
         script.write_text(json.dumps(WHAT_WHISPER_HEARS), encoding="utf-8")
         monkeypatch.setenv(kw.TEST_WHISPER, str(script))
-        tiny = models.WHISPERS[models.WHISPER]  # a stand-in folder with setup's mark: the pretend Whisper reads no model
-        folder = tmp_path / "pretend-model" / tiny.folder(".").name
+        default = models.WHISPERS[models.WHISPER]  # a stand-in folder with setup's mark: the pretend Whisper reads no model
+        folder = tmp_path / "pretend-model" / default.folder(".").name
         folder.mkdir(parents=True)
-        for name, *_ in tiny.files:
+        for name, *_ in default.files:
             (folder / name).write_bytes(b"")
-        (folder / models.WHISPER_MARK).write_text(json.dumps(models.whisper_mark(tiny)), encoding="utf-8")
-        return "pretend", folder
+        (folder / models.WHISPER_MARK).write_text(json.dumps(models.whisper_mark(default)), encoding="utf-8")
+        return "pretend", folder, None
     pytest.importorskip("faster_whisper")
     from kairu.config import ROOT
     try:
-        place = models.whisper_ready(ROOT / "data")
+        place = models.whisper_ready(ROOT / "data", request.param)
     except models.NotSetUp:
-        pytest.skip("Whisper tiny.en is not set up in this folder (`kairu voice setup`)")
+        pytest.skip(f"Whisper {request.param} is not set up in this folder (`kairu voice setup`)")
     monkeypatch.delenv(kw.TEST_WHISPER, raising=False)
     copy = tmp_path_factory.getbasetemp() / "whisper-model" / place.name
     if not copy.exists():
         shutil.copytree(place, copy)
-    return "real", copy
+    return "real", copy, f"whisper-{request.param}"
 
 
 @pytest.fixture
 def config_path(tmp_path, monkeypatch, desk, mic, speaker, providers, hearing):
     path = tmp_path / "config.yaml"
-    path.write_text(yaml.safe_dump({"voice": {"enabled": True}, "research": {"enabled": False},  # the default engine: whisper
+    voice = {"enabled": True, "engine": hearing[2]} if hearing[2] else {"enabled": True}  # pretend: the default engine
+    path.write_text(yaml.safe_dump({"voice": voice, "research": {"enabled": False},
                                     "brain": {"public_to_cloud": True, "providers": ["groq"]},
                                     "tasks": {"work_folder": str(tmp_path / "Kairu-files")},
                                     "guardian": {"policy": str(POLICY), "data_dir": "data"}}))
@@ -85,13 +92,17 @@ def pretend_only(hearing):
 
 def real_only(hearing):
     if hearing[0] != "real":
-        pytest.skip("a measure of Whisper tiny.en itself")
+        pytest.skip("a measure of Whisper base.en or tiny.en itself")
+
+
+def whisper_key(hearing) -> str:
+    return models.WHISPER_ENGINES[hearing[2] or models.ENGINES[0]]
 
 
 # --- the flow ----------------------------------------------------------------------------------------------------
 
 def test_the_default_engine_is_whisper_and_runs_both_steps_through_guardian(bar, program_with_pin, mic, speaker, desk, hearing):
-    assert program_with_pin.config.voice_engine == "whisper"
+    assert program_with_pin.config.voice_engine == (hearing[2] or "whisper-base.en")
     switch_on(bar, speaker)
     say(mic, bar, "kairu_open_chrome_and_volume")
     wait_for(lambda: len(calls(desk)) == 2, timeout=20)
@@ -111,6 +122,22 @@ def test_volume_230_asks_did_you_mean_30_and_changes_nothing_a_spoken_yes_includ
     assert calls(desk) == [] and "system.volume" not in started(program_with_pin)
     say(mic, bar, "set_volume_twenty")  # said again, with the number: now it is an order
     wait_for(lambda: calls(desk) == ["volume 20 None"], timeout=20)
+
+
+def test_search_the_volume_is_never_a_search_it_asks_and_waits_for_the_order_again(bar, program_with_pin, mic, speaker, desk, hearing):
+    """Whisper heard "set the volume to 30" as "search the volume to 30": no search (no brain.ask, nothing to the web), no
+    volume change, one question; a spoken yes changes nothing; the order said again runs."""
+    pretend_only(hearing)
+    switch_on(bar, speaker)
+    say(mic, bar, "kairu_filler")
+    wait_for(lambda: "Did you mean set the volume to 30?" in speaker.lines(), timeout=20)
+    say(mic, bar, "yes")
+    wait_for(lambda: any("say it again with the number" in line for line in speaker.lines()), timeout=20)
+    time.sleep(1)
+    assert calls(desk) == [] and not {"brain.ask", "system.volume", "web.search"} & set(started(program_with_pin))
+    say(mic, bar, "set_volume_twenty")
+    wait_for(lambda: calls(desk) == ["volume 20 None"], timeout=20)
+    assert "brain.ask" not in started(program_with_pin)
 
 
 def test_with_the_mic_on_and_you_silent_whisper_never_runs(bar, program_with_pin, mic, speaker, hearing):
@@ -148,10 +175,10 @@ def test_kairu_stop_heard_by_whisper_halts_everything_within_1_second_of_the_wor
         print(f"\n  'Kairu, stop' (pretend Whisper): the stop written {written:.3f} s after the words were heard; "
               f"`kairu demo` gone {gone:.3f} s after that: {written + gone:.3f} s in all (limit 1 s)")
         assert written + gone < 1.0
-    else:  # Whisper tiny.en: the pause that ends the utterance (0.6 s), Whisper's own time (0.4 s on an idle PC, up to
-        # 1.5 s while the PC is busy), then the stop: from Whisper's words to the halt is the pretend run's measure above
-        print(f"\n  'Kairu, stop' (Whisper tiny.en): the stop written {after_words:.3f} s after the words ended (a 0.6 s "
-              f"pause, then Whisper); `kairu demo` gone {gone:.3f} s after that")
+    else:  # the real Whisper: the pause that ends the utterance (0.6 s), Whisper's own time (tiny.en 0.4 s on an idle PC,
+        # up to 1.5 s while the PC is busy), then the stop: from Whisper's words to the halt is the pretend run's measure above
+        print(f"\n  'Kairu, stop' (Whisper {whisper_key(hearing)}): the stop written {after_words:.3f} s after the words ended "
+              f"(a 0.6 s pause, then Whisper); `kairu demo` gone {gone:.3f} s after that")
         assert after_words < 3.0 and gone < 1.0
     assert file in mic.played()
     wait_for(lambda: bar.state == "off" and not listening(program_with_pin), timeout=10)
@@ -185,7 +212,7 @@ def test_no_sound_is_written_and_the_audit_log_keeps_only_hashes(bar, program_wi
     assert made == []
 
 
-# --- memory, with Whisper tiny.en itself ---------------------------------------------------------------------------
+# --- memory, with Whisper base.en and tiny.en themselves -----------------------------------------------------------
 
 def listener_after_an_order(bar, program, mic, speaker) -> tuple[float, float]:
     switch_on(bar, speaker)
@@ -199,9 +226,10 @@ def listener_after_an_order(bar, program, mic, speaker) -> tuple[float, float]:
 def test_whisper_stays_under_200_mb_at_rest_with_only_a_short_peak(bar, program_with_pin, mic, speaker, hearing):
     real_only(hearing)
     steady, peak = listener_after_an_order(bar, program_with_pin, mic, speaker)
-    print(f"\n  The listener with Whisper tiny.en after an order: {steady:.0f} MiB (limit {AT_REST_MIB} MiB = 200 MB); "
-          f"its peak {peak:.0f} MiB (while it loads and hears; about 211 allowed)")
-    assert steady < AT_REST_MIB and peak < LOAD_PEAK_MIB
+    key = whisper_key(hearing)
+    print(f"\n  The listener with Whisper {key} after an order: {steady:.0f} MiB (limit {AT_REST_MIB} MiB = 200 MB); "
+          f"its peak {peak:.0f} MiB (while it loads and hears; under {LOAD_PEAK_MIB[key]} allowed)")
+    assert steady < AT_REST_MIB and peak < LOAD_PEAK_MIB[key]
 
 
 @pytest.mark.skipif(os.name != "nt", reason="the Piper build Kairu uses (rhasspy/piper 2023.11.14-2) is for Windows")

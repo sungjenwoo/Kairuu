@@ -1,8 +1,9 @@
-"""Hearing with Whisper (voice.engine: whisper, the default): sound in, the same events as kairu/voice/hearing.py out.
+"""Hearing with Whisper (voice.engine: whisper-base.en, the default, or whisper-tiny.en): sound in, the same events as
+kairu/voice/hearing.py out.
 
     the speech gate   decides, a tenth of a second at a time, whether someone is speaking: the sound's level against the
                       room's own noise (numpy, no model). Whisper runs only on what it lets through: in a silent room, never.
-    Whisper tiny.en   hears each utterance whole, once it has ended (a pause of 0.6 s), with Kairu's own words as a hint,
+    Whisper base.en   (or tiny.en) hears each utterance whole, once it has ended (a pause of 0.6 s), with Kairu's own words as a hint,
                       in a thread of its own so the microphone is never kept waiting. faster-whisper, int8, on the CPU.
     the words         the same rules as for Vosk (kairu/voice/words.py): "Kairu" first, then the order; fillers out, levels
                       as digits, the usual mishearings put right, one short question instead of a guess.
@@ -46,8 +47,13 @@ PROMPT = "Kairu, Notepad, Chrome."  # Whisper's prompt: how the names are spelle
 VOCABULARY = ("Kairu, volume, brightness, open, close, Chrome, Notepad, what's open, search, weather, Google, find, move, "
               "rename, delete, undo, thank you, stop, yes, no.")  # its hotwords: Kairu's order words, never a whole order
 # On Piper's four Indian English voices (72 orders and sentences, 10 Nov 2026), tiny.en got 41 right with the prompt alone,
-# 53 with these words as its prompt, 56 with them as hotwords beside the prompt; none of the three invented an order.
+# 53 with these words as its prompt, 56 with them as hotwords beside the prompt; none of the three invented an order. In
+# the owner's own voice (10 Nov 2026), base.en with this hint got 10 of 10 orders right, tiny.en with it 8 of 10.
 SURE_LOGPROB = -1.0  # Whisper's own average log-probability below which it was not sure what it heard
+NO_SPEECH = 0.6  # Whisper's own score that a piece was not speech at all: above it, it is noise, dropped unheard
+NO_SPEECH_UNSURE = 0.3  # and above this when Whisper was not sure of the words either. Measured 10 Nov 2026: the recorded
+# orders 0.00-0.07; keyboard taps that base.en wrote as "Pup, pup, pup" 0.84, a loud hiss it wrote as "I'm sorry." 0.53
+# (log-probability -1.88), one tiny.en wrote as "Okay." 0.43. Whisper's own rule is the same shape (0.6 with -1.0).
 MOST_TOKENS = 48  # an order is short; more than this is Whisper running on
 THREADS = 2  # as fast as 4 on the owner's PC, and less memory
 
@@ -138,8 +144,13 @@ def load_faster_whisper():
     return faster_whisper
 
 
+def noise(segment) -> bool:
+    """Whisper wrote words for this piece, but by its own score it was not speech: taps, a hiss, a fan."""
+    return segment.no_speech_prob > NO_SPEECH or (segment.no_speech_prob > NO_SPEECH_UNSURE and segment.avg_logprob < SURE_LOGPROB)
+
+
 class Whisper:
-    """Whisper tiny.en from its folder (data/voice/faster-whisper-tiny.en), hearing one utterance at a time."""
+    """Whisper from its folder (data/voice/faster-whisper-base.en, or -tiny.en), hearing one utterance at a time."""
 
     def __init__(self, folder, hint: str = PROMPT, threads: int = THREADS, beam: int = 5, hotwords: str | None = VOCABULARY):
         self.hint, self.beam, self.hotwords = hint, beam, hotwords
@@ -151,7 +162,7 @@ class Whisper:
         segments, _ = self.model.transcribe(
             samples, language="en", beam_size=self.beam, temperature=0.0, initial_prompt=self.hint or None, vad_filter=False,
             condition_on_previous_text=False, without_timestamps=True, max_new_tokens=MOST_TOKENS, hotwords=self.hotwords)
-        heard = [segment for segment in segments]
+        heard = [segment for segment in segments if not noise(segment)]
         text = " ".join(segment.text.strip() for segment in heard).strip()
         sure = bool(heard) and min(segment.avg_logprob for segment in heard) >= SURE_LOGPROB and all(
             segment.compression_ratio < 2.4 for segment in heard)
@@ -330,9 +341,9 @@ class WhisperHearing:
             else:
                 events.append({"ignored": "yes or digits"})
         elif question := w.unclear(text, 1.0 if heard.sure else 0.0):
-            level = w.level_question(text)
-            if level and question == level[0]:
-                self._asked = (level[1], self.clock)
+            instead = w.asked_instead(text)  # "Did you mean 30?", "Did you mean set the volume to 30?"
+            if instead and question == instead[0]:
+                self._asked = (instead[1], self.clock)
             events.append({"unclear": question})
         else:
             events.append({"order": text, "breath": self.breath})

@@ -179,7 +179,7 @@ class Gate(Day1Gate):
         self.say("Step 4: your words, live. Watch the bar's second line while you speak.")
         reached = self.speak("Kairu, set volume to 40", "system.volume") is not None
         self.wait_until(lambda: self.pc.volume()[0] == 40, 30)
-        asked = ("Did your words appear in the bar once you had said them?" if self.cfg.voice_engine == "whisper"  # heard whole
+        asked = ("Did your words appear in the bar once you had said them?" if self.cfg.voice_engine != "vosk"  # Whisper: heard whole
                  else "Did your words appear in the bar as you said them, word by word?")
         seen = reached and self.yes(asked)
         self.mark(4, bool(seen), "words shown live" if seen else "not seen live")

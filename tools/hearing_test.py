@@ -6,15 +6,16 @@
 
 The engines, all offline and free; your voice never leaves the PC:
 
-    vosk-small-en-us    Vosk, vosk-model-small-en-us-0.15: what Kairu uses now (Apache-2.0)
+    vosk-small-en-us    Vosk, vosk-model-small-en-us-0.15: the fallback (voice.engine: vosk; Apache-2.0)
     vosk-small-en-in    Vosk, vosk-model-small-en-in-0.4: Indian English (Apache-2.0)
     vosk-en-us-lgraph   Vosk, vosk-model-en-us-0.22-lgraph: the smallest of the big English models (Apache-2.0)
     whisper-tiny.en     Whisper tiny.en through faster-whisper 1.2.1, int8 on the CPU (MIT; the weights MIT), told only how
                         "Kairu", "Notepad" and "Chrome" are spelled (as before 10 Nov 2026)
     whisper-base.en     Whisper base.en, the same way
-    whisper-tiny.en+hint  what Kairu now does (voice.engine: whisper): tiny.en with Kairu's order words as its hint, through
-                        the listener's own hearing (kairu/voice/whisper.py: the speech gate, Whisper, the words)
-    whisper-base.en+hint  base.en the same way (over the voice's memory limit, for comparison only)
+    whisper-base.en+hint  what Kairu now does (voice.engine: whisper-base.en, the default since 10 Nov 2026): base.en with
+                        Kairu's order words as its hint, through the listener's own hearing (kairu/voice/whisper.py: the
+                        speech gate, Whisper, the words)
+    whisper-tiny.en+hint  tiny.en the same way (voice.engine: whisper-tiny.en): smaller, and it heard you less well
 
 To hear your voice with the hint, compared with tiny.en without it:
 
@@ -81,7 +82,7 @@ LGRAPH = models.Model("en-us-lgraph", "vosk-model-en-us-0.22-lgraph",
                       "d9838b4aaa82a75c4a17f5aca300eaca129aaab2a7cbf951bafbb500eb9c4334", 130557655, "US English")  # md5 as listed
 
 
-Whisper = models.Whisper  # the models are pinned in kairu/voice/models.py, where `kairu voice setup` finds tiny.en too
+Whisper = models.Whisper  # the models are pinned in kairu/voice/models.py, where `kairu voice setup` finds them too
 WHISPERS = models.WHISPERS
 ENGINES = {  # name -> (kind, model)
     "vosk-small-en-us": ("vosk", models.MODELS["small-en-us"]),

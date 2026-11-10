@@ -60,8 +60,8 @@ The Kairu bar (Sprint Day 1, BAR.md): typed orders in a small floating bar; Guar
   kairu bar install | uninstall    start it, hidden, when you sign in (Task Scheduler)
 
 Kairu's light voice (Sprint Day 2, VOICE.md): the mic button in the bar, "Kairu" or Ctrl+Alt+V; Guardian decides every step.
-  kairu voice setup [--model M]    download the speech model (Whisper tiny.en, or with --model a Vosk one), Piper and the
-                                   voices, each SHA-256 checked; you run it
+  kairu voice setup [--model M]    download the speech model (voice.engine's: Whisper base.en by default; with --model a
+                                   Vosk one), Piper and the voices, each SHA-256 checked; you run it
   kairu voice status               the voice switch, the model, the key, and Windows' microphone setting
 
 Requests, approvals, actions, resume, the PIN and re-anchoring go to the Guardian program over its
@@ -1417,11 +1417,11 @@ def _voice(args, cfg) -> int:
     from kairu.voice import models
     key = args.model if args.voice_command == "setup" and args.model else cfg.voice_model
     model = models.MODELS[key]
-    whisper = models.WHISPERS[models.WHISPER]
+    whisper = models.WHISPERS.get(models.WHISPER_ENGINES.get(cfg.voice_engine, ""))  # None: the engine is Vosk
     if args.voice_command == "setup":
         try:
-            if cfg.voice_engine == "whisper" and not args.model:  # the engine's own model; --model sets up a Vosk one
-                print(f"Ready: Whisper {whisper.key} in {models.setup_whisper(cfg.data_dir)}.")
+            if whisper and not args.model:  # the engine's own model; --model sets up a Vosk one
+                print(f"Ready: Whisper {whisper.key} in {models.setup_whisper(cfg.data_dir, whisper.key)}.")
             else:
                 place = models.setup(cfg.data_dir, key)
                 print(f"Ready: {model.name} ({model.language}) in {place}.")
@@ -1448,9 +1448,9 @@ def _voice(args, cfg) -> int:
     voice = models.VOICES[cfg.voice_voice]
     print("Kairu voice")
     print(f"  voice:  {'on' if cfg.voice_enabled else 'off (voice.enabled: false in config.yaml)'}")
-    if cfg.voice_engine == "whisper":
-        print(f"  hears:  Whisper {whisper.key} (voice.engine: whisper, {whisper.mib:.1f} MiB): "
-              f"{state(lambda: models.whisper_ready(cfg.data_dir))}")
+    if whisper:
+        print(f"  hears:  Whisper {whisper.key} (voice.engine: {cfg.voice_engine}, {whisper.mib:.1f} MiB): "
+              f"{state(lambda: models.whisper_ready(cfg.data_dir, whisper.key))}")
     else:
         print(f"  hears:  Vosk (voice.engine: vosk), {key}, {model.name} ({model.language}, {model.mib:.1f} MiB): "
               f"{state(lambda: models.ready(cfg.data_dir, key))}")

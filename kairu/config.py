@@ -24,8 +24,9 @@ on first use. Guardian hands it to them itself, so a request can never set it; o
 tasks.bar_key: the letter for Ctrl+Alt+letter that shows and hides the Kairu bar, if another program holds Ctrl+Alt+Space.
 It can never be K, Guardian's emergency stop.
 
-voice (VOICE.md): enabled switches speech in and out on; voice.engine is how Kairu hears you: whisper (the default,
-Whisper tiny.en) or vosk (the small Vosk model, kept as the fallback); voice.model is the Vosk model when the engine is vosk
+voice (VOICE.md): enabled switches speech in and out on; voice.engine is how Kairu hears you: whisper-base.en (the default;
+plain "whisper" means it too), whisper-tiny.en (smaller, hears you less well) or vosk (the small Vosk model, kept as the
+fallback); voice.model is the Vosk model when the engine is vosk
 (small-en-us or small-en-in); `kairu voice setup` downloads the engine's model; voice.key is the letter for Ctrl+Alt+letter that starts
 listening (V; never K, and not the bar's own letter); voice.voice is the Piper voice Kairu answers in (one of 16:
 VOICE.md lists them; the gate test lets you hear each and pick).
@@ -44,7 +45,8 @@ FEATURES = ("voice", "research")
 DEFAULT_RELAY = "https://ntfy.sh"
 RELAY = re.compile(r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*")  # scheme, host, port, path; nothing else
 PROVIDER_NAMES = ("groq", "cloudflare", "openrouter")  # kairu/brain/providers.py describes each
-VOICE_ENGINES = ("whisper", "vosk")  # kairu/voice/models.py ENGINES, the same; the first is the default
+VOICE_ENGINES = ("whisper-base.en", "whisper-tiny.en", "vosk")  # kairu/voice/models.py ENGINES, the same; the first is the default
+VOICE_ENGINE_NAMES = {"whisper": "whisper-base.en"}  # what "whisper" alone means (the default since 10 Nov 2026; tiny.en before)
 VOICE_MODELS = ("small-en-us", "small-en-in")  # kairu/voice/models.py describes each; the first is the default
 VOICE_VOICES = ("indian-svbi", "uk-jenny", "us-hfc-female", "indian-tni", "indian-asi", "indian-rrbi", "us-kristin", "us-ryan",
                 "us-joe", "uk-alba", "uk-cori", "uk-northern-male", "us-libritts-1093", "us-libritts-3905", "us-libritts-6694",
@@ -85,7 +87,7 @@ class Config:
     tasks_work_folder: Path | None = None  # None: Kairu-files in your user folder
     bar_key: str = "Space"
     voice_model: str = "small-en-us"
-    voice_engine: str = "whisper"
+    voice_engine: str = "whisper-base.en"
     voice_key: str = "V"
     voice_voice: str = "indian-svbi"
 
@@ -186,6 +188,7 @@ def _voice(path, section, bar_key: str) -> dict:
     if set(section) - {"enabled", "engine", "model", "key", "voice"}:
         raise ConfigError(f"{path}: voice takes only enabled, engine, model, key and voice")
     engine = section.get("engine", VOICE_ENGINES[0])
+    engine = VOICE_ENGINE_NAMES.get(engine, engine) if isinstance(engine, str) else engine
     if engine not in VOICE_ENGINES:
         raise ConfigError(f"{path}: voice.engine must be one of {', '.join(VOICE_ENGINES)}")
     model = section.get("model", VOICE_MODELS[0])

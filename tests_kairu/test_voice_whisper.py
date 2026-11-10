@@ -1,8 +1,9 @@
-"""Hearing with Whisper (voice.engine: whisper, the default; kairu/voice/whisper.py).
+"""Hearing with Whisper (voice.engine: whisper-base.en, the default, or whisper-tiny.en; kairu/voice/whisper.py).
 
 Most tests run everywhere with a pretend Whisper (what it "hears" is written in the test) and the real speech gate on the
-recorded sounds in tests_kairu/voice/, so nothing is downloaded. The tests marked "real" use Whisper tiny.en itself where
-`kairu voice setup` (or the hearing test) has put it in this folder's data/voice/, and are skipped elsewhere (as in CI).
+recorded sounds in tests_kairu/voice/, so nothing is downloaded. The tests marked "real" use Whisper base.en and tiny.en
+themselves where `kairu voice setup` (or the hearing test) has put them in this folder's data/voice/, and are skipped
+elsewhere (as in CI).
 """
 
 import subprocess
@@ -223,6 +224,55 @@ def test_no_after_did_you_mean_does_nothing():
     assert kinds(events, "order", "unclear", "ignored") == [{"unclear": "Did you mean 30?"}, {"ignored": "yes or digits"}]
 
 
+# --- "search" with a setting word after it: never a search -----------------------------------------------------------
+
+@pytest.mark.parametrize("text,question,instead", [
+    ("search the volume to 30", "Did you mean set the volume to 30?", "set the volume to 30"),  # the owner's tiny.en miss
+    ("search volume to 30", "Did you mean set the volume to 30?", "set the volume to 30"),
+    ("search for the sound at 40", "Did you mean set the volume to 40?", "set the volume to 40"),
+    ("search the brightness to 50", "Did you mean set the brightness to 50?", "set the brightness to 50"),
+    ("search the volume to 230", "Did you mean set the volume to 30?", "set the volume to 30"),  # and never a guess
+    ("search the brightness to 999", "Brightness goes from 0 to 100. What level?", "brightness 50"),
+    ("search the volume up", "Did you mean turn the volume up?", "turn the volume up"),
+    ("search the volume", "Did you mean set the volume?", "set the volume to 50"),
+    ("search wifi off", "Did you mean turn Wi-Fi off?", "turn wifi off"),
+    ("search for the wifi", "Did you mean turn Wi-Fi on or off?", "turn wifi on"),
+    ("search for volume settings", "Did you mean set the volume?", "set the volume to 50"),
+])
+def test_a_heard_search_with_a_setting_word_after_it_is_asked_about_never_searched(text, question, instead):
+    assert w.unclear(text, 1.0) == question and w.asked_instead(text) == (question, instead)
+
+
+@pytest.mark.parametrize("text", ["search the weather", "search for chrome tips", "search google for the news", "set the volume to 30",
+                                  "turn wifi off", "brightness 40"])
+def test_a_search_without_a_setting_word_and_the_settings_themselves_are_not_asked_about(text):
+    assert w.setting_question(text) is None and w.unclear(text, 1.0) == ""
+
+
+@pytest.mark.parametrize("heard", ["Kairu, search the volume to 30.", "Kairu, starts the volume to 30.", "Kairu, search the volume 2 30."])
+def test_search_the_volume_asks_and_does_nothing_until_you_say_the_order_again(heard):
+    hearing = hearing_of(heard, "Yes.", "Set the volume to 30.")
+    events = hear(hearing, "kairu_open", "yes", "kairu_open")
+    assert kinds(events, "order", "unclear") == [
+        {"unclear": "Did you mean set the volume to 30?"},
+        {"unclear": w.say_it_again("set the volume to 30")},  # a spoken yes is still never an order
+        {"order": "set the volume to 30", "breath": 3},
+    ]
+
+
+def test_search_wifi_asks_and_a_spoken_yes_asks_for_the_whole_order():
+    events = hear(hearing_of("Kairu, search Wi-Fi off.", "Yes."), "kairu_open", "yes")
+    assert kinds(events, "order", "unclear") == [{"unclear": "Did you mean turn Wi-Fi off?"},
+                                                 {"unclear": 'Please say the whole order again, like "turn wifi off".'}]
+
+
+def test_vosk_asks_about_search_the_volume_too():
+    """The rule is in the words, so it holds for both engines (Vosk's Hearing asks with the same words.unclear)."""
+    from kairu.voice import hearing as vosk_hearing
+    assert "w.unclear(text, sure)" in (ROOT / "kairu" / "voice" / "hearing.py").read_text(encoding="utf-8")
+    assert vosk_hearing.w is w
+
+
 # --- the hint ----------------------------------------------------------------------------------------------------------
 
 def test_the_hint_is_kairus_order_words_and_never_a_whole_order():
@@ -236,6 +286,29 @@ def test_the_hint_is_kairus_order_words_and_never_a_whole_order():
         assert not any(character.isdigit() for character in hint)
 
 
+class Segment:
+    def __init__(self, text, logprob, no_speech, compression=0.7):
+        self.text, self.avg_logprob, self.no_speech_prob, self.compression_ratio = text, logprob, no_speech, compression
+
+
+@pytest.mark.parametrize("segments,heard", [
+    ([Segment(" Kairu, open Notepad.", -0.13, 0.01)], kw.Heard("Kairu, open Notepad.", True)),  # the recordings: 0.00-0.07
+    ([Segment(" Pup, pup, pup, pup, pup.", -0.59, 0.84)], kw.Heard("", False)),  # base.en on keyboard taps (10 Nov 2026)
+    ([Segment(" I'm sorry.", -1.88, 0.53)], kw.Heard("", False)),  # base.en on a loud hiss
+    ([Segment(" Okay.", -1.88, 0.43)], kw.Heard("", False)),  # tiny.en on it
+    ([Segment(" Open Notepad.", -1.4, 0.1)], kw.Heard("Open Notepad.", False)),  # speech it was unsure of: asked again
+    ([Segment(" Kairu,", -0.2, 0.02), Segment(" pup pup.", -0.6, 0.9)], kw.Heard("Kairu,", True)),
+])
+def test_what_whisper_itself_scores_as_not_speech_is_dropped_unheard(segments, heard):
+    """Noise Whisper wrote words for is dropped, nothing said back; speech it was unsure of still gets "say it again"."""
+    class Model:
+        def transcribe(self, *args, **kwargs):
+            return iter(segments), None
+    whisper = kw.Whisper.__new__(kw.Whisper)
+    whisper.hint, whisper.beam, whisper.hotwords, whisper.model = kw.PROMPT, 5, kw.VOCABULARY, Model()
+    assert whisper(bytes(3200)) == heard
+
+
 def test_whisper_is_asked_with_the_hint_and_no_way_to_guess():
     code = (ROOT / "kairu" / "voice" / "whisper.py").read_text(encoding="utf-8")
     call = code[code.index("self.model.transcribe("):code.index("heard = [segment")]
@@ -247,9 +320,21 @@ def test_whisper_is_asked_with_the_hint_and_no_way_to_guess():
 # --- the settings, the model and what the listener loads ---------------------------------------------------------------
 
 def test_whisper_is_the_default_engine_and_vosk_the_fallback(tmp_path):
-    assert config.load(tmp_path / "none.yaml").voice_engine == "whisper" == config.VOICE_ENGINES[0]
-    assert config.VOICE_ENGINES == models.ENGINES
+    """Whisper base.en since the owner's hearing test (10 Nov 2026); tiny.en and Vosk stay choices in config.yaml."""
+    assert config.load(tmp_path / "none.yaml").voice_engine == "whisper-base.en" == config.VOICE_ENGINES[0]
+    assert config.VOICE_ENGINES == models.ENGINES == ("whisper-base.en", "whisper-tiny.en", "vosk")
+    assert models.WHISPER == "base.en" and models.WHISPER_ENGINES == {"whisper-base.en": "base.en", "whisper-tiny.en": "tiny.en"}
     path = tmp_path / "config.yaml"
+    for written, engine in (("whisper", "whisper-base.en"), ("whisper-tiny.en", "whisper-tiny.en"), ("whisper-base.en", "whisper-base.en")):
+        path.write_text(f"voice:\n  engine: {written}\n")
+        assert config.load(path).voice_engine == engine
+    models.WHISPERS["tiny.en"].folder(tmp_path / "data").mkdir(parents=True)
+    with pytest.raises(models.NotSetUp, match="tiny.en"):
+        models.hearing_ready(tmp_path / "data", "whisper-tiny.en", "small-en-us")
+    with pytest.raises(models.NotSetUp, match="base.en"):
+        models.hearing_ready(tmp_path / "data", "whisper-base.en", "small-en-us")
+    with pytest.raises(models.NotSetUp, match="vosk-model-small-en-us"):
+        models.hearing_ready(tmp_path / "data", "vosk", "small-en-us")
     path.write_text("voice:\n  enabled: true\n  engine: vosk\n  model: small-en-in\n")
     assert (config.load(path).voice_engine, config.load(path).voice_model) == ("vosk", "small-en-in")
     path.write_text("voice:\n  engine: google\n")
@@ -264,15 +349,29 @@ def test_guardian_supplies_the_engine_from_its_own_config_never_a_request():
 
 
 def test_tiny_en_is_pinned_to_its_source_by_sha256_and_needs_its_mark(tmp_path):
-    tiny = models.WHISPERS[models.WHISPER]
-    assert models.WHISPER == "tiny.en" and tiny.repo == "Systran/faster-whisper-tiny.en" and len(tiny.commit) == 40
+    tiny = models.WHISPERS["tiny.en"]
+    assert tiny.repo == "Systran/faster-whisper-tiny.en" and len(tiny.commit) == 40
     assert {name for name, *_ in tiny.files} == {"config.json", "model.bin", "tokenizer.json", "vocabulary.txt"}
     assert 70 < tiny.mib < 80
     tiny.folder(tmp_path).mkdir(parents=True)
     for name, *_ in tiny.files:
         (tiny.folder(tmp_path) / name).write_bytes(b"x")
     with pytest.raises(models.NotSetUp, match="kairu voice setup"):
-        models.whisper_ready(tmp_path)
+        models.whisper_ready(tmp_path, "tiny.en")
+
+
+def test_base_en_the_default_is_pinned_to_its_source_by_sha256_and_needs_its_mark(tmp_path):
+    base = models.WHISPERS[models.WHISPER]
+    assert base.key == "base.en" and base.repo == "Systran/faster-whisper-base.en" and len(base.commit) == 40
+    assert {name for name, *_ in base.files} == {"config.json", "model.bin", "tokenizer.json", "vocabulary.txt"}
+    assert 140 < base.mib < 145
+    base.folder(tmp_path).mkdir(parents=True)
+    for name, *_ in base.files:
+        (base.folder(tmp_path) / name).write_bytes(b"x")
+    with pytest.raises(models.NotSetUp, match="kairu voice setup"):
+        models.whisper_ready(tmp_path)  # the default: base.en
+    (base.folder(tmp_path) / models.WHISPER_MARK).write_text(__import__("json").dumps(models.whisper_mark(base)))
+    assert models.whisper_ready(tmp_path) == models.hearing_ready(tmp_path, "whisper-base.en", "small-en-us") == base.folder(tmp_path)
 
 
 def test_setup_checks_each_whisper_file_and_deletes_a_wrong_one(tmp_path, monkeypatch):
@@ -320,15 +419,16 @@ def test_only_the_tests_pretend_whisper_writes_anything_and_never_words():
     assert 'heard.write(f"{time.time():.6f} {name}\\n")' in code
 
 
-# --- with Whisper tiny.en itself, where it is set up (the owner's PC; skipped in CI) ------------------------------------
+# --- with Whisper base.en and tiny.en themselves, where they are set up (the owner's PC; skipped in CI) -----------------
 
-@pytest.fixture(scope="module")
-def tiny():
+@pytest.fixture(scope="module", params=["base.en", "tiny.en"])
+def tiny(request):
+    """The real Whisper: base.en (the default) and tiny.en (the other choice), each where it is set up."""
     pytest.importorskip("faster_whisper")
     try:
-        place = models.whisper_ready(ROOT / "data")
+        place = models.whisper_ready(ROOT / "data", request.param)
     except models.NotSetUp:
-        pytest.skip("Whisper tiny.en is not set up in this folder (`kairu voice setup`)")
+        pytest.skip(f"Whisper {request.param} is not set up in this folder (`kairu voice setup`)")
     return kw.Whisper(place)
 
 
