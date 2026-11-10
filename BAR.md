@@ -1,4 +1,4 @@
-# The Kairu bar (Sprint Day 1: PC0 + PC1)
+# The Kairu bar (Sprint Day 1: PC0 + PC1; Sprint Day 4: files, web, free-form orders)
 
 A small dark bar at the top centre, over every app. You type an order, press Enter, and get one short line back. Guardian
 decides every step: Low and Medium run, High waits for "yes" and your PIN on a card in the bar, Critical is refused, and an
@@ -60,6 +60,15 @@ It says `Safe Mode` and refuses in Safe Mode, and `Guardian is not running` if G
 | `system.sleep` | High | "sleep" | `yes` and your PIN |
 | `system.restart` | High | "restart" | `yes` and your PIN; restarts 5 seconds later |
 | `system.shutdown` | High | "shut down" | `yes` and your PIN; shuts down 5 seconds later |
+| `files.find` | Low, read-only | "find report", "find pdfs from today", "list my files" | Names in your work folder only; it never opens a file |
+| `files.move` | Medium | "move a.txt to notes", "move *.pdf into pdfs" | Into a folder inside your work folder (made if missing); overwrites nothing; can be undone |
+| `files.delete` | High | "delete a.txt", "delete the folder notes" | `yes` and your PIN; one file or folder to the Recycle Bin, never for good; "undo" brings it back |
+| `web.open` | Medium | "open github.com", "open youtube" | Only http and https, in Kairu's own browser profile; Kairu doesn't read the page |
+| `web.search` | Medium | "google the weather in Hyderabad", "search ... on Google" | A Google search in Kairu's browser, after the privacy filter |
+| `web.search_private` | High | (a search the filter calls personal) | `yes` and your PIN first; a secret is never searched |
+| `task.wait` | Low, read-only | "wait 10 seconds" | 1 to 60 seconds, between the steps of a task |
+| `brain.plan` | Low | (a free-form order about files or the web) | The free AI turns it into steps of the skills above; you see the plan first |
+| `task.plan` | Low | (each plan you approve) | Keeps the plan and how you approved it, as a hash in the audit log, before any step runs |
 
 **No Critical skill exists.** At load, a skill whose action is missing from `policy.yaml` or is Critical is refused, and a test
 proves it. Bluetooth answers "not yet".
@@ -71,9 +80,35 @@ normal finish. A skill that tried and could not is recorded as `failed`.
 **Several orders in one line** run in order, one step each: "open Notepad and set volume to 20". If a step isn't done, the
 ones after it don't run, and the line says so.
 
-**Anything else.** A PC order the rules don't know, such as "tidy my desktop", gets `I can't do that yet` (free-form planning
-comes later). Everything else goes to `brain.ask`, as if typed in `kairu ask`: its privacy filter, web research if that is on,
-and the same card for a personal question.
+**Free-form orders (Sprint Day 4).** A PC order the rules don't know, about files, folders or the web ("put all the pdfs in
+Kairu-files into a folder called pdfs"), goes to `brain.plan`: the free AI maps it to Kairu's known skills, and the bar shows
+the plan before anything runs. You type `yes` to run it. If one step is High, the card asks once for `yes` and your PIN for the
+whole plan, before any step runs; a plan with two High steps is refused whole (give them one at a time). Guardian still decides
+every step. What a plan can never do, whatever the AI writes:
+
+- **invent a skill:** only `files.find`, `files.move`, `files.rename`, `files.delete`, `web.open`, `web.search`, the apps skills,
+  volume, brightness, status, lock and `task.wait`. Anything else, a skill refused at load, a wrong detail or more than 8 steps
+  makes the whole plan void, and nothing runs. Power, Wi-Fi, undo and the brain are never in a plan;
+- **raise or lower a tier:** a step has no tier; Guardian decides it by `policy.yaml`, as for a typed order;
+- **leave the work folder:** the file skills' own fence refuses it, as for a typed order.
+
+**Every plan is kept before it runs.** After your answer and before its first step, Kairu asks Guardian for `task.plan`
+(Low, private): the plan's steps and how you approved it (`yes`, or `yes+PIN` with Guardian's approval request id). The audit
+log keeps a hash of that, like every private action, and `data/tasks.db` keeps a readable line with the same hash: when,
+from where (`pc`), how you approved it, and the skills' names (never the plan's words). For a plan with a PIN, Guardian's own
+`approval granted` row has that same request id. If the plan can't be kept, nothing runs.
+
+The AI sees only your order, after the privacy filter: never a file name, a title or a page. An order with personal words is
+not sent to be planned (say it as separate orders), and nor is one with a path, a `%variable%` or `&`. Other free-form orders,
+such as "tidy my desktop", still get `I can't do that yet`. Everything else goes to `brain.ask`, as if typed in `kairu ask`:
+its privacy filter, web research if that is on, and the same card for a personal question.
+
+**"search X" on its own still asks the brain** (with research on, it reads the web and answers in the bar, as since R1). To
+open Google itself, say "google X", "search X on Google", or "open Chrome and search X".
+
+**Stop.** Ctrl+Alt+K, the red Stop, and typing `stop` or `Kairu, stop` in the bar (even while a task runs) all end the running
+step within a second, and the rest of the task or plan never runs: between steps the core asks Guardian whether a stop came.
+Measured in the tests: a plan ended 0.06 to 0.08 s after the stop.
 
 ## The work folder
 
@@ -87,9 +122,35 @@ lead out, other drives. Names Windows would treat as something else (`CON`, a tr
 name with `:` in it, on every system. So names are relative to the work folder: "rename a.txt to b.txt", not a whole
 `C:\...` path, which is refused even when it points inside. Nothing is overwritten. `files.read` and `files.summarize` use this same fence when their code is added.
 
+## Kairu's own browser (Sprint Day 4, light version)
+
+`web.open` and `web.search` use your installed Chrome, or Edge if there is no Chrome, found only in App Paths and their usual
+folders. They start it with **Kairu's own profile folder**, `browser-profile` in Guardian's data folder (`--user-data-dir`), so
+your own browser profile, bookmarks and sign-ins are never touched; that profile starts empty and keeps what you do in it.
+The browser is started through a shortcut that Explorer opens, as `apps.open` starts apps: the browser's found path, Kairu's
+profile and the address as separate arguments, never a shell or a typed command line. Through Explorer, because Guardian
+ends everything an action itself started, and the page must stay open. Only `http` and `https` addresses: `file:`,
+`javascript:`, `data:` and anything else are refused, and so is an address with spaces, quotes or a user name in it. Kairu
+doesn't read the page.
+
+**Searches pass the privacy filter first** (kairu/brain/privacy.py): public words go to Google at once; personal ones become
+`web.search_private` (High), which waits for `yes` and your PIN, as `brain.send_private` does; a secret is never searched.
+`web.search`'s own code reads the words again, so even a request that skips the bar can't search personal words at Medium.
+
+## The Recycle Bin
+
+`files.delete` never deletes for good: no such skill exists. Before it asks Windows (`SHFileOperationW` with "allow undo"),
+it checks that the drive has a Bin that would take the item: a fixed drive, the Bin not switched off or set to delete at
+once, the item not bigger than the Bin. If not, it refuses and nothing is deleted. Windows is also told to warn rather than
+delete for good, as a last guard. "undo" reads the Bin's own record of the item and moves it back, as Explorer's Restore does,
+through the same fence, overwriting nothing. If Windows can't restore it (the Bin was emptied, the name is taken, its folder
+has gone), undo says so plainly. Tests use a pretend Bin; a Windows-only test puts its own file in your real Bin and takes it
+straight back.
+
 ## How undo works
 
-Each rename is kept as two names inside your work folder, in `data/tasks.db`, with only the newest 20 kept. "undo" reverses the
+Each rename, move and delete is kept in `data/tasks.db` as names inside your work folder (a delete also keeps the Bin's
+record name), with only the newest 20 kept. "undo" reverses the
 newest, then the one before, and says what it undid. It goes through the same fence and overwrites nothing, so a changed
 entry cannot lead outside, and if the old name is taken it says so. An entry that can't be undone is dropped, so the next undo
 goes on to the one before.
@@ -136,6 +197,24 @@ minute. If you type an order into its own window instead of the bar, it says so 
 answer to one of its questions. (The first gate run, 6 Nov, failed steps 2 and 4 this way: one order went into the gate's
 window, and the gate had stopped waiting for another before it was typed.)
 
+## The Day 4 gate test (you, about 15 minutes, all typed)
+
+Restart Guardian first, so it knows the new skills, then the bar. In your Guardian folder, with the charger in:
+
+```
+.venv-guardian\Scripts\python -m kairu guardian quit
+.venv-guardian\Scripts\python -m kairu guardian run
+.venv-guardian\Scripts\python -m kairu bar quit
+.venv-guardian\Scripts\python -m kairu bar
+.venv-guardian\Scripts\python tools\sprint_day4_gate.py
+```
+
+Eleven typed steps, each with a PASS or FAIL line, then a check of the audit log (its chain is whole, and none of the gate's
+file names or search words is in it). It makes its own `gate-...` files in Kairu-files and takes away only those. Step 3
+and 4 need your `yes` and PIN; step 8 you refuse; step 9 needs a free AI provider; step 10 asks you to press Ctrl+Alt+K
+and then to leave Safe Mode with your PIN. `--step N` runs one again. The voice steps are a marked placeholder in the tool,
+for after PR #16 merges; the phone's steps belong to the phone app.
+
 ## Not built yet, and known limits
 
 - **Not tried for real:** `system.wifi`, `system.sleep`, `system.restart`, `system.shutdown`, `system.lock`. Tests ran them only on
@@ -144,7 +223,10 @@ window, and the gate had stopped waiting for another before it was typed.)
   which leads to standby.
 - **Apps installed as Store packages** with no shortcut or App Path, such as Camera, can't be opened yet.
 - **Bringing a window to the front** can be refused by Windows when you are typing somewhere else.
-- **Bluetooth, files beyond rename, the browser and the phone** come on later days of the sprint. The voice came on Day 2 (VOICE.md): the bar has a mic button when voice is on.
+- **Bluetooth and the phone** come on later days of the sprint. The voice came on Day 2 (VOICE.md): the bar has a mic button
+  when voice is on. Kairu's browser is the light version: it opens pages and searches; reading or clicking pages is PC3
+  and PC4, later.
+- **Free-form plans** need a free AI provider (`kairu provider add groq`). Personal orders aren't planned yet.
 - **The bar is plain Tkinter** (K-1), and it isn't scaled for high-DPI screens, so Windows scales it.
 
 ## Files
@@ -155,11 +237,15 @@ kairu/tasks/
   skills.py   the registry: each skill's action, executor and phrases; refuses Critical or unknown ones at load
   actions.py  the skills, as Guardian actions
   pc.py       the PC: Windows (ctypes, PowerShell scripts), a pretend PC for tests, "not on this system"
-  fence.py    the work folder's fence
+  fence.py    the work folder's fence; find and move
+  plan.py     free-form orders: what the brain may use, how its plan is read, how it is shown
+  recycle.py  the Recycle Bin: Windows' own, or a pretend one for the tests
+  web.py      Kairu's own browser: addresses, the profile, the arguments
   store.py    data/tasks.db: replies until read, the undo log
 kairu/bar/
   app.py      the window, Stop and the approval card
   hotkey.py   the show/hide key
   install.py  starting it at sign-in
-tools/sprint_day1_gate.py   the gate test, with pass and fail lines
+tools/sprint_day1_gate.py   the Day 1 gate test, with pass and fail lines
+tools/sprint_day4_gate.py   the Day 4 gate test: files, the browser, plans, a stop during a plan
 ```

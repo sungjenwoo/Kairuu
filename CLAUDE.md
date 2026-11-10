@@ -6,7 +6,7 @@ Guardian protection (Phase J: monitors that watch and alert, never act): PROTECT
 Kairu Gate & Link and Mission Mode (Phase C: the phone's messages are requests only): LINK.md.
 Kairu's brain and Mission Cards (Phase B: the Model Gateway, free cloud AI, the privacy filter): BRAIN.md.
 Live web research (stage R1: search and page reads as Guardian actions, page text as quoted data): RESEARCH.md.
-The Kairu bar and task core (Sprint Day 1: typed orders, PC skills, each step decided by Guardian): BAR.md.
+The Kairu bar and task core (Sprint Days 1 and 4: typed orders, PC, file and web skills, free-form plans, each step decided by Guardian): BAR.md.
 Kairu's light voice (Sprint Day 2: the small offline model, "Kairu" and Ctrl+Alt+V, spoken orders through the task core): VOICE.md.
 
 ## The plan (locked 28 Oct 2026)

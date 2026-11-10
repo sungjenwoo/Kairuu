@@ -5,23 +5,30 @@
     and holds no approval of its own: Low and Medium run, High waits for "yes" and your PIN through the `approver` the way
     in gives it, Critical is refused and an unknown action is denied, all by Guardian.
 
-Understanding is rules only (kairu/tasks/skills.py): an exact order is a skill; several in one line run in order, and the
-first that does not get done ends the task. A free-form PC order the rules don't know, one starting with a word like "tidy"
-or "make", gets "I can't do that yet" (planning comes later). Anything else goes to brain.ask, which has its own privacy
-filter and uses web research when it needs fresh facts. What a window, file or page says never reaches this code as an
-order: only what you said does.
+Understanding is rules first (kairu/tasks/skills.py): an exact order is a skill; several in one line run in order, and the
+first that does not get done ends the task. Between steps the core asks Guardian whether a stop came (Ctrl+Alt+K, the bar's
+Stop, "Kairu, stop"): if so, the rest of the task never runs.
+
+A free-form PC order the rules don't know (Sprint Day 4): if it is about files, folders or the web, the brain may map it to
+Kairu's KNOWN skills (brain.plan, kairu/tasks/plan.py). The plan is shown to you before anything runs, and runs only after
+your "yes"; if a step is High, the card asks once for "yes" and your PIN, before any step runs. Guardian still decides each
+step. Other free-form PC orders, such as "tidy my desktop", get "I can't do that yet". Anything else goes to brain.ask, which
+has its own privacy filter and uses web research when it needs fresh facts. What a window, file or page says never reaches
+this code as an order: only what you said does.
 """
 
+import json
 import re
 import secrets
 import time
 from dataclasses import dataclass, field
 
 from kairu import channel, policy
-from kairu.brain import router
+from kairu.brain import privacy, router
 from kairu.brain.store import BrainStore
 from kairu.client import GuardianClient
 from kairu.guardian import Action, Refused, Verdict
+from kairu.tasks import plan as planner
 from kairu.tasks import skills as skill_list
 from kairu.tasks.store import TaskStore
 
@@ -30,12 +37,19 @@ ANSWER_SECONDS = 150  # a question: the search, the reads and the AI, providers 
 POLL_SECONDS = 0.05
 CANT = "I can't do that yet."
 NOT_RUNNING = "Guardian is not running."
+PERSONAL_SEARCH = "Not searched yet: "  # kairu/tasks/actions.py starts a personal search's refusal with this
 JOINS = re.compile(r"\s*(?:,|;|\band then\b|\bthen\b|\band\b)\s*", re.IGNORECASE)
 POLITE = re.compile(router.POLITE.pattern, re.IGNORECASE)
 A_PC_ORDER = re.compile(r"(?:open|close|quit|start|launch|run|stop|kill|tidy|clean|clear|move|copy|paste|cut|delete|remove|rename|make|create|"
                         r"set|change|turn|switch|put|install|uninstall|update|download|upload|save|print|play|pause|click|press|type|scroll|"
                         r"minimi[sz]e|maximi[sz]e|arrange|organi[sz]e|sort|zip|unzip|send|fill|submit|go|bring|take|show|hide|lock|unlock)\b",
                         re.IGNORECASE)
+PLAN_WORDS = re.compile(r"\b(?:files?|folders?|pdfs?|docs?|documents?|images?|photos?|pictures?|screenshots?|videos?|songs?|music|"
+                        r"spreadsheets?|slides?|txt|kairu-files|work folder|websites?|site|web|browser|google|youtube|github|"
+                        r"search)\b", re.IGNORECASE)
+NOT_FOR_A_PLAN = re.compile(r"[\\/:%$`&|<>]")  # a path, a variable or a command line is never sent to be planned
+BROWSERS = re.compile(r"(?:google )?chrome|(?:microsoft )?edge|(?:the |my )?(?:web )?browser", re.IGNORECASE)
+SEARCH_THEN = re.compile(r"(?:search|look up|google)(?: for)? (?P<query>.+)", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -50,6 +64,7 @@ class Task:
     steps: tuple[Step, ...] = ()
     question: str = ""  # for brain.ask
     says: str = ""  # nothing to run: this is the answer
+    plan: str = ""  # a free-form order the brain may map to known skills; `says` is the answer if it can't
 
 
 def tidy(order: str) -> str:
@@ -65,6 +80,17 @@ def _step(found) -> Step:
     return Step(skill.action, details, skill.warning if warned else "")
 
 
+def _after_a_browser(found: list, part: str, skills):
+    """"open Chrome and search the weather": a search said right after opening a browser is a search in Kairu's browser."""
+    opened = found[-1] if found else None
+    if not opened or not ((opened[0].action == "apps.open" and BROWSERS.fullmatch(opened[1].get("name", "")))
+                          or opened[0].action in ("web.open", "web.search")):
+        return None
+    said = SEARCH_THEN.fullmatch(part)
+    search = next((skill for skill in skills if skill.action == "web.search"), None)
+    return (search, {"query": said["query"].strip()}) if said and search else None
+
+
 def understand(order: str, skills) -> Task:
     """What this order means. Rules only: the same words always give the same task."""
     text = tidy(order)
@@ -75,13 +101,20 @@ def understand(order: str, skills) -> Task:
     whole = skill_list.match(skills, text)
     parts = [part for part in JOINS.split(text) if part]
     if len(parts) > 1 and not (whole and whole[0].action == "files.rename"):
-        several = [skill_list.match(skills, part) for part in parts]
-        if all(several):
+        several: list = []
+        for part in parts:
+            found = skill_list.match(skills, part) or _after_a_browser(several, part, skills)
+            several.append(found)
+            if not found:
+                break
+        if all(several) and len(several) == len(parts):
             return Task(tuple(_step(found) for found in several))
     if whole:
         return Task((_step(whole),))
     route = router.route(order)
     if route.kind == "cloud" and A_PC_ORDER.match(text) and not order.rstrip().endswith("?"):
+        if PLAN_WORDS.search(text) and not NOT_FOR_A_PLAN.search(text):
+            return Task(says=CANT, plan=text)
         return Task(says=CANT)
     return Task(question=order.strip())  # L0 rules, requests Guardian answers by its tier, L4, and everything said to the brain
 
@@ -95,15 +128,18 @@ def _no(text: str) -> bool:
 
 
 class TaskCore:
-    """One per way in. approver(decision) -> an Approval or None; confirmer(text) -> True to go on.
+    """One per way in. approver(decision) -> an Approval or None; confirmer(text) -> True to go on;
+    plan_approver(decision, plan_text) -> an Approval or None: the card for a plan with a High step (by default, `approver`).
 
-    Without them nothing High is approved and nothing that warns goes on: the safe answer is always "not done".
+    Without them nothing High is approved, nothing that warns goes on, and no plan runs: the safe answer is always "not done".
     """
 
-    def __init__(self, cfg, client=None, approver=_refuse_nothing, confirmer=_no, source: str = "pc", poll: float = POLL_SECONDS):
+    def __init__(self, cfg, client=None, approver=_refuse_nothing, confirmer=_no, source: str = "pc", poll: float = POLL_SECONDS,
+                 plan_approver=None):
         self.cfg, self.source, self.poll = cfg, source, poll
         self.client = client or GuardianClient(cfg)
         self.approver, self.confirmer = approver, confirmer
+        self.plan_approver = plan_approver or (lambda decision, text: self.approver(decision))
         self.skills, self.refused = skill_list.check(skill_list.SKILLS, policy.load(cfg.policy_path).rules)
 
     def handle(self, order: str) -> str:
@@ -115,47 +151,126 @@ class TaskCore:
         if state.get("mode") == "safe":
             return f"Safe Mode ({state.get('safe_reason')}): nothing runs until you resume with `kairu resume`."
         task = understand(order, self.skills)
+        if task.plan:
+            return self._plan(task.plan)
         if task.says or not (task.steps or task.question):
             return task.says
         return self._ask(task.question) if task.question else self._run_steps(task.steps)
 
     # --- skills ------------------------------------------------------------------------------------
 
-    def _run_steps(self, steps: tuple[Step, ...]) -> str:
+    def _stopped(self) -> bool:
+        """A stop came (Safe Mode), or Guardian is gone: the rest of a task never runs."""
+        try:
+            return self.client.status().get("mode") == "safe"
+        except channel.ChannelError:
+            return True
+
+    def _run_steps(self, steps: tuple[Step, ...], ready: dict | None = None) -> str:
+        """ready: {step number: (job id, approval)} for steps already decided, as in a plan whose card you answered."""
         said = []
         for number, step in enumerate(steps):
-            done, text = self._run_step(step)
+            left = len(steps) - number
+            if number and self._stopped():
+                said.append(f"Stopped: the other {left} weren't done." if left > 1 else "Stopped: the last one wasn't done.")
+                break
+            job, granted = (ready or {}).get(number, (None, None))
+            done, text = self._run_step(step, job, granted)
             said.append(text)
             if not done:
-                left = len(steps) - number - 1
+                left -= 1
                 if left:
                     said.append(f"So I did not do the other {left}." if left > 1 else "So I did not do the next one.")
                 break
         return " ".join(said)
 
-    def _run_step(self, step: Step) -> tuple[bool, str]:
+    def _run_step(self, step: Step, job: str | None = None, granted=None) -> tuple[bool, str]:
         if step.warning and not self.confirmer(step.warning):
             return False, "Not done."
-        job = secrets.token_hex(8)
+        step = _searched_privately(step)
+        job = job or secrets.token_hex(8)
         action = Action(step.action, {**step.details, "job": job})
-        decision = self.client.check(action)
-        if decision.verdict is Verdict.DENY:
-            return False, f"Guardian refused {step.action}: {decision.reason.rstrip('.')}."
-        granted = None
-        if decision.verdict is Verdict.NEEDS_APPROVAL:
-            try:
-                granted = self.approver(decision)
-            except Refused as refusal:  # such as a wrong PIN
-                return False, f"Not done: {str(refusal).rstrip('.')}."
-            if granted is None:
-                return False, "Not done: you refused it."
+        if granted is None:
+            decision = self.client.check(action)
+            if decision.verdict is Verdict.DENY:
+                return False, f"Guardian refused {step.action}: {decision.reason.rstrip('.')}."
+            if decision.verdict is Verdict.NEEDS_APPROVAL:
+                try:
+                    granted = self.approver(decision)
+                except Refused as refusal:  # such as a wrong PIN
+                    return False, f"Not done: {str(refusal).rstrip('.')}."
+                if granted is None:
+                    return False, "Not done: you refused it."
         outcome = self._run(action, granted, STEP_SECONDS)
         reply = TaskStore(self.cfg.data_dir).take_reply(job) if outcome in ("finished", "refused", "failed") else None
+        if step.action == "web.search" and reply and not reply.ok and reply.text.startswith(PERSONAL_SEARCH):
+            return self._run_step(Step("web.search_private", step.details))  # the filter's word wins: it asks first
         if outcome != "finished":
             return False, reply.text if reply else _ended(step.action, outcome)
         if reply is None:
             return False, f"{step.action} said nothing; Guardian's log says why."
         return reply.ok, reply.text
+
+    # --- a free-form order: a plan of known skills -------------------------------------------------------
+
+    def _plan(self, order: str) -> str:
+        ask = secrets.token_hex(8)
+        outcome = self._run(Action("brain.plan", {"order": order, "ask": ask, "source": self.source}), None, ANSWER_SECONDS)
+        if outcome != "finished":
+            return _ended("Making a plan", outcome)
+        answer = BrainStore(self.cfg.data_dir).take_answer(ask)
+        if answer is None:
+            return CANT
+        if answer.status != "answered":
+            return f"{CANT} {answer.text}".strip()
+        usable = {skill.action for skill in self.skills}
+        try:
+            planned = planner.parse(answer.text, usable)
+        except planner.NoPlan as why:
+            return f"{CANT} ({why})"
+        if not planned:
+            return CANT
+        return self._run_plan(tuple(_searched_privately(Step(action, details)) for action, details in planned))
+
+    def _run_plan(self, steps: tuple[Step, ...]) -> str:
+        """Guardian decides every step first; you see the plan; then it runs, with the High step's approval if it has one."""
+        jobs = [secrets.token_hex(8) for _ in steps]
+        decisions = [self.client.check(Action(step.action, {**step.details, "job": job})) for step, job in zip(steps, jobs)]
+        for number, (step, decision) in enumerate(zip(steps, decisions), 1):
+            if decision.verdict is Verdict.DENY:
+                return f"Guardian refused step {number} ({step.action}): {decision.reason.rstrip('.')}. Nothing ran."
+        high = [number for number, decision in enumerate(decisions) if decision.verdict is Verdict.NEEDS_APPROVAL]
+        if len(high) > 1:
+            return (f"That plan has {len(high)} steps that need your PIN, and a plan may have only one. "
+                    "Give them one at a time. Nothing ran.")
+        text = "Plan: " + "; ".join(f"{number}) {planner.describe(step.action, step.details)} ({decision.tier})"
+                                    for number, (step, decision) in enumerate(zip(steps, decisions), 1)) + "."
+        ready = {}
+        if high:
+            try:
+                granted = self.plan_approver(decisions[high[0]], text)
+            except Refused as refusal:
+                return f"Not done: {str(refusal).rstrip('.')}. Nothing ran."
+            if granted is None:
+                return "Not done: you refused the plan. Nothing ran."
+            ready[high[0]] = (jobs[high[0]], granted)
+        elif not self.confirmer(f'{text} Type "yes" to run it.'):
+            return "Not done: you didn't say yes to the plan. Nothing ran."
+        for number, job in enumerate(jobs):
+            ready.setdefault(number, (job, None))
+        if self._stopped():
+            return "Stopped: the plan didn't start."
+        kept, why = self._keep_plan(steps, jobs, decisions[high[0]].request_id if high else "")
+        if not kept:
+            return f"Not done: the plan could not be kept in Guardian's log ({why.rstrip('.')}), so nothing ran."
+        return self._run_steps(steps, ready)
+
+    def _keep_plan(self, steps: tuple[Step, ...], jobs: list[str], request: str) -> tuple[bool, str]:
+        """task.plan, through Guardian: the plan and how you approved it, in the audit log (as a hash) before any step runs."""
+        plan = json.dumps({"steps": [{"action": step.action, "details": step.details, "job": job}
+                                      for step, job in zip(steps, jobs)]}, sort_keys=True)
+        details = {"plan": plan, "approved": "yes+PIN" if request else "yes", "request": request, "source": self.source}
+        return self._run_step(Step("task.plan", details))
 
     # --- questions ---------------------------------------------------------------------------------
 
@@ -211,6 +326,13 @@ class TaskCore:
         except channel.ChannelError:
             return "refused: Guardian did not answer"
         return outcome
+
+
+def _searched_privately(step: Step) -> Step:
+    """A search whose words the privacy filter calls personal is web.search_private, which is High: it asks you first."""
+    if step.action == "web.search" and privacy.classify(step.details.get("query", "")).personal:
+        return Step("web.search_private", step.details, step.warning)
+    return step
 
 
 def _ended(what: str, outcome: str) -> str:
