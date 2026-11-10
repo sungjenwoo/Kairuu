@@ -223,8 +223,8 @@ to public questions it chose) in `tests_kairu/tenmin_real_replies.json`, as test
   without "Kairu" first it is still dropped, but it costs CPU (about 0.4 s of work for each sentence).
 - **Your words show once heard, not word by word**, about a second after you stop.
 - **Whisper's memory peak**: about 211 MiB for under half a second each time it hears a sentence, and once while it loads
-  when you switch the mic on; at rest it is about 135 MiB. You allowed the load peak (10 Nov); the same peak comes back with
-  each sentence (CTranslate2 works on a 30-second window whatever you say), which is in the measures below.
+  when you switch the mic on; at rest it is about 135 MiB. The same peak comes back with each sentence (CTranslate2 works on
+  a 30-second window whatever you say), which is in the measures below; you accepted both (10 Nov).
 - **The small Vosk model (the fallback) can mishear**, especially names it does not know and fast speech. It was chosen and
   tested with Windows' own (US English) voices, and it heard your own voice badly (wake word 0-4 of 10): `voice.engine: vosk`
   only if Whisper cannot run. Then `voice.model: small-en-in` is the other choice.
@@ -232,8 +232,8 @@ to public questions it chose) in `tests_kairu/tenmin_real_replies.json`, as test
 - **No barge-in**: while Kairu speaks the mic is paused, so words you say over it are not heard.
 - **"Kairu, stop" is heard at the end of the utterance**: with Whisper about 1.1 s after you finish the word on an idle PC
   (the 0.6 s pause, then Whisper's 0.4 s), and up to about 2.2 s while the PC is busy; everything halts about 0.2 s after
-  Whisper has heard it. (Vosk: about 0.9 s after the word.)
-  Ctrl+Alt+K and the bar's Stop are still the fastest.
+  Whisper has heard it. (Vosk: about 0.9 s after the word.) You accepted this for the sprint (10 Nov); it is on the list
+  for Phase K (Hardening). Ctrl+Alt+K and the bar's Stop are still the fastest.
 - **Piper has no Indian English voice of its own.** `indian-svbi` is an Indian (Hindi-speaking) speaker of English from the
   L2-ARCTIC recordings, inside a US English voice.
 - **The memory margin while Kairu speaks is thin**: 385 MB at worst against 400 MB (below). A longer spoken line needs more.
@@ -320,10 +320,15 @@ speakers only with silence. The microphone was opened once, for a 2-second level
 16. **The speech gate is numpy (loudness against the room's noise), not Silero VAD.** Silero (onnxruntime, bundled with
     faster-whisper) is better at telling a voice from other sound, but it costs about 24 MiB more: the listener measured 140
     MiB at rest and 222-230 MiB while Whisper hears, against 116 and about 205 without it. With Silero the peak with each
-    sentence would be well over the 211 you allowed.
+    sentence would be well over the 211 you allowed. **Accepted by you (10 Nov 2026): keep the loudness check.**
 17. **"Did you mean 30?" is answered by saying the order again**, never by a spoken "yes" (a spoken yes is never an order).
+    **Accepted by you (10 Nov 2026): keep as built.**
 18. **The voice's memory with Whisper**: under 200 MB at rest and 400 MB while Kairu speaks, as before, with a short peak of
-    about 211 MiB allowed (your decision, 10 Nov), both when it loads and, for under half a second, with each sentence.
+    about 211 MiB allowed, both when it loads and, for under half a second, with each sentence. **Accepted by you (10 Nov
+    2026), the per-sentence peak included.**
+19. **"Kairu, stop" with Whisper takes about 1.1 s from the end of the word on an idle PC and up to about 2.2 s while the PC
+    is busy** (everything halts within about 0.2 s of Whisper hearing it; Ctrl+Alt+K and the bar's Stop stay instant).
+    **Accepted by you for the sprint (10 Nov 2026); to look at again in Phase K (Hardening)**, with the speed work there.
 
 ## The hearing test (which engine hears you best)
 

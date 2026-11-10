@@ -34,7 +34,7 @@ WHAT_WHISPER_HEARS = {  # recording -> what the pretend Whisper hears, an uttera
     "set_volume_twenty": ["Set volume to 20."],
     "kairu_search_weather": ["Kairu, search the weather."],
 }
-LOAD_PEAK_MIB = 215  # the owner allows a short peak of about 211 MiB while Whisper loads (10 Nov 2026)
+LOAD_PEAK_MIB = 215  # the owner allows a short peak of about 211 MiB, at load and with each sentence (10 Nov 2026)
 
 
 @pytest.fixture(params=["pretend", "real"])
