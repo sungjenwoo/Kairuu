@@ -171,3 +171,92 @@ def test_windows_power_readings_never_fail():
     time.sleep(0.2)
     busy = power.cpu_percent()
     assert busy is None or 0 <= busy <= 100
+
+
+# --- Windows: a file another process is replacing or deleting is busy for a moment ---------------------------------
+
+@pytest.fixture
+def busy_once(monkeypatch):
+    """Path.read_text, Path.unlink and os.replace each say "busy" (PermissionError) the first time, as Windows does
+    while another process replaces or deletes the file; then they work."""
+    from pathlib import Path
+    refused = []
+
+    def once(name, real):
+        def patched(*args, **kwargs):
+            if name not in refused:
+                refused.append(name)
+                raise PermissionError(13, "Permission denied")
+            return real(*args, **kwargs)
+        return patched
+    monkeypatch.setattr(Path, "read_text", once("read", Path.read_text))
+    monkeypatch.setattr(Path, "unlink", once("unlink", Path.unlink))
+    monkeypatch.setattr(mission.os, "replace", once("replace", mission.os.replace))
+    return refused
+
+
+def test_the_saved_value_and_the_last_ending_are_read_again_while_windows_says_busy(tmp_path, busy_once):
+    """CI, 10 Nov 2026: a test read mission-mode.json just as Guardian deleted it, and got PermissionError."""
+    (tmp_path / mission.STATE_NAME).write_bytes(json.dumps({"scheme": "s", "lid_ac": 2}).encode())
+    assert mission.saved(tmp_path) == {"scheme": "s", "lid_ac": 2} and busy_once == ["read"]
+    (tmp_path / mission.LAST_NAME).write_bytes(json.dumps({"reason": "time"}).encode())
+    busy_once.remove("read")
+    assert mission.last_ending(tmp_path) == {"reason": "time"} and busy_once == ["read"]
+
+
+def test_writing_and_putting_back_are_tried_again_while_windows_says_busy(tmp_path, pc, busy_once):
+    busy_once.append("read")  # reads work at once here: this one is about the write and the delete
+    mission._write(tmp_path / mission.STATE_NAME, {"scheme": "stand-in-plan", "lid_ac": 1})
+    assert "replace" in busy_once and mission.saved(tmp_path)["lid_ac"] == 1
+    pc.set_lid("stand-in-plan", 0)
+    assert mission.restore(tmp_path, pc) and "unlink" in busy_once
+    assert mission.saved(tmp_path) is None and pc.lid_of("x") == 1
+
+
+def test_a_file_that_stays_busy_is_still_an_error_never_a_wrong_answer(tmp_path, monkeypatch):
+    """Busy for longer than a moment: the PermissionError is raised, never "nothing is changed" (None)."""
+    from pathlib import Path
+    (tmp_path / mission.STATE_NAME).write_bytes(b"{}")
+    tries = []
+    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: tries.append(1) or (_ for _ in ()).throw(PermissionError(13, "busy")))
+    began = time.monotonic()
+    with pytest.raises(PermissionError):
+        mission.saved(tmp_path)
+    assert len(tries) == mission.BUSY_TRIES + 1 and time.monotonic() - began < 2
+
+
+@windows
+def test_reading_while_another_thread_writes_and_deletes_the_file_never_fails(tmp_path):
+    """The real race on Windows: one thread writes and deletes mission-mode.json as Mission Mode and restore() do;
+    two others read it as Guardian and the tests do (every 1 ms here; the tests' wait_for every 10 ms). Without the tries
+    again, a reader failed within about 30 reads (10 Nov 2026). Nobody may ever get PermissionError."""
+    path = tmp_path / mission.STATE_NAME
+    stop, failures, reads, changes = threading.Event(), [], [0], [0]
+
+    def change():
+        try:
+            while not stop.is_set():
+                mission._write(path, {"scheme": "s", "lid_ac": 0})
+                mission._patiently(lambda: path.unlink(missing_ok=True))  # as restore() does
+                changes[0] += 1
+        except OSError as error:
+            failures.append(f"writer: {error!r}")
+
+    def read():
+        try:
+            while not stop.is_set():
+                assert mission.saved(tmp_path) in (None, {}, {"scheme": "s", "lid_ac": 0})
+                mission.last_ending(tmp_path)
+                reads[0] += 1
+                time.sleep(0.001)
+        except OSError as error:
+            failures.append(f"reader: {error!r}")
+
+    threads = [threading.Thread(target=change), threading.Thread(target=read), threading.Thread(target=read)]
+    for thread in threads:
+        thread.start()
+    time.sleep(3)
+    stop.set()
+    for thread in threads:
+        thread.join(5)
+    assert failures == [] and reads[0] > 100 and changes[0] > 100
