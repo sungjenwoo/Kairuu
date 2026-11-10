@@ -42,13 +42,19 @@ def inside(folder: Path, name: str) -> Path:
     if ":" in name:  # a drive, a hidden stream, or a name Windows reads as either: never, on any system
         raise OutsideFolder(f"'{name}' is outside your work folder: a name with ':' is never taken")
     real = Path(os.path.realpath(folder / name))
+    if "\\" in name and os.sep == "/":  # Linux takes "..\x" as a plain name; Windows would go up: the same answer on every system
+        _check_inside(folder, Path(os.path.realpath(folder / name.replace("\\", "/"))), name)
+    _check_inside(folder, real, name)
+    return real
+
+
+def _check_inside(folder: Path, real: Path, name: str) -> None:
     try:
         common = os.path.commonpath([str(folder), str(real)])
     except ValueError:  # another drive
         raise OutsideFolder(f"'{name}' is outside your work folder") from None
     if os.path.normcase(common) != os.path.normcase(str(folder)) or os.path.normcase(str(real)) == os.path.normcase(str(folder)):
         raise OutsideFolder(f"'{name}' is outside your work folder")
-    return real
 
 
 def rename(folder: Path, source: str, target: str) -> tuple[str, str]:
@@ -145,7 +151,11 @@ def move(folder: Path, source: str, into: str) -> tuple[list[tuple[str, str]], s
     ""). Everything is checked before anything moves: if one name would overwrite, nothing moves.
     Raises OutsideFolder, FileNotFoundError, FileExistsError, or OSError.
     """
-    into = into.strip().strip("/\\") or "."
+    into = into.strip()
+    if into not in ("", ".", "./", ".\\"):
+        into = into.rstrip("/\\") or into  # "notes/" is notes; "/" alone, or "/tmp/x", is a whole path, refused below
+    else:
+        into = "."
     place = folder if into == "." else inside(folder, into)
     if os.path.lexists(place) and not place.is_dir():
         raise FileExistsError(f"'{into}' is a file, not a folder")

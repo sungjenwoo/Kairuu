@@ -200,7 +200,7 @@ class TaskCore:
         folder = Path(os.path.realpath(self.cfg.work_folder))
         for key in FENCED.get(step.action, ()):
             name = str(step.details.get(key, ""))
-            if key == "to" and name.strip().strip("/\\") in ("", "."):
+            if key == "to" and name.strip() in ("", ".", "./", ".\\"):
                 continue  # the work folder itself
             try:
                 fence.inside(folder, name.replace("*", "x").replace("?", "x"))  # a pattern is checked as a name it could fit

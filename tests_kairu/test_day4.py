@@ -250,7 +250,7 @@ def test_move_overwrites_nothing_and_moves_nothing_if_one_would_clash(work):
 
 def test_move_makes_the_folder_inside_the_work_folder_only(work, tmp_path):
     make(work, "a.txt")
-    for outside in ("../out", str(tmp_path / "out"), "..\\out", "C:/out"):
+    for outside in ("../out", str(tmp_path / "out"), "..\\out", "C:/out", "/", "/tmp/out", "\\out", "notes\\..\\..\\out"):
         with pytest.raises(fence.OutsideFolder):
             fence.move(work, "a.txt", outside)
     assert not (tmp_path / "out").exists() and (work / "a.txt").exists()
