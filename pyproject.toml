@@ -53,7 +53,10 @@ kairu = "kairu.cli:main"
 kairu-link-test = "kairu.link.testclient:main"  # a stand-in phone for pairing and sending (standard library only)
 
 [tool.setuptools]
-packages = ["kairu", "kairu.protect", "kairu.link", "kairu.brain", "kairu.missions", "kairu.research", "kairu.tasks", "kairu.bar", "kairu.voice"]  # only Kairu; the voice prototype, where present, is not part of this package
+packages = ["kairu", "kairu.protect", "kairu.link", "kairu.brain", "kairu.missions", "kairu.research", "kairu.tasks", "kairu.bar", "kairu.voice", "kairu.workspace"]  # only Kairu; the voice prototype, where present, is not part of this package
+
+[tool.setuptools.package-data]
+"kairu.workspace" = ["page.html"]  # the workspace window's page, served by kairu/workspace/server.py
 
 [tool.pytest.ini_options]  # used where there is no pytest.ini (the voice prototype's branches have one)
 testpaths = ["tests_kairu"]

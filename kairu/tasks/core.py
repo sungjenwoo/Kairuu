@@ -139,13 +139,18 @@ class TaskCore:
     plan_approver(decision, plan_text) -> an Approval or None: the card for a plan with a High step (by default, `approver`).
 
     Without them nothing High is approved, nothing that warns goes on, and no plan runs: the safe answer is always "not done".
+    progress(event) is told what happens, for a window that shows it (the workspace, WORKSPACE.md): {"kind": "steps",
+    "steps": [...]} before a task's steps run, {"kind": "step", "number": n, "state": "running" | "done" | "not done",
+    "text": ...} for each one, and {"kind": "thinking"} before a question or a plan goes to the brain. It only hears: what it
+    does or raises never changes what runs, and it is never asked anything.
     """
 
     def __init__(self, cfg, client=None, approver=_refuse_nothing, confirmer=_no, source: str = "pc", poll: float = POLL_SECONDS,
-                 plan_approver=None):
+                 plan_approver=None, progress=None):
         self.cfg, self.source, self.poll = cfg, source, poll
         self.client = client or GuardianClient(cfg)
         self.approver, self.confirmer = approver, confirmer
+        self.progress = progress
         self.plan_approver = plan_approver or (lambda decision, text: self.approver(decision))
         self.skills, self.refused = skill_list.check(skill_list.SKILLS, policy.load(cfg.policy_path).rules)
 
@@ -164,6 +169,14 @@ class TaskCore:
             return task.says
         return self._ask(task.question) if task.question else self._run_steps(task.steps)
 
+    def _tell(self, event: dict) -> None:
+        if self.progress is None:
+            return
+        try:
+            self.progress(event)
+        except Exception:  # a window that shows the steps never changes what runs
+            pass
+
     # --- skills ------------------------------------------------------------------------------------
 
     def _stopped(self) -> bool:
@@ -176,13 +189,16 @@ class TaskCore:
     def _run_steps(self, steps: tuple[Step, ...], ready: dict | None = None) -> str:
         """ready: {step number: (job id, approval)} for steps already decided, as in a plan whose card you answered."""
         said = []
+        self._tell({"kind": "steps", "steps": [{"action": step.action, "label": label(step)} for step in steps]})
         for number, step in enumerate(steps):
             left = len(steps) - number
             if number and self._stopped():
                 said.append(f"Stopped: the other {left} weren't done." if left > 1 else "Stopped: the last one wasn't done.")
                 break
             job, granted = (ready or {}).get(number, (None, None))
+            self._tell({"kind": "step", "number": number + 1, "state": "running", "text": ""})
             done, text = self._run_step(step, job, granted)
+            self._tell({"kind": "step", "number": number + 1, "state": "done" if done else "not done", "text": text})
             said.append(text)
             if not done:
                 left -= 1
@@ -241,6 +257,7 @@ class TaskCore:
     # --- a free-form order: a plan of known skills -------------------------------------------------------
 
     def _plan(self, order: str) -> str:
+        self._tell({"kind": "thinking"})
         ask = secrets.token_hex(8)
         outcome = self._run(Action("brain.plan", {"order": order, "ask": ask, "source": self.source}), None, ANSWER_SECONDS)
         if outcome != "finished":
@@ -306,6 +323,7 @@ class TaskCore:
     # --- questions ---------------------------------------------------------------------------------
 
     def _ask(self, question: str) -> str:
+        self._tell({"kind": "thinking"})
         ask = secrets.token_hex(8)
         outcome = self._run(Action("brain.ask", {"question": question, "ask": ask, "source": self.source}), None, ANSWER_SECONDS)
         if outcome != "finished":
@@ -357,6 +375,21 @@ class TaskCore:
         except channel.ChannelError:
             return "refused: Guardian did not answer"
         return outcome
+
+
+LABELS = {
+    "system.restart": "restart the PC", "system.shutdown": "shut down the PC", "system.sleep": "put the PC to sleep",
+    "system.wifi": "Wi-Fi", "task.undo": "undo the last change", "task.plan": "keep the plan in Guardian's log",
+    "web.search_private": "search Google (personal words)",
+}
+
+
+def label(step: Step) -> str:
+    """A step in a few words, for a window that shows the steps. Details are data, shown as they are."""
+    if step.action in LABELS:
+        extra = step.details.get("setting", "")
+        return f"{LABELS[step.action]} {extra}".strip()
+    return planner.describe(step.action, step.details)
 
 
 def _searched_privately(step: Step) -> Step:

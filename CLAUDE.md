@@ -8,13 +8,14 @@ Kairu's brain and Mission Cards (Phase B: the Model Gateway, free cloud AI, the 
 Live web research (stage R1: search and page reads as Guardian actions, page text as quoted data): RESEARCH.md.
 The Kairu bar and task core (Sprint Days 1 and 4: typed orders, PC, file and web skills, free-form plans, each step decided by Guardian): BAR.md.
 Kairu's light voice (Sprint Day 2: the small offline model, "Kairu" and Ctrl+Alt+V, spoken orders through the task core): VOICE.md.
+The Kairu App workspace (W1: projects and missions in one window, orders through the task core, Guardian's card): WORKSPACE.md.
 
 ## The plan (locked 28 Oct 2026)
 
-- The governing plan is `Kairu - Staged Implementation Plan v1.8.md` (3 Nov 2026, with the 4-day sprint; v1.7 and older are superseded),
+- The governing plan is `Kairu - Staged Implementation Plan v1.9.md` (11 Nov 2026, with the Kairu App workspace W1; v1.8 and older are superseded),
   built on the approved `Kairu - Master Plan v2.0.md` and `Kairu - App Master Plan v2.0.md` (Phases P, E and D).
   Decisions are in `Kairu - Architecture Decision Records.md`.
-  Order of authority: accepted ADRs, then Plan v1.8, then the two master plans, then the older documents.
+  Order of authority: accepted ADRs, then Plan v1.9, then the two master plans, then the older documents.
 - Build only the phase or part the owner approved with GO. Do not change the plan, an ADR or the
   build order without the owner's approval; propose the change instead.
 
@@ -66,4 +67,9 @@ Kairu's light voice (Sprint Day 2: the small offline model, "Kairu" and Ctrl+Alt
   program; never the GPL piper-tts package. Every spoken answer follows Tenmin (kairu/brain/tenmin.py: answer first and short,
   exactly one follow-up question); finished tasks stay quiet. The voice stays under 200 MB at rest and 400 MB while speaking.
   Voice tests use recorded sounds (KAIRU_TEST_MIC, KAIRU_TEST_VOICE), never a mic, and play nothing aloud.
+- The workspace (kairu/workspace/) holds no authority, like the bar: every order goes to the task core, and no code in the server
+  or its page fills or presses the card's "yes" and PIN boxes; what was typed goes to GuardianClient.approve and is forgotten. The
+  server listens on 127.0.0.1 only and answers the API only with this start's key and its own Host. The page shows data as text,
+  never markup, under a strict CSP. Projects, missions and messages stay in data/workspace.db, never in the audit log. Standard
+  library only; tests never open a window (KAIRU_TEST_PC).
 - Run the checks before pushing: `python tools/check_guardian.py` (Windows: `py -3.12 tools\check_guardian.py`).

@@ -1,9 +1,9 @@
 # Kairu — Architecture Decision Records
 
-Register updated Nov 3, 2026 (ADR-029 accepted) · @saitej
+Register updated Nov 11, 2026 (ADR-030 accepted) · @saitej
 
 This is the central record of Kairu's design decisions. An accepted ADR overrides the other
-documents until they are updated (order of authority: *Staged Implementation Plan v1.8*, section 1).
+documents until they are updated (order of authority: *Staged Implementation Plan v1.9*, section 1).
 New decisions get the next number; an ADR is never edited to mean something else — it is
 superseded by a new one.
 
@@ -44,6 +44,7 @@ superseded by a new one.
 | ADR-027 | Phase B as built: the providers (Cloudflare replaces Cerebras), the policy's `private` key, the "ask" message, approvals for personal data, how missions go on | **Accepted** 2 Nov 2026 (proposed 29 Oct) |
 | ADR-028 | Kairu App Master Plan v2.0: Phase P (PC Control) next, voice after the RAM upgrade, the phone app after both; decisions K-1 to K-8 | **Accepted** 3 Nov 2026 |
 | ADR-029 | The 4-day sprint (4–7 Nov): PC0 + PC1, light voice before the RAM upgrade, a first phone app, files and web | **Accepted** 3 Nov 2026 |
+| ADR-030 | The Kairu App workspace (W1) next; Clone and Shadow are two things; the owner's new feature list | **Accepted** 11 Nov 2026 |
 
 The full wording of ADR-000 to ADR-011 (19 Oct 2026) is in the appendix. ADR-012's full wording is
 in the live register in Claude Docs; its decision was: The Agency personas as development-time
@@ -359,6 +360,34 @@ Day 4 files, web, simple free-form orders and the end-to-end test.
 4. **Nothing in Guardian changes.** What the sprint leaves out returns to its phase in v1.7's order afterwards.
 
 **Why.** The owner wants to use Kairu on the PC and the phone, doing what they say, within the week's usage.
+
+## ADR-030 — The Kairu App workspace; Clone and Shadow
+
+**Decision (owner, 11 Nov 2026: "start building the whole Kairu app … at the left side we can see all the projects, like
+Claude").** As in *Staged Implementation Plan v1.9*, sections 4b to 4d:
+
+1. **W1, the Kairu App workspace, is built next**: one home window, inspired by Claude's app, with projects and missions on
+   the left, the open mission in the middle, and live steps and Guardian's approval card on the right. It is its own
+   program, like the bar, and holds no authority: every order goes through the task core, so Guardian decides every step.
+2. **Standard library only.** A web server on 127.0.0.1 only, a new random key for every start that every request must carry,
+   and the page opened as an app window in the installed Chrome or Edge with a profile folder of its own. This replaces
+   the App Master Plan's idea of a separate desktop toolkit (no Tauri, Electron or pywebview: no new dependency, low RAM).
+3. **The `yes` and PIN boxes are filled only by the owner's typing**, as in the bar; the page's code never fills them or
+   presses their buttons, and a test reads the code to check. A card nobody answers ends as a refusal.
+4. **Workspace data stays on the PC**: projects, missions and messages in `data/workspace.db`, readable by the owner only on
+   Linux, never in the audit log, never sent. Nothing in it is a permission.
+5. **A Clone is a permanent teammate** on another of the owner's PCs: it and Main Kairu split one project, equally or not,
+   and talk to each other to finish it. **A Shadow is a temporary helper** on a friend's PC that comes back when the work
+   is done or at once when called (ADR-020 still governs Shadows). Whether a Shadow may keep working with the owner's PC
+   off is open (A or B, Plan v1.9 section 4c).
+6. **The owner's new feature list** (Plan v1.9 section 4d) is recorded for later phases; each gets its own plan and tiers.
+   On calls Kairu says "I'm Kairu", says it is the owner's assistant and an AI when asked, and never pretends to be the
+   owner (ADR-023: impersonating the owner is Critical).
+
+**Why.** The owner wants one place to see and run all of Kairu's work, like Claude's app, before Clones and Shadows.
+
+**Consequences.** *Staged Implementation Plan v1.9* replaces v1.8 (kept, marked superseded). No Guardian rule changes and
+no new policy action: the workspace uses the bar's skills through the task core.
 
 ---
 

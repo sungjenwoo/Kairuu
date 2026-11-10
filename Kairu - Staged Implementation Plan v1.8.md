@@ -2,6 +2,9 @@
 
 Nov 3, 2026 · @saitej
 
+> **Superseded on 11 Nov 2026 by *Kairu - Staged Implementation Plan v1.9* (ADR-030).** Kept for its
+> history; v1.9 governs. The text below is unchanged.
+
 > **This is Kairu's governing build plan.** v1.8 adds the owner's **4-day sprint (4–7 Nov 2026, ADR-029)**,
 > section 4a: a working first Kairu on the PC and the phone. The sprint takes the first parts of Phases P, E and D
 > early; everything left out returns to its phase afterwards, in v1.7's order. Everything else is as in v1.7, which
