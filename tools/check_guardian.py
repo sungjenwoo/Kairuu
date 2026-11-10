@@ -1,4 +1,4 @@
-"""One command to install Kairu (Guardian, protection, Kairu Link, the brain, research, the bar) and run all its tests, with a short summary.
+"""One command to install Kairu (Guardian, protection, Kairu Link, the brain, research, the bar, the voice) and run all its tests, with a short summary.
 
 On Windows (PowerShell or Command Prompt), in the project folder:
     py -3.12 tools\\check_guardian.py
@@ -6,8 +6,9 @@ On Linux:
     python3.12 tools/check_guardian.py
 
 It makes a private Python environment in .venv-guardian (first run only), installs Kairu and its
-packages from PyPI into it (PyYAML, argon2-cffi, PyNaCl, segno, ddgs, pytest), runs every Guardian test,
-and prints the summary. The full test output goes to guardian-check-report.txt.
+packages from PyPI into it (PyYAML, argon2-cffi, PyNaCl, segno, ddgs, vosk, faster-whisper, pytest), sets up the small voice
+model in data/voice/ if it is not there yet (VOICE.md), runs every Guardian test, and prints the summary. The full
+test output goes to guardian-check-report.txt. The voice tests use recorded sounds, never your microphone.
 
 During the run, some tests press Ctrl+Alt+K for you (Windows only). Do not type until it finishes.
 If your own Guardian is running, the check ends it for the tests and starts it again afterwards; so too your Kairu bar,
@@ -56,12 +57,13 @@ def main() -> int:
             print("FAILED\n" + made.stderr)
             return 1
         print("done")
-    step("Installing Kairu, PyYAML, argon2-cffi, PyNaCl, segno, ddgs and pytest")
+    step("Installing Kairu, PyYAML, argon2-cffi, PyNaCl, segno, ddgs, vosk, faster-whisper and pytest")
     installed = run([venv_python(), "-m", "pip", "install", "--disable-pip-version-check", "-q", "-e", ".[test]"])
     if installed.returncode:
         print("FAILED\n" + installed.stdout + installed.stderr)
         return 1
     print("done")
+    set_up_the_voice_model()
 
     paused = pause_your_guardian()
     if paused is None:
@@ -84,6 +86,25 @@ def main() -> int:
         restart_your_bar(bar)
     REPORT.write_text(f"{platform.platform()}\n\n{tests.stdout}\n{tests.stderr}", encoding="utf-8")
     return summarize(results, tests.returncode)
+
+
+VOICE_MODEL = ("import sys; from kairu.voice import models; from pathlib import Path\n"
+               "quiet, data = (lambda text: None), Path('data')\n"
+               "try:\n"
+               "    models.setup(data, models.DEFAULT, say=quiet)\n"
+               "    if sys.platform == 'win32':\n"
+               "        models.setup_piper(data, say=quiet); models.setup_voice(data, models.DEFAULT_VOICE, say=quiet)\n"
+               "    print('ready')\n"
+               "except models.SetupError as error: print(f'not set up: {error}')")
+
+
+def set_up_the_voice_model() -> None:
+    """The voice tests hear recorded sounds with the real small model, and on Windows measure the real Piper voice, from this
+    folder's data/voice/ (as `kairu voice setup` puts them there): downloaded once from alphacephei.com, github.com/rhasspy/piper
+    and huggingface.co/rhasspy/piper-voices, each SHA-256 checked. They never go into the repository."""
+    step("The voice model, and on Windows Piper and one voice, for the voice tests (once, about 135 MiB)")
+    answer = run([venv_python(), "-c", VOICE_MODEL]).stdout.strip() or "not set up: the check could not run"
+    print(answer if answer.startswith("not set up") else f"{answer}, SHA-256 checked")
 
 
 def pause_your_guardian() -> bool | None:
@@ -160,8 +181,9 @@ def summarize(results: Path, exit_code: int) -> int:
             hotkey = outcome
         output = case.findtext("system-out") or ""
         timings += [line.strip() for line in output.splitlines()
-                    if re.search(r"(halted|gone) in|halted \d|reply in|answer in", line)]
-        memory += [line.strip() for line in output.splitlines() if "Guardian program memory" in line]
+                    if re.search(r"(halted|gone) in|halted \d|reply in|answer in|heard \d", line)]
+        memory += [line.strip() for line in output.splitlines()
+                   if "Guardian program memory" in line or "Voice process memory" in line or "with voice on" in line]
 
     ok = exit_code == 0 and not failed
     print(f"\n  Result: {'PASSED' if ok else 'FAILED'}   {len(passed)} passed, {len(failed)} failed, {len(skipped)} skipped")

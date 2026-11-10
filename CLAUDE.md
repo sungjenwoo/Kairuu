@@ -7,6 +7,7 @@ Kairu Gate & Link and Mission Mode (Phase C: the phone's messages are requests o
 Kairu's brain and Mission Cards (Phase B: the Model Gateway, free cloud AI, the privacy filter): BRAIN.md.
 Live web research (stage R1: search and page reads as Guardian actions, page text as quoted data): RESEARCH.md.
 The Kairu bar and task core (Sprint Day 1: typed orders, PC skills, each step decided by Guardian): BAR.md.
+Kairu's light voice (Sprint Day 2: the small offline model, "Kairu" and Ctrl+Alt+V, spoken orders through the task core): VOICE.md.
 
 ## The plan (locked 28 Oct 2026)
 
@@ -56,4 +57,13 @@ The Kairu bar and task core (Sprint Day 1: typed orders, PC skills, each step de
   No code fills or presses the bar's "yes" and PIN boxes. A skill missing from policy.yaml or Critical is refused at load. Window
   titles, file names and page text are data. tasks.work_folder is supplied by Guardian and only the owner changes it. Tests of the
   skills run on the pretend PC (KAIRU_TEST_PC), so they never close an app or restart the PC.
+- The voice (kairu/voice/, kairu/bar/voice.py) holds no authority: every spoken order goes to the task core and Guardian like a
+  typed one, and voice can never approve (High needs "yes" and the PIN typed in the bar's card; a spoken yes or PIN is never an
+  order). The mic is off at every start, stop, lock and sleep, and only the owner's own click or Ctrl+Alt+V switches it on; the
+  listener opens the microphone only for the bar's session token. No sound is ever written to disk; no sound or transcript leaves
+  the PC or reaches the audit log (hashes only). The model, Piper and its voices come only from `kairu voice setup` (official
+  sources, SHA-256 pinned), never a Kairu action, and are never committed. Piper is the MIT rhasspy/piper build run as a separate
+  program; never the GPL piper-tts package. Every spoken answer follows Tenmin (kairu/brain/tenmin.py: answer first and short,
+  exactly one follow-up question); finished tasks stay quiet. The voice stays under 200 MB at rest and 400 MB while speaking.
+  Voice tests use recorded sounds (KAIRU_TEST_MIC, KAIRU_TEST_VOICE), never a mic, and play nothing aloud.
 - Run the checks before pushing: `python tools/check_guardian.py` (Windows: `py -3.12 tools\check_guardian.py`).

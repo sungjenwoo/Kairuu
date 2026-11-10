@@ -44,12 +44,14 @@ actions:
     tier: Low
     read_only: true
     feature: voice
-    description: Turn your speech into text on this PC
+    private: true
+    description: Turn your speech into text on this PC, with the small offline model; only after you switch the mic on in the Kairu bar
   voice.speak:
     tier: Low
     read_only: true
     feature: voice
-    description: Read an answer aloud on this PC
+    private: true
+    description: Read an answer aloud on this PC, in Windows' own voice
 
   # Low: Guardian protection (Phase J). The monitors see and report; they cannot act or approve.
   protect.watch:

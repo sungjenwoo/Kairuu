@@ -144,7 +144,7 @@ window, and the gate had stopped waiting for another before it was typed.)
   which leads to standby.
 - **Apps installed as Store packages** with no shortcut or App Path, such as Camera, can't be opened yet.
 - **Bringing a window to the front** can be refused by Windows when you are typing somewhere else.
-- **Bluetooth, files beyond rename, the browser, voice and the phone** come on later days of the sprint.
+- **Bluetooth, files beyond rename, the browser and the phone** come on later days of the sprint. The voice came on Day 2 (VOICE.md): the bar has a mic button when voice is on.
 - **The bar is plain Tkinter** (K-1), and it isn't scaled for high-DPI screens, so Windows scales it.
 
 ## Files

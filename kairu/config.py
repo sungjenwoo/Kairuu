@@ -23,6 +23,13 @@ tasks.work_folder (BAR.md): the only folder Kairu's file skills may touch. Defau
 on first use. Guardian hands it to them itself, so a request can never set it; only you change it, here, and restart Guardian.
 tasks.bar_key: the letter for Ctrl+Alt+letter that shows and hides the Kairu bar, if another program holds Ctrl+Alt+Space.
 It can never be K, Guardian's emergency stop.
+
+voice (VOICE.md): enabled switches speech in and out on; voice.engine is how Kairu hears you: whisper-base.en (the default;
+plain "whisper" means it too), whisper-tiny.en (smaller, hears you less well) or vosk (the small Vosk model, kept as the
+fallback); voice.model is the Vosk model when the engine is vosk
+(small-en-us or small-en-in); `kairu voice setup` downloads the engine's model; voice.key is the letter for Ctrl+Alt+letter that starts
+listening (V; never K, and not the bar's own letter); voice.voice is the Piper voice Kairu answers in (one of 16:
+VOICE.md lists them; the gate test lets you hear each and pick).
 """
 
 import os
@@ -38,6 +45,12 @@ FEATURES = ("voice", "research")
 DEFAULT_RELAY = "https://ntfy.sh"
 RELAY = re.compile(r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*")  # scheme, host, port, path; nothing else
 PROVIDER_NAMES = ("groq", "cloudflare", "openrouter")  # kairu/brain/providers.py describes each
+VOICE_ENGINES = ("whisper-base.en", "whisper-tiny.en", "vosk")  # kairu/voice/models.py ENGINES, the same; the first is the default
+VOICE_ENGINE_NAMES = {"whisper": "whisper-base.en"}  # what "whisper" alone means (the default since 10 Nov 2026; tiny.en before)
+VOICE_MODELS = ("small-en-us", "small-en-in")  # kairu/voice/models.py describes each; the first is the default
+VOICE_VOICES = ("indian-svbi", "uk-jenny", "us-hfc-female", "indian-tni", "indian-asi", "indian-rrbi", "us-kristin", "us-ryan",
+                "us-joe", "uk-alba", "uk-cori", "uk-northern-male", "us-libritts-1093", "us-libritts-3905", "us-libritts-6694",
+                "us-libritts-3490")  # Piper's voices in kairu/voice/models.py; the first is the default
 MODEL = re.compile(r"[A-Za-z0-9@._:/-]{1,100}")
 MISSION_LIMITS = {  # setting -> (default, lowest, highest)
     "max_hours": (4, 0.001, 12),
@@ -73,6 +86,10 @@ class Config:
     brain_models: tuple[tuple[str, str], ...] = ()
     tasks_work_folder: Path | None = None  # None: Kairu-files in your user folder
     bar_key: str = "Space"
+    voice_model: str = "small-en-us"
+    voice_engine: str = "whisper-base.en"
+    voice_key: str = "V"
+    voice_voice: str = "indian-svbi"
 
     @property
     def work_folder(self) -> Path:
@@ -161,8 +178,31 @@ def load(path: Path | None = None) -> Config:
         mission_max_celsius=limits["max_celsius"],
         tasks_work_folder=_work_folder(path, raw.get("tasks")),
         bar_key=_bar_key(path, raw.get("tasks")),
+        **_voice(path, raw.get("voice"), _bar_key(path, raw.get("tasks"))),
         **brain,
     )
+
+
+def _voice(path, section, bar_key: str) -> dict:
+    section = section or {}
+    if set(section) - {"enabled", "engine", "model", "key", "voice"}:
+        raise ConfigError(f"{path}: voice takes only enabled, engine, model, key and voice")
+    engine = section.get("engine", VOICE_ENGINES[0])
+    engine = VOICE_ENGINE_NAMES.get(engine, engine) if isinstance(engine, str) else engine
+    if engine not in VOICE_ENGINES:
+        raise ConfigError(f"{path}: voice.engine must be one of {', '.join(VOICE_ENGINES)}")
+    model = section.get("model", VOICE_MODELS[0])
+    if model not in VOICE_MODELS:
+        raise ConfigError(f"{path}: voice.model must be one of {', '.join(VOICE_MODELS)}")
+    key = section.get("key", "V")
+    if not (isinstance(key, str) and re.fullmatch(r"[A-JL-Za-jl-z]", key)):
+        raise ConfigError(f"{path}: voice.key must be one letter, not K (Ctrl+Alt+K is the emergency stop)")
+    if key.upper() == bar_key.upper():
+        raise ConfigError(f"{path}: voice.key and tasks.bar_key must be different letters")
+    voice = section.get("voice", VOICE_VOICES[0])
+    if voice not in VOICE_VOICES:
+        raise ConfigError(f"{path}: voice.voice must be one of {', '.join(VOICE_VOICES)}")
+    return {"voice_model": model, "voice_engine": engine, "voice_key": key.upper(), "voice_voice": voice}
 
 
 def _bar_key(path, section) -> str:

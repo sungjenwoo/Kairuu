@@ -1,0 +1,311 @@
+"""The bar's side of the light voice (Sprint Day 2, VOICE.md): the mic switch, the voice link, orders, and answers aloud.
+
+The mic is off when the bar starts, and so after every restart and sign-in. Only your own click on the mic button, or your
+own Ctrl+Alt+V, switches it on: mic_button() and listen_key() are called by the window's button and the hotkey, and nothing
+else in Kairu calls them (a test reads the code to check). No spoken order, Kairu action, phone message, web page or test
+switch can turn it on: the listener (voice.listen) hears nothing unless this bar accepts its session token, and the bar
+makes a token only when you switch the mic on. The mic goes off on an emergency stop, when the PC locks or sleeps, when
+Guardian ends the listener, and when you click the button again.
+
+Each order you say goes to the same task core as a typed one (kairu/tasks/core.py), one at a time and in order, while you
+keep talking; Guardian decides each step. A High step still opens the bar's card, and only your typed "yes" and PIN can
+answer it: orders said while a card is open are dropped, and a spoken "yes" or PIN is never an order. Kairu speaks Tenmin's
+way (kairu/brain/tenmin.py): only to answer a question or to ask one, the answer first and short, then exactly one short
+follow-up question; a finished task stays quiet, a line in the bar. It speaks with voice.speak, only when you are not
+speaking; the mic is paused meanwhile, so Kairu never hears itself.
+
+Nothing here decides or approves anything, and nothing here writes words or sound anywhere.
+"""
+
+import queue
+import re
+import secrets
+import threading
+import time
+
+from kairu import channel
+from kairu.brain import tenmin
+from kairu.guardian import Action, Refused
+from kairu.tasks import core as task_core
+from kairu.voice import link
+
+GREETING = "Go ahead, I'm listening."
+WELCOME = "You're welcome."
+NO_VOICE_APPROVALS = "Type it in the card: I never take a yes or a PIN by voice."
+START_SECONDS = 20  # the listener must reach the bar within this (Python, the model, the mic)
+SPEAK_SECONDS = 20
+QUIET_BEFORE_SPEAKING = 0.6  # you have been silent this long
+ECHO_TAIL = 0.4  # the mic stays paused this long after Kairu has spoken, for the last sound in the room
+NOT_CAUGHT = "Sorry, I didn't catch that. Could you say it again?"
+QUESTION = re.compile(r"(?:what|who|whom|whose|when|where|why|how|which|is|are|was|were|am|can|could|would|will|should|shall|do|"
+                      r"does|did|has|have|had|tell|search|find|look|explain|define|give|show|say|translate|calculate|check)\b")
+NOT_AN_ANSWER = re.compile(r"(?:Not sent|Guardian refused|Guardian is not running|Your question|I couldn't answer|Safe Mode|"
+                           r"Something went wrong)\b")  # shown in the bar, never spoken: Kairu speaks to answer or to ask
+
+
+class VoiceControl:
+    """The mic switch and everything the voice does in the bar. ui gives say, heard, show, mic_shown and card_open."""
+
+    def __init__(self, cfg, client, core, ui):
+        self.cfg, self.client, self.core, self.ui = cfg, client, core, ui
+        self.state = "off"  # off, starting, on
+        self.session = False
+        self.paused = False
+        self.talking = False
+        self.working = False  # an order or an answer is in hand
+        self._token: str | None = None
+        self._run: int | None = None
+        self._want_session = False
+        self._end = False
+        self._last_talk = 0.0
+        self._lock = threading.Lock()
+        self._orders: queue.SimpleQueue = queue.SimpleQueue()
+        self._closed = threading.Event()
+        self.server = link.Server(cfg.data_dir)
+        self._threads = [threading.Thread(target=self._serve, name="kairu-voice-link", daemon=True),
+                         threading.Thread(target=self._work, name="kairu-voice-orders", daemon=True)]
+        for thread in self._threads:
+            thread.start()
+
+    # --- your own click and keystroke -----------------------------------------------------------------
+
+    def mic_button(self) -> None:
+        """The mic button: on (and listening at once), or off."""
+        if self.state == "off":
+            self._switch_on()
+        else:
+            self.mic_off("Mic off.")
+
+    def listen_key(self) -> None:
+        """Ctrl+Alt+V: start listening now, without "Kairu", switching the mic on if it is off."""
+        if self.state == "off":
+            self._switch_on()
+        else:
+            self._want_session = True
+            self.ui.show()
+
+    def _switch_on(self) -> None:
+        with self._lock:
+            if self.state != "off":
+                return
+            self.state, self._token, self._want_session, self._end = "starting", secrets.token_hex(16), True, False
+        self.ui.mic_shown(True)
+        self.ui.show()
+        self.ui.say("Starting the mic…")
+        starter = threading.Thread(target=self._start_listener, args=(self._token,), name="kairu-voice-start", daemon=True)
+        self._threads = [thread for thread in self._threads if thread.is_alive()] + [starter]  # close() waits for it too
+        starter.start()
+
+    def _start_listener(self, token: str) -> None:
+        try:
+            state = self.client.status()
+        except channel.ChannelError:
+            self._failed(task_core.NOT_RUNNING)
+            return
+        if state.get("mode") == "safe":
+            self._failed("Safe Mode: the mic stays off until you resume with `kairu resume`.")
+            return
+        try:
+            run = self.client.run(Action("voice.listen", {"session": token}))
+        except Refused as refusal:
+            self._failed(f"Mic off: Guardian refused voice.listen ({str(refusal).rstrip('.')}).")
+            return
+        self._run = run["run"]
+        deadline = time.monotonic() + START_SECONDS
+        while self.state == "starting" and self._token == token:
+            try:
+                ended = self.client.run_status(self._run)["outcome"]
+            except Refused:
+                ended = "failed"
+            if ended is not None and self.state == "starting":
+                self._failed("Mic off: the listener ended before it started; guardian.log says why.")
+                return
+            if time.monotonic() > deadline:
+                self.mic_off("Mic off: the listener did not start in time.")
+                return
+            time.sleep(0.2)
+
+    def _failed(self, why: str) -> None:
+        with self._lock:
+            self.state, self._token = "off", None
+        self.ui.mic_shown(False)
+        self.ui.say(why)
+
+    def mic_off(self, why: str = "Mic off.") -> None:
+        """Off now: the listener is ended by Guardian, with the microphone it holds. Also on lock, sleep and every stop."""
+        with self._lock:
+            was, run = self.state, self._run
+            self.state, self._token, self._run, self.session, self._end = "off", None, None, False, True
+        self.paused = False
+        self.ui.mic_shown(False)
+        self.ui.heard("")
+        if was != "off":
+            self.ui.say(why)
+        if run is not None:
+            try:
+                self.client.end(run)
+            except Refused:
+                pass  # it has ended already
+
+    # --- the voice link ---------------------------------------------------------------------------------
+
+    def _serve(self) -> None:
+        while not self._closed.is_set():
+            line = self.server.accept()
+            if line is None:
+                continue
+            try:
+                self._converse(line)
+            except link.LinkError:
+                pass
+            finally:
+                line.close()
+                if self.state == "on":
+                    self._listener_gone()
+
+    def _converse(self, line) -> None:
+        hello = line.receive()
+        token = self._token
+        if not (token and self.state == "starting" and isinstance(hello.get("hello"), str)
+                and secrets.compare_digest(hello["hello"], token)):
+            line.last({"ok": False})
+            return
+        line.send({"ok": True})
+        while True:
+            message = line.receive()
+            if self._token != token:
+                line.last({"end": True})
+                return
+            for event in message.get("events") or []:
+                if isinstance(event, dict):
+                    self._event(event)
+            self.talking = bool(message.get("talking"))
+            if self.talking:
+                self._last_talk = time.monotonic()
+            self.session = bool(message.get("session"))
+            want, self._want_session = self._want_session, False
+            if self._end or self.state == "off":
+                line.last({"end": True})
+                return
+            line.send({"paused": self.paused, "session": want, "end": False})
+
+    def _listener_gone(self) -> None:
+        try:
+            safe = self.client.status().get("mode") == "safe"
+        except channel.ChannelError:
+            safe = False
+        self.mic_off("Stopped everything, and the mic is off. Safe Mode until `kairu resume`." if safe else "Mic off: the listener ended.")
+
+    def _event(self, event: dict) -> None:
+        if "ready" in event:
+            with self._lock:
+                if self.state == "starting":
+                    self.state = "on"
+            self.ui.say(f"Mic on. Say \"Kairu\", or press Ctrl+Alt+{self.cfg.voice_key}.")
+        elif "problem" in event:
+            self.ui.show()
+            if event.get("soft"):
+                self.ui.say(str(event["problem"]))
+            else:
+                self.mic_off(str(event["problem"]))
+        elif "heard" in event:
+            self.ui.heard(str(event["heard"]))
+        elif "wake" in event:
+            self.session = True
+            self.ui.show()
+            self.ui.say(GREETING)
+            if event.get("alone"):
+                self._orders.put(("greet", None))
+        elif "order" in event:
+            if self.ui.card_open():
+                self.ui.say(NO_VOICE_APPROVALS)
+                return
+            self._orders.put(("order", str(event["order"])))
+        elif "unclear" in event:
+            self._orders.put(("say", str(event["unclear"])))
+        elif "ignored" in event:
+            if self.ui.card_open():
+                self.ui.say(NO_VOICE_APPROVALS)
+        elif "thanks" in event:
+            self.session = False
+            self.ui.heard("")
+            self._orders.put(("say", WELCOME))
+        elif "quiet" in event:
+            self.session = False
+            self.ui.heard("")
+            self.ui.say(f"Quiet now. Say \"Kairu\", or press Ctrl+Alt+{self.cfg.voice_key}.")
+        elif "stop" in event:
+            self.ui.say("Stopped everything, and the mic is off. Safe Mode until `kairu resume`.")
+
+    # --- orders and answers, one at a time, in order ------------------------------------------------------
+
+    def _work(self) -> None:
+        while not self._closed.is_set():
+            try:
+                kind, text = self._orders.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            if self.state == "off":
+                continue
+            while self.ui.busy() and not self._closed.is_set():  # a typed order is in hand: one at a time, one card at a time
+                time.sleep(0.05)
+            self.working = True
+            try:
+                if kind == "greet":
+                    time.sleep(QUIET_BEFORE_SPEAKING)
+                    if not self.talking and self._orders.empty():
+                        self.speak(GREETING)
+                elif kind == "say":
+                    self.ui.say(text)
+                    self.speak(text)
+                else:
+                    self._order(text)
+            except Exception as error:  # the bar and the mic keep working; what runs belongs to Guardian
+                self.ui.say(f"Something went wrong with that order ({type(error).__name__}).")
+            finally:
+                self.working = False
+
+    def _order(self, text: str) -> None:
+        """Tenmin (kairu/brain/tenmin.py): a finished task stays quiet, a short line in the bar (K-7); Kairu speaks only to
+        answer a question, Tenmin's way, or to ask one."""
+        task = task_core.understand(text, getattr(self.core, "skills", ()))
+        if task.question and not task.steps and not QUESTION.match(text):
+            reply = NOT_CAUGHT  # neither a skill nor a question: never guessed at, and one short question back
+            self.ui.say(reply)
+            self.speak(reply)
+            return
+        self.ui.say("…")
+        reply = self.core.handle(text)
+        if self.state == "off":
+            return
+        self.ui.say(reply)
+        if task.question and not task.steps and not NOT_AN_ANSWER.match(reply):
+            self.speak(tenmin.spoken(reply, text))
+
+    def speak(self, line: str) -> None:
+        """Say one short line with voice.speak, when you are not speaking. The mic is paused meanwhile."""
+        if not line or self.state != "on":
+            return
+        deadline = time.monotonic() + 3
+        while (self.talking or time.monotonic() - self._last_talk < QUIET_BEFORE_SPEAKING) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.paused = True
+        try:
+            run = self.client.run(Action("voice.speak", {"text": line}))
+            ends = time.monotonic() + SPEAK_SECONDS
+            while self.client.run_status(run["run"])["outcome"] is None and time.monotonic() < ends:
+                time.sleep(0.05)
+        except Refused:
+            pass  # shown already; the voice is only a second way to say it
+        finally:
+            time.sleep(ECHO_TAIL)
+            self.paused = False
+
+    def close(self) -> None:
+        """The mic off, and every thread of the voice ended (they hold the task core, which holds the bar's card)."""
+        self.mic_off("Mic off.")
+        self._closed.set()
+        self.server.stop()
+        for thread in self._threads:
+            thread.join(5)
+        self.server.close()

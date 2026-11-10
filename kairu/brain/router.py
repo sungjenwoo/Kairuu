@@ -105,6 +105,7 @@ FOLLOW_WORDS = {  # a short reply made only of these words follows the answer be
     "and", "why", "how", "so", "explain", "in", "detail", "details", "elaborate", "really", "then", "about", "it",
     "that", "this", "him", "her", "them", "a", "bit", "little", "further", "simply", "simpler", "again", "what",
     "else", "do", "you", "mean", "is", "ahead", "of", "course",
+    "like", "teacher", "simple", "words", "child", "kid", "five", "easy", "plain",  # Explain Mode: "explain like a teacher"
 }
 FOLLOW_UP_START = re.compile(r"(?:and )?(?:what about|how about|what else|and then|tell me more about)\b", re.IGNORECASE)
 

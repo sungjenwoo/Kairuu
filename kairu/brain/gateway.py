@@ -38,7 +38,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
 from kairu import channel
-from kairu.brain import keys, privacy, router, rules
+from kairu.brain import keys, privacy, router, rules, tenmin
 from kairu.brain.providers import (PROVIDERS, Backstopped, KeyRefused, Limited, ProviderError, Unreachable, chat)
 from kairu.brain.store import BrainStore
 from kairu.brain.usage import clock
@@ -55,11 +55,7 @@ OFFER = re.compile(r"(?<=[.!?…])\s*(?=(?:Want|Would you like|Do you want|Shall
 
 SYSTEM = (
     "You are Kairu, a warm personal assistant who answers like a kind teacher: correct, short and easy to understand.\n"
-    "- First line: the answer itself, in one short sentence. For a question like \"who is ...\", give just the name "
-    "and role.\n"
-    "- Then, only if it helps, one short follow-up offer on its own line, as a question, like \"Want to know more "
-    "about ...?\"\n"
-    "- No lists, headings or long explanations unless the person asks for them.\n"
+    + tenmin.RULES + "\n"  # Tenmin (the owner's rule): kairu/brain/tenmin.py
     "- Do not mention your training data or knowledge date; Kairu adds that note itself.\n"
     "- You cannot do anything on the person's computer or phone, and you never say that you did.\n"
     "- If you are not sure, say so in a few words.\n"
@@ -201,7 +197,7 @@ class Gateway:
             result = self._send(self.messages(question, previous), names, NO_SEARCH, started, pinned=pinned)
             return self._noted(result, found.problem), []
         web = f"Question: {question}\n\n{evidence.text}"
-        system = SYSTEM + WEB_RULES.format(today=_today(self.now()))
+        system = SYSTEM + (tenmin.EXPLAIN if tenmin.explain_mode(question) else "") + WEB_RULES.format(today=_today(self.now()))
         before = self.messages("", previous)[1:-1]
         result = self._send([{"role": "system", "content": system}, *before, {"role": "user", "content": web}], names, "",
                             started, pinned=pinned)
@@ -240,7 +236,8 @@ class Gateway:
     @staticmethod
     def messages(question: str, previous: tuple[str, str] | None = None) -> list[dict]:
         before = [{"role": "user", "content": previous[0]}, {"role": "assistant", "content": previous[1]}] if previous else []
-        return [{"role": "system", "content": SYSTEM}, *before, {"role": "user", "content": question}]
+        system = SYSTEM + (tenmin.EXPLAIN if tenmin.explain_mode(question) else "")  # Explain Mode: simpler words, one example
+        return [{"role": "system", "content": system}, *before, {"role": "user", "content": question}]
 
     def first_ready(self) -> str:
         """The provider a question would go to now (for the approval screen), the first one set up, or ""."""
