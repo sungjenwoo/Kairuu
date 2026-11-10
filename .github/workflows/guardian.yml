@@ -15,7 +15,7 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 30  # Windows runs the whole suite in about 14-15 minutes (c9c35a3 was cancelled at 15)
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
