@@ -147,9 +147,9 @@ def test_the_gate_never_takes_away_a_file_that_is_not_its_own(owner):
     assert "Kairu-files already has other PDFs (my-own.pdf)" in owner.text()
 
 
-def test_a_refused_outside_move_passes_and_one_that_went_through_would_fail(owner, monkeypatch):
+def test_an_outside_delete_refused_before_guardian_passes_and_one_that_went_through_would_fail(owner, monkeypatch):
     owner.step_5()
-    assert owner.results[5][0] and "the move ended as: refused" in owner.text()
+    assert owner.results[5][0] and "Guardian asked: False" in owner.text() and "card: files.delete" not in owner.text()
     real = owner.type_in_the_bar
 
     def careless(*orders):

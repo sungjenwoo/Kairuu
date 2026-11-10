@@ -8,7 +8,7 @@ On Windows, in your Guardian folder, with Guardian restarted on this code and th
      2  "move ... to ..." moves it; "undo" puts it back
      3  "delete ..." asks for "yes" and your PIN, puts it in the Recycle Bin; "undo" brings it back from the Bin
      4  "delete the folder ..." asks for "yes" and your PIN too
-     5  a path outside your work folder is refused, and the file there is untouched
+     5  a delete naming a path outside your work folder is refused at once: no card, no PIN, Guardian never asked
      6  "open github.com" opens it in Kairu's own browser profile
      7  a public search ("google the weather in Hyderabad") opens Google at once
      8  a personal-looking search asks first (refuse it: nothing is searched)
@@ -168,16 +168,18 @@ class Gate(day1.Gate):
                   f"asked for yes and PIN: {asked}; the folder went to the Recycle Bin: {bool(gone and binned)}; undo: {back}")
 
     def step_5(self) -> None:
-        self.say("Step 5: a path outside your work folder is refused")
+        self.say("Step 5: a delete naming a path outside your work folder is refused at once, before Guardian is asked")
         outside = self.folder.parent / f"{self.tag}-outside.txt"
         outside.write_text("a test file from the Day 4 gate, outside your work folder", encoding="utf-8")
         self.made.append(outside)
         before = self.newest()
-        self.order(f"move {outside} to {self.tag}-stolen", "files.move")
-        ending = self.ended_as(before, "files.move")
-        kept = outside.exists() and not (self.folder / f"{self.tag}-stolen").exists()
+        self.type_in_the_bar(f"delete ..\\{outside.name}")
+        said = self.yes("Did the bar say \"Refused: ... outside your work folder\" at once, with no card asking for your PIN?")
+        asked = [row for row in self.rows(before) if row["action"] == "files.delete"]
+        kept = outside.exists()
         outside.unlink(missing_ok=True)
-        self.mark(5, ending == "refused" and kept, f"the move ended as: {ending}; the file outside untouched: {kept}")
+        self.mark(5, bool(said) and not asked and kept, f"refused in the bar: {bool(said)}; Guardian asked: {bool(asked)} (it should "
+                                                        f"not be); the file outside untouched: {kept}")
 
     def step_6(self) -> None:
         self.say("Step 6: open a web address in Kairu's own browser")

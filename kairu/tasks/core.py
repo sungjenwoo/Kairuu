@@ -18,9 +18,11 @@ this code as an order: only what you said does.
 """
 
 import json
+import os
 import re
 import secrets
 import time
+from pathlib import Path
 from dataclasses import dataclass, field
 
 from kairu import channel, policy
@@ -28,6 +30,7 @@ from kairu.brain import privacy, router
 from kairu.brain.store import BrainStore
 from kairu.client import GuardianClient
 from kairu.guardian import Action, Refused, Verdict
+from kairu.tasks import fence
 from kairu.tasks import plan as planner
 from kairu.tasks import skills as skill_list
 from kairu.tasks.store import TaskStore
@@ -49,6 +52,10 @@ PLAN_WORDS = re.compile(r"\b(?:files?|folders?|pdfs?|docs?|documents?|images?|ph
                         r"search)\b", re.IGNORECASE)
 NOT_FOR_A_PLAN = re.compile(r"[\\/:%$`&|<>]")  # a path, a variable or a command line is never sent to be planned
 BROWSERS = re.compile(r"(?:google )?chrome|(?:microsoft )?edge|(?:the |my )?(?:web )?browser", re.IGNORECASE)
+# The names the core checks with the work folder's fence before it asks Guardian anything, so a name outside it is refused at
+# once, with no PIN card. The skill's own fence, inside Guardian's action, still checks every name again. files.rename keeps
+# Sprint Day 1's way (refused by the skill, recorded by Guardian as "refused"): it is Medium, so it never asks for a PIN.
+FENCED = {"files.delete": ("name",), "files.move": ("name", "to")}
 SEARCH_THEN = re.compile(r"(?:search|look up|google)(?: for)? (?P<query>.+)", re.IGNORECASE)
 
 
@@ -184,7 +191,27 @@ class TaskCore:
                 break
         return " ".join(said)
 
+    def outside(self, step: Step) -> str:
+        """Why this step names something outside the work folder ("" if it doesn't): the fence, here, before Guardian is asked.
+
+        Only a quick refusal: it never allows anything. The skill's own fence decides inside Guardian's action, with the folder
+        Guardian supplies; this one uses the same config.yaml's tasks.work_folder and never makes the folder.
+        """
+        folder = Path(os.path.realpath(self.cfg.work_folder))
+        for key in FENCED.get(step.action, ()):
+            name = str(step.details.get(key, ""))
+            if key == "to" and name.strip().strip("/\\") in ("", "."):
+                continue  # the work folder itself
+            try:
+                fence.inside(folder, name.replace("*", "x").replace("?", "x"))  # a pattern is checked as a name it could fit
+            except fence.OutsideFolder as problem:
+                return f"Refused: {problem}."
+        return ""
+
     def _run_step(self, step: Step, job: str | None = None, granted=None) -> tuple[bool, str]:
+        refused = self.outside(step)
+        if refused:
+            return False, refused
         if step.warning and not self.confirmer(step.warning):
             return False, "Not done."
         step = _searched_privately(step)
@@ -234,6 +261,10 @@ class TaskCore:
 
     def _run_plan(self, steps: tuple[Step, ...]) -> str:
         """Guardian decides every step first; you see the plan; then it runs, with the High step's approval if it has one."""
+        for number, step in enumerate(steps, 1):
+            refused = self.outside(step)
+            if refused:
+                return f"Step {number} ({step.action}): {refused} Nothing ran."
         jobs = [secrets.token_hex(8) for _ in steps]
         decisions = [self.client.check(Action(step.action, {**step.details, "job": job})) for step, job in zip(steps, jobs)]
         for number, (step, decision) in enumerate(zip(steps, decisions), 1):

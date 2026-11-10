@@ -117,6 +117,12 @@ Guardian passes it to the file skills as a supplied argument, like `data_dir`, s
 you change it, by editing `config.yaml` and restarting Guardian; no Kairu action can. It does not reuse the folders Guardian's
 monitors watch, because monitors never act.
 
+**Refused before Guardian is asked.** For `files.delete` and `files.move` (and their steps in a plan), the task core checks
+every name with this same fence before it asks Guardian anything, so a name outside the work folder is refused at once, with
+no card and no PIN. That check only ever refuses; the skill's own fence, inside Guardian's action, still checks every name
+again, so a request that skips the core is refused there. `files.rename` keeps Sprint Day 1's way: it is Medium (never a PIN),
+reaches Guardian, and its refusal is recorded as `refused`.
+
 **The fence.** The real path is resolved first, and anything outside the folder is refused: `..`, symlinks and junctions that
 lead out, other drives. Names Windows would treat as something else (`CON`, a trailing dot) are refused too, and so is any
 name with `:` in it, on every system. So names are relative to the work folder: "rename a.txt to b.txt", not a whole

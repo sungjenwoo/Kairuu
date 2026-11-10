@@ -159,16 +159,59 @@ def test_a_wrong_pin_deletes_nothing(program_with_pin, owner, work):
     assert reply.startswith("Not done") and "PIN" in reply and (work / "a.txt").exists()
 
 
-def test_a_path_outside_the_work_folder_is_refused_and_recorded_as_refused(program_with_pin, owner, work, tmp_path):
+def asked_guardian(program, action):
+    return [row for row in audit.tail(Store(program.data_dir), 3000) if row["action"] == action]
+
+
+def test_a_move_outside_the_work_folder_is_refused_at_once_before_guardian_is_asked(program_with_pin, owner, work, tmp_path):
     outside = tmp_path / "outside.txt"
     outside.write_text("not yours")
     core = core_for(program_with_pin, owner)
-    assert core.handle(f"move {outside} to notes").startswith("Refused:")
-    assert core.handle("move ../outside.txt to notes").startswith("Refused:")
-    assert outside.read_text() == "not yours" and not (work / "notes").exists()
-    ends = [row["decision"] for row in audit.tail(Store(program_with_pin.data_dir), 50, kind="run")
-            if row["action"] == "files.move" and row["decision"] != "started"]
-    assert ends and set(ends) == {"refused"}
+    for order in (f"move {outside} to notes", "move ../outside.txt to notes", "move ../*.txt to notes", "move a.txt to ../notes",
+                  "move a.txt to C:/notes"):
+        assert core.handle(order).startswith("Refused:"), order
+    assert outside.read_text() == "not yours" and not (work / "notes").exists() and not (tmp_path / "notes").exists()
+    assert asked_guardian(program_with_pin, "files.move") == []
+
+
+@pytest.mark.parametrize("name", ["../outside.txt", "OUTSIDE", "C:/Windows/win.ini", "..\\outside.txt", "notes/../../outside.txt"])
+def test_a_delete_outside_the_work_folder_is_refused_at_once_with_no_pin_card(program_with_pin, owner, work, tmp_path, name):
+    outside = tmp_path / "outside.txt"
+    outside.write_text("not yours")
+    order = f"delete {outside}" if name == "OUTSIDE" else f"delete {name}"
+    started = time.monotonic()
+    reply = core_for(program_with_pin, owner).handle(order)
+    assert reply.startswith("Refused:") and "outside your work folder" in reply and time.monotonic() - started < 2
+    assert owner.cards == [] and asked_guardian(program_with_pin, "files.delete") == []  # no card, no PIN, Guardian never asked
+    assert outside.read_text() == "not yours"
+
+
+def test_a_delete_inside_the_work_folder_still_asks_for_the_pin(program_with_pin, owner, work):
+    make(work, "notes/a.txt")
+    owner.yes = False
+    assert core_for(program_with_pin, owner).handle("delete notes/a.txt") == "Not done: you refused it."
+    assert [card.action.name for card in owner.cards] == ["files.delete"] and (work / "notes" / "a.txt").exists()
+
+
+def test_the_skills_own_fence_still_refuses_a_request_that_skips_the_core(program_with_pin, work, tmp_path):
+    outside = tmp_path / "outside.txt"
+    outside.write_text("not yours")
+    run = program_with_pin.client.run(Action("files.move", {"job": "e" * 16, "name": "../outside.txt", "to": "notes"}))
+    wait_for(lambda: program_with_pin.client.run_status(run["run"])["outcome"] is not None, timeout=20)
+    assert program_with_pin.client.run_status(run["run"])["outcome"] == "refused" and outside.read_text() == "not yours"
+    action = Action("files.delete", {"job": "f" * 16, "name": "../outside.txt"})
+    granted = program_with_pin.client.approve(program_with_pin.client.check(action).request_id, "yes", PIN)
+    run = program_with_pin.client.run(action, granted)
+    wait_for(lambda: program_with_pin.client.run_status(run["run"])["outcome"] is not None, timeout=20)
+    assert program_with_pin.client.run_status(run["run"])["outcome"] == "refused" and outside.read_text() == "not yours"
+
+
+def test_an_outside_rename_keeps_sprint_day_1s_way(program_with_pin, owner, work, tmp_path):
+    """files.rename is Medium (no PIN): it still reaches Guardian, and the skill's fence refuses it, recorded as refused."""
+    (tmp_path / "outside.txt").write_text("not yours")
+    assert core_for(program_with_pin, owner).handle("rename ../outside.txt to stolen.txt").startswith("Refused:")
+    ends = [row["decision"] for row in runs(program_with_pin.data_dir, "refused") if row["action"] == "files.rename"]
+    assert ends == ["refused"] and owner.cards == []
 
 
 def test_a_request_can_never_point_a_file_skill_at_another_folder(program_with_pin, tmp_path):
@@ -330,8 +373,18 @@ def test_a_plan_cannot_leave_the_work_folder(program_with_pin, owner, providers,
     outside.write_text("not yours")
     providers.answers["groq"] = json.dumps({"steps": [{"action": "files.move", "details": {"name": "../outside.pdf", "to": "pdfs"}}]})
     reply = core_for(program_with_pin, owner).handle(ORDER)
-    assert "Refused" in reply or "Not moved" in reply
+    assert reply.startswith("Step 1 (files.move): Refused:") and reply.endswith("Nothing ran.")
+    assert owner.confirmed == [] and owner.plans == [] and asked_guardian(program_with_pin, "files.move") == []
     assert outside.read_text() == "not yours" and not (work / "pdfs").exists()
+
+
+def test_a_plan_with_a_delete_outside_never_shows_a_pin_card(program_with_pin, owner, providers, work, tmp_path):
+    (tmp_path / "outside.txt").write_text("not yours")
+    providers.answers["groq"] = json.dumps({"steps": [{"action": "files.find", "details": {"what": "*.txt", "when": ""}},
+                                                      {"action": "files.delete", "details": {"name": "../outside.txt"}}]})
+    reply = core_for(program_with_pin, owner).handle("clean up the old file in my work folder")
+    assert reply.startswith("Step 2 (files.delete): Refused:") and owner.plans == [] and owner.cards == []
+    assert asked_guardian(program_with_pin, "files.delete") == [] and (tmp_path / "outside.txt").exists()
 
 
 def test_a_plan_with_a_high_step_asks_once_for_yes_and_the_pin_before_anything_runs(program_with_pin, owner, providers, work):
