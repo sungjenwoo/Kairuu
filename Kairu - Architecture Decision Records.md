@@ -1,6 +1,6 @@
 # Kairu — Architecture Decision Records
 
-Register updated Nov 11, 2026 (ADR-030 to ADR-033 accepted) · @saitej
+Register updated Nov 11, 2026 (ADR-030 to ADR-034 accepted) · @saitej
 
 This is the central record of Kairu's design decisions. An accepted ADR overrides the other
 documents until they are updated (order of authority: *Staged Implementation Plan v1.9*, section 1).
@@ -48,6 +48,8 @@ superseded by a new one.
 | ADR-031 | A Clone shares the owner's workspace; a Shadow has its own empty one; a Shadow keeps working with the owner's PC off (A) | **Accepted** 11 Nov 2026 |
 | ADR-032 | A Shadow comes home smarter: it brings back general know-how only, explains it to Main Kairu, and the owner approves each lesson | **Accepted** 11 Nov 2026 |
 | ADR-033 | Phase H also gets the glass box receipt, teach-back and call the master; Shadow squad later | **Accepted** 11 Nov 2026 |
+| ADR-034 | The phone app (Phase D) next, as a night sprint: D0–D4 tonight, D5–D9 after | **Accepted** 11 Nov 2026 |
+| ADR-035 | D2 as built: how a phone's fingerprint approves its own High request; STOP from the phone | **Proposed** 11 Nov 2026 (accepted when the owner merges D2) |
 
 The full wording of ADR-000 to ADR-011 (19 Oct 2026) is in the appendix. ADR-012's full wording is
 in the live register in Claude Docs; its decision was: The Agency personas as development-time
@@ -449,6 +451,43 @@ leads with "Comes home smarter" (ADR-032).
 
 **Why.** Trust for the friend (the receipt), learning for the friend (teach-back), and the owner's judgment on anything
 risky (call the master).
+
+## ADR-034 — The phone app night sprint
+
+**Decision (owner, 11 Nov 2026: "once we complete workspace, will start building phone app continuously with no breaks
+by today midnight … I can stay up to 2").** Phase D moves ahead of Clones and Shadows. Tonight's target is D0–D4 of the App
+Master Plan v2.0 (Part 3), one stage at a time, each gate-tested on the Mivi phone before it merges. D5–D9 follow on later
+days: D5 needs a 0.6 GB model download, D8 real scam SMS tests, and D9 a 24-hour battery test.
+
+**Unchanged.** Kotlin native, built on GitHub's free machines, installed with ADB (no Android Studio on the PC). Every
+Phase D rule stays: the phone's messages are requests that Guardian decides; High needs the owner's approval; Critical has
+no button; secrets stay on the PC.
+
+## ADR-035 — D2 as built: fingerprint approvals and STOP from the phone (proposed)
+
+**Proposed (11 Nov 2026), for ADR-023's "fingerprint in the phone app" in Phase D2.** The owner accepts it by merging D2
+after its gate test. It changes two lines of CLAUDE.md, both narrowly:
+
+1. **Turning it on is High, at the PC only.** The phone makes an Ed25519 key inside Android's Keystore that signs only
+   right after a strong biometric, once per signature, and ends if a fingerprint is added. It asks for `device.approver`
+   (High) with the public half; Guardian fills in the device itself, so a phone can only ever enroll itself. Only `kairu
+   link approve N` with "yes" and the PIN at the PC turns it on; a fingerprint can never approve `device.approver`.
+2. **What a fingerprint approves.** Only a High request **this same phone** made, still waiting, by a signature over
+   `kairu-approve-v1|device|number|fingerprint of the exact action and details|expiry`. Guardian decides again first
+   (Safe Mode or Critical still refuse), then approves it once. What is asked at the PC still needs the PIN at the PC.
+   A "yes" or a PIN inside a message is still only text.
+3. **Guardian never loads PyNaCl.** The signature is checked by `python -m kairu.link.approver`, a short program Guardian
+   starts and reads itself; Guardian's own new method `approve_verified` is not reachable on its channel.
+4. **STOP from the phone** (`guardian.stop`) is what Ctrl+Alt+K does: everything halts within a second and Safe Mode
+   begins, so the receiver ends too, and the PC hears the phone again only after `kairu resume` at the PC.
+5. The phone may also refuse its own waiting request (`link.refuse`).
+6. **D3, orders from the phone** (`task.order`, Low): Guardian fills in the phone it came from and runs the bar's task core
+   (`kairu/tasks/remote.py`), which holds no authority; each step is decided as if typed in the bar. A High step asks for its
+   card (`link_card`): the phone's fingerprint, or `kairu link approve N` with the PIN at the PC. Its approval goes to that
+   task core once (`link_card_result`). A warning that needs "yes" is not answered from the phone: that step isn't done.
+
+**Not in it.** The spoken PIN backup (later), approvals for requests made at the PC (still the PIN at the PC), and the
+signed policy pack (with the phone's own brain, D5).
 
 ---
 

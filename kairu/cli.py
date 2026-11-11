@@ -193,6 +193,15 @@ def _parser() -> argparse.ArgumentParser:
     bar = commands.add_parser("bar", help="the Kairu bar: typed orders in a small floating bar")
     bar.add_argument("bar_command", nargs="?", default="start", choices=("start", "quit", "install", "uninstall"))
     bar.add_argument("--hidden", action="store_true", help="start it without showing it; Ctrl+Alt+Space shows it")
+    phone = commands.add_parser("phone", help="put the Kairu phone app on your phone with adb (PHONE.md)").add_subparsers(
+        dest="phone_command", required=True)
+    phone_install = phone.add_parser("install", help="install the app built on GitHub (newest kairu-phone file in Downloads)")
+    phone_install.add_argument("file", nargs="?", help="a kairu-phone .apk, or GitHub's artifact .zip")
+    phone_pair = phone.add_parser("pair", help="once: pair adb with the phone's Wireless debugging")
+    phone_pair.add_argument("address", help="the address under 'Pair device with pairing code'")
+    phone_pair.add_argument("code", help="the 6-digit pairing code")
+    phone.add_parser("connect", help="connect adb to the phone over Wi-Fi").add_argument("address", help="Wireless debugging's address")
+    phone.add_parser("status", help="adb, the phone and the newest app file")
     workspace = commands.add_parser("workspace", help="the Kairu workspace: projects and missions in one window (WORKSPACE.md)")
     workspace.add_argument("workspace_command", nargs="?", default="start", choices=("start", "quit", "status"))
     voice = commands.add_parser("voice", help="Kairu's light voice: the offline speech model").add_subparsers(
@@ -1414,6 +1423,45 @@ def _bar(args, cfg) -> int:
     return 0
 
 
+def _phone(args, cfg) -> int:
+    """`kairu phone install | pair | connect | status` (PHONE.md): moving the app to the phone, nothing more."""
+    from pathlib import Path
+    from kairu import phone
+    try:
+        if args.phone_command == "pair":
+            phone.pair(args.address, args.code)
+            print("Paired. Now run `kairu phone connect <the address at the top of Wireless debugging>`.")
+            return 0
+        if args.phone_command == "connect":
+            phone.connect(args.address)
+            print("Connected. Now `kairu phone install`.")
+            return 0
+        if args.phone_command == "status":
+            try:
+                adb = phone.find_adb()
+                found = phone.devices(adb)
+                print(f"adb: {adb}")
+                print(f"Phone: {found[0] if len(found) == 1 else (', '.join(found) or 'none connected')}")
+            except phone.PhoneError as error:
+                print(error)
+            newest = phone.newest_app()
+            print(f"Newest app file in Downloads: {newest.name if newest else 'none'}")
+            return 0
+        source = Path(args.file) if args.file else phone.newest_app()
+        if source is None:
+            print("No kairu-phone file in your Downloads. Download the newest 'kairu-phone' from GitHub "
+                  "(Actions > Phone app > the newest run > Artifacts), then run this again.")
+            return 1
+        app = phone.app_from(source, Path(cfg.data_dir))
+        print(f"Installing {app.name} …")
+        serial = phone.install(app)
+        print(f"Kairu is on your phone ({serial}). Open it from the app drawer.")
+        return 0
+    except phone.PhoneError as error:
+        print(error)
+        return 1
+
+
 def _workspace(args, cfg) -> int:
     """`kairu workspace`: start the workspace program (or, if it runs, open one more window); quit; status."""
     from pathlib import Path
@@ -1756,4 +1804,4 @@ def _mission_continue(cfg, card) -> int:
 COMMANDS = {"guardian": _guardian, "status": _status, "resume": _resume, "pin": _pin, "request": _request,
             "audit": _audit, "demo": _demo, "hotkey": _hotkey, "alerts": _alerts, "protect": _protect,
             "deadline": _deadline, "device": _device, "link": _link, "mission-mode": _mission_mode,
-            "ask": _ask, "usage": _usage, "provider": _provider, "mission": _mission, "bar": _bar, "voice": _voice, "workspace": _workspace}
+            "ask": _ask, "usage": _usage, "provider": _provider, "mission": _mission, "bar": _bar, "voice": _voice, "workspace": _workspace, "phone": _phone}

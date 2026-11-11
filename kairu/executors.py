@@ -52,6 +52,8 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     "link.send": Executor("kairu.link.send:main", _takes(device=str, type=str, text=str), ("data_dir", "relay")),
     "device.pair": Executor("kairu.link.pairing:pair", NONE, ("data_dir", "relay"), single=True),
     "device.remove": Executor("kairu.link.devices:remove", _takes(device=str), ("data_dir",)),
+    "device.approver": Executor("kairu.link.approver:enroll", _takes(device=str, key=str), ("data_dir",)),
+    "task.order": Executor("kairu.tasks.remote:main", _takes(order=str, device=str), ("data_dir",), single=True),
     "mission_mode.on": Executor("kairu.mission:run", NONE,
                                 ("data_dir", "max_hours", "cpu_percent", "cpu_minutes", "max_celsius"), single=True),
     # Kairu's brain and Mission Cards (Phase B, BRAIN.md): the brain's settings come from Guardian's config.yaml

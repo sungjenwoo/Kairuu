@@ -26,7 +26,8 @@ def test_your_words_are_kept_as_a_hash_wherever_they_are_details():
     assert {name for name, rule in RULES.items() if rule.private} == {"brain.ask", "brain.send_private", "mission.create",
                                                                        "link.send", "research.web_search",
                                                                        "research.web_read", *BAR_SKILLS,
-                                                                       "voice.listen", "voice.speak", *DAY_4}
+                                                                       "voice.listen", "voice.speak", *DAY_4,
+                                                                       "task.order"}
 
 
 def test_every_action_guardian_can_run_is_in_the_policy():

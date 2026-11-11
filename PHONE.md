@@ -1,0 +1,148 @@
+# The Kairu phone app (Phase D, ADR-034)
+
+Kotlin, built on GitHub's machines (`.github/workflows/phone.yml`), installed on the Mivi phone with `adb` over Wi-Fi.
+The PC never runs Android Studio: it only needs Google's small platform-tools (`adb`).
+
+Built so far: **D0 (setup)**, **D1 (Link and pairing)**, **D2 (approvals and STOP)** and **D3 (control your PC from the
+phone)**. The app pairs with your PC by its QR code and 6-digit code,
+then you talk to Kairu from the phone: ask anything, or say `status`. Each later stage (D2 approvals and STOP, D3 PC
+control, D4 missions and research) adds only the permissions it needs.
+
+## One-time setup
+
+1. **The phone.** Settings → About phone → tap *Build number* 7 times. Then Settings → System → Developer options →
+   turn on **Wireless debugging**. The phone and the PC must be on the same Wi-Fi.
+2. **The PC.** Download *SDK Platform-Tools for Windows* from Google
+   (developer.android.com/tools/releases/platform-tools) and unzip it so that `C:\platform-tools\adb.exe` exists.
+3. **Pair adb with the phone (once).** On the phone, in Wireless debugging, tap *Pair device with pairing code*. It shows an
+   address and a 6-digit code. On the PC:
+
+   ```
+   kairu phone pair 192.168.1.5:37145 123456
+   ```
+
+4. **Connect.** The address at the top of the Wireless debugging screen (not the pairing one):
+
+   ```
+   kairu phone connect 192.168.1.5:41823
+   ```
+
+   This address changes when the phone's Wi-Fi changes or Wireless debugging is turned off and on; connect again then.
+
+## Install or update the app
+
+1. On GitHub: **Actions → Phone app → the newest green run → Artifacts → kairu-phone**. It downloads as a `.zip`.
+2. On the PC:
+
+   ```
+   kairu phone install
+   ```
+
+   It takes the newest `kairu-phone…` file in your Downloads (the `.zip` is fine; give a path to use another one),
+   checks that exactly one phone is connected, and installs it. An update keeps the app's data.
+
+`kairu phone status` shows whether adb is found, which phone is connected, and the newest app file.
+
+**The signing key.** Android only updates an app with one signed by the same key. Builds are signed with the owner's key
+when the repository has the secrets `KAIRU_PHONE_KEYSTORE` (the keystore, base64) and `KAIRU_PHONE_KEYSTORE_PASSWORD`;
+until then GitHub keeps one debug key between builds. If the key ever changes, `kairu phone install` says so: uninstall
+Kairu on the phone once (its pairing goes with it), then install again.
+
+`kairu phone` only moves the app to the phone. It is the owner's command, like `kairu voice setup`, never a Kairu action, and
+it runs adb with its path and arguments as a list (no shell). It takes the `.apk` out of GitHub's `.zip` by its name only, into
+`data/phone/`.
+
+## D1: pair, then talk to Kairu
+
+Guardian must be running on the PC, with Kairu Link on (LINK.md) and the brain set up (BRAIN.md).
+
+1. On the PC: `kairu device pair`. It's High: type `yes` and your PIN. A QR code, the text under it, and a 6-digit code
+   appear, valid 10 minutes.
+2. On the phone: open Kairu → **Scan the QR code** (allow the camera once). If it won't scan, paste the text under the
+   QR code instead. Type the 6-digit code, keep or change the phone's name, then **Pair**.
+3. Within a few seconds the PC says `Paired: <name> (dev-…)` and the phone opens the conversation.
+4. Ask anything ("who is the prime minister of India"), or tap **status**. The answer comes back in a few seconds.
+
+What the phone does with the Link (all in `phone/app/src/main/java/com/kairu/phone/link/`):
+
+- **The same crypto as the PC:** Ed25519 signatures and crypto_box (X25519 + XSalsa20-Poly1305), with Bouncy Castle for the
+  curves and Poly1305. Its tests (`LinkCryptoTest`) use vectors made with PyNaCl and the PC's own code, and the PC checks the
+  same vectors (`tests_kairu/test_phone_link_vectors.py`), so neither side can drift.
+- **Its keys** are made on the phone at the first pairing and sealed with an AES key that Android's Keystore holds; they never
+  leave the phone. The app is never backed up (`allowBackup` is off). Unpairing deletes them.
+- **What it sends is a request**: `ask` (a question) or `status`. The PC's Guardian decides; the phone can't approve anything.
+- **What it receives is text to show.** Each message from the PC is checked as the PC checks the phone's: from the paired PC,
+  for this phone, opens, signed by the PC, at most 12 hours old, and never seen before (nonces kept 13 hours). Anything else
+  is refused and nothing in it is acted on.
+- **It reads the Gate while the app is open.** Reading in the background comes with the next stages.
+
+## D2: approve with your fingerprint, and STOP
+
+**STOP.** The red **Stop** at the top of the conversation (it asks once) does what Ctrl+Alt+K does on the PC: every running
+action halts within a second and the PC goes to Safe Mode. The PC then stops listening to the phone too, until you run
+`kairu resume` at the PC.
+
+**Fingerprint approval** (Android 13 or newer; ADR-035):
+
+1. On the phone: **••• → Turn on fingerprint approval**. The phone makes a key inside Android's Keystore that only signs
+   right after your fingerprint, and asks the PC to accept it.
+2. At the PC: `kairu link waiting` shows `device.approver`; `kairu link approve N` with `yes` and your PIN. Only your PIN at the
+   PC can turn it on.
+3. From then on, when something you ask from the phone is High, the phone shows Guardian's card: the action, its details,
+   the time left, **Approve with fingerprint** and **Refuse**. Your fingerprint signs exactly that request, once.
+
+The PC accepts the signature only from that phone's own key, only for a request that same phone made and that is still
+waiting, and only for exactly the action and details it shows. What you ask at the PC still needs your PIN at the PC.
+Critical never asks. If you add or remove a fingerprint on the phone, the key ends: turn it on again. Unpairing deletes it.
+
+## D3: control your PC from the phone
+
+Type an order on the phone as you would in the Kairu bar: "open Notepad and set volume to 20", "how much RAM is free?",
+"restart". It goes to the PC as `task.order` (Low), and the PC runs the bar's own task core with it, so Guardian decides
+every step as if you had typed it at the PC. A plan of more than one step shows on the phone first ("On it: open Notepad →
+volume 20"), then the answer comes back. A High step shows its card on the phone (approve with your fingerprint, or with
+`kairu link approve N` and your PIN at the PC). A warning that needs "yes" (like turning Wi-Fi off) isn't answered from the
+phone, so that step isn't done. Questions work too: the task core asks the brain, as the bar does.
+
+## Gate test D3 (from the App Master Plan: three tasks done from the phone; High ones ask for the fingerprint)
+
+1. On the phone: "open Notepad and set volume to 20": Notepad opens, the volume is 20, and the phone says so.
+2. "how much RAM is free?": the answer comes back.
+3. "close Notepad": it closes.
+4. "restart": the card appears. **Refuse**: "Not done: you refused it." Nothing restarts.
+5. Your Stop button still works while an order runs.
+
+## Gate test D2 (from the App Master Plan: a PC High action approved by fingerprint; a fake approval refused; Critical has no button; phone STOP halts a PC task)
+
+Until D3 lets you type orders on the phone, the High request in step 2 comes from the old stand-in phone's command form.
+Run it on the PC in a second terminal, paired as a second device, or re-test with the real phone once D3 is in.
+
+1. Turn on fingerprint approval (above), then `kairu link approve N` with `yes` and your PIN. The phone says fingerprint
+   approval is on.
+2. Plug the PC in. Make a High request from the phone (after D3: type `mission mode on`). The card appears on the phone.
+3. **Approve with fingerprint**: it starts. `kairu audit show -n 10`: the approval row says `how: fingerprint on dev-…`.
+4. A fake: another request, then **••• → Test: send my last message again**: the PC ignores the replay, and nothing extra runs.
+5. Ask for something Critical: the PC refuses it at once. No card, no button.
+6. Start something on the PC, then press **Stop** on the phone: it halts within a second, and the PC is in Safe Mode.
+   Run `kairu resume` at the PC.
+7. `py -3.12 tools\check_guardian.py`: every test passes.
+
+## Gate test D1 (from the App Master Plan: pair by QR; ask, the PC answers; old or copied messages refused; Termux removed)
+
+1. Pair by QR as above. `kairu device list` shows the phone's name.
+2. On the phone, ask "who is the prime minister of India": a short answer comes back.
+3. Tap **status**: "PC status: Kairu on your PC is running …".
+4. **••• → Test: send my last message again**: no answer comes. On the PC, `kairu audit show -n 10` shows it refused as
+   `replayed`.
+5. Remove the Termux stand-in: `kairu device remove dev-e66e99310c81c6b6`. `kairu device list` shows only the new phone.
+6. Close and open the app: the conversation is still there and the dot is green (connected).
+7. `py -3.12 tools\check_guardian.py`: every test passes.
+
+## Gate test D0
+
+1. `kairu phone status`: adb is found and the phone is connected.
+2. Download the newest `kairu-phone` artifact from GitHub, then `kairu phone install`: "Kairu is on your phone".
+3. On the phone: the Kairu icon (black tile, white ring) is in the app drawer. Open it: the logo, "Kairu", and
+   "Not paired yet" with the version number.
+4. Install the same build again: it updates in place (no uninstall needed).
+5. `py -3.12 tools\check_guardian.py`: every test passes.

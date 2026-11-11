@@ -9,6 +9,7 @@ Live web research (stage R1: search and page reads as Guardian actions, page tex
 The Kairu bar and task core (Sprint Days 1 and 4: typed orders, PC, file and web skills, free-form plans, each step decided by Guardian): BAR.md.
 Kairu's light voice (Sprint Day 2: the small offline model, "Kairu" and Ctrl+Alt+V, spoken orders through the task core): VOICE.md.
 The Kairu App workspace (W1: projects and missions in one window, orders through the task core, Guardian's card): WORKSPACE.md.
+The Kairu phone app (Phase D: Kotlin in phone/, built on GitHub, installed with `kairu phone install`): PHONE.md.
 
 ## The plan (locked 28 Oct 2026)
 
@@ -30,7 +31,8 @@ The Kairu App workspace (W1: projects and missions in one window, orders through
 
 ## Also
 
-- Never weaken Guardian. High tier always needs "yes" plus the PIN; an action that is not in
+- Never weaken Guardian. High tier always needs "yes" plus the PIN (the one exception, ADR-035: a paired phone's own
+  waiting request, by its enrolled fingerprint key's signature, see the Link rule below); an action that is not in
   `policy.yaml` is always denied; no existing test is removed or loosened.
 - The emergency stop must end every running action, with all the programs it started, in under
   1 second.
@@ -42,8 +44,11 @@ The Kairu App workspace (W1: projects and missions in one window, orders through
   Guardian is `report`. They read Gmail with the read-only permission only, and never open links or
   attachments. Email text never leaves the PC and never goes into Guardian's audit log.
 - A Kairu Link message (kairu/link/) is a request, never an order: it is decided by Guardian like any
-  other, High still needs "yes" and the PIN typed at the PC, and no message may carry an approval.
-  Its words never go into Guardian's audit log (hashes only). The Guardian program never loads PyNaCl.
+  other, High still needs "yes" and the PIN typed at the PC, and no message may carry an approval, with one exception
+  (D2, ADR-035): a signature by the phone's fingerprint key, enrolled only with "yes" and the PIN at the PC, over exactly
+  one of that same phone's own waiting High requests (kairu/link/approver.py). It is checked in its own short program;
+  approve_verified is never on Guardian's channel; a fingerprint can never enroll a key. A "yes" or PIN in a message is
+  only text. Its words never go into Guardian's audit log (hashes only). The Guardian program never loads PyNaCl.
 - Mission Mode always puts the lid setting back, on every way it can end (LINK.md).
 - The brain (kairu/brain/) only thinks and answers: it never runs an action, and its only requests to Guardian are
   `status` and `check`. Secrets never leave the PC, not even with approval; personal data goes to a cloud AI only
@@ -72,4 +77,7 @@ The Kairu App workspace (W1: projects and missions in one window, orders through
   server listens on 127.0.0.1 only and answers the API only with this start's key and its own Host. The page shows data as text,
   never markup, under a strict CSP. Projects, missions and messages stay in data/workspace.db, never in the audit log. Standard
   library only; tests never open a window (KAIRU_TEST_PC).
+- The phone app (phone/) is Kotlin, built only on GitHub (.github/workflows/phone.yml); the PC needs adb only, never Android
+  Studio. `kairu phone` (kairu/phone.py) only moves the app to the phone: an owner command, never a Kairu action; adb runs with a
+  list of arguments, no shell. Each stage adds only the Android permissions it needs. No signing key is ever committed.
 - Run the checks before pushing: `python tools/check_guardian.py` (Windows: `py -3.12 tools\check_guardian.py`).
