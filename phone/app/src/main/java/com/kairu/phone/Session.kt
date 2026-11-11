@@ -90,7 +90,7 @@ class Session(context: Context) {
 
     // --- talking to Kairu -------------------------------------------------------------------------------
 
-    /** Send what the owner typed: "status" asks how the PC is; anything else is a question for Kairu. Null, or why not. */
+    /** Send what the owner typed: "status" asks how the PC is; anything else is an order (or a question) for the PC. */
     suspend fun send(text: String): String? {
         val words = text.trim()
         if (words.isEmpty()) return "Type something first."
@@ -98,7 +98,9 @@ class Session(context: Context) {
         val isStatus = words.equals("status", ignoreCase = true)
         return withContext(Dispatchers.IO) {
             try {
-                val envelope = Link.seal(store.identity(), pc, if (isStatus) "status" else "ask", if (isStatus) "" else words, now())
+                // D3: anything but "status" is an order for the PC's task core, which also answers questions
+                val body = org.json.JSONObject().put("action", "task.order").put("details", org.json.JSONObject().put("order", words)).toString()
+                val envelope = Link.seal(store.identity(), pc, if (isStatus) "status" else "command", if (isStatus) "" else body, now())
                 Relay(store.relay).publish(store.topic, envelope)
                 store.lastSent = envelope
                 withContext(Dispatchers.Main) {

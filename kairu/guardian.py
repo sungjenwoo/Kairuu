@@ -184,6 +184,12 @@ class Guardian:
         audit.record(self.store, "approval", action.name, "granted", request=request_id, **logged_details(action))
         return Approval(token, action.name, expires)
 
+    def waiting_action(self, request_id: str) -> tuple[Action, float] | None:
+        """The action a needs_approval request is waiting with, and until when; None if none waits (for a phone's card)."""
+        with self._lock:
+            waiting = self._waiting.get(request_id or "")
+        return waiting if waiting and waiting[1] > time.time() else None
+
     def approve_verified(self, request_id: str, how: str) -> Approval:
         """Approve a needs_approval request whose approval the Guardian program has already verified another way: a
         paired phone's fingerprint signature over exactly this request (kairu/link/approver.py, ADR-035). Raises Refused.

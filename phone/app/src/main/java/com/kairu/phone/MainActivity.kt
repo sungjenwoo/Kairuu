@@ -418,7 +418,7 @@ fun ChatScreen(session: Session) {
                 modifier = Modifier.padding(start = 16.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(listOf("status", "who is the prime minister of India", "what's the time in Tokyo")) { chip ->
+                items(listOf("status", "how much RAM is free?", "open Notepad", "who is the prime minister of India")) { chip ->
                     Text(
                         chip,
                         color = KairuColors.Muted,
@@ -441,7 +441,7 @@ fun ChatScreen(session: Session) {
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it; problem = null },
-                placeholder = { Text("Ask Kairu…", color = KairuColors.Muted) },
+                placeholder = { Text("Tell Kairu what to do on your PC…", color = KairuColors.Muted) },
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(22.dp),
                 maxLines = 4,

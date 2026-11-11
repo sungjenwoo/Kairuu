@@ -86,12 +86,15 @@ REQUESTS = {  # request -> its fields and their types; a field marked optional m
     "link_waiting": {},
     "link_approve": {"number": int, **YES_PIN},
     "link_refuse": {"number": int},
+    "link_card": {"request_id": str, "device": str, "plan": "str?"},
+    "link_card_result": {"number": int},
 }
 FINGERPRINT = re.compile(r"[0-9a-f]{64}")
 WATCH = "protect.watch"
 RECEIVE, SEND, PAIR, MISSION = "link.receive", "link.send", "device.pair", "mission_mode.on"
 APPROVER = "device.approver"  # turning fingerprint approval on: only ever with your PIN at the PC
 PHONE_STOP, PHONE_APPROVE, PHONE_REFUSE = "guardian.stop", "link.approve", "link.refuse"  # the phone's own commands (D2)
+ORDER = "task.order"  # D3: an order typed on the phone, run here by the task core
 VERIFY_SECONDS = 15
 ASK, SEND_PRIVATE, RUN_MISSIONS = "brain.ask", "brain.send_private", "mission.run"
 PHONE_WAIT_SECONDS = 600  # a phone's High request waits this long for "yes" and your PIN at the PC
@@ -206,6 +209,9 @@ class PhoneRequest:
     digest: str
     description: str
     expires: float
+    request_id: str = ""  # D3: a step of a phone's order, waiting in Guardian; its approval goes to task.order's task core
+    state: str = "waiting"  # D3 cards: waiting, approved, refused
+    token: str = ""
 
 
 class Service:
@@ -375,7 +381,9 @@ class Service:
             elif action == PHONE_REFUSE:
                 self.tell(device, "report", self.phone_refuse(device, details or {}))
             else:
-                self.tell(device, "report", self.phone_command(device, action, details or {}, digest))
+                said = self.phone_command(device, action, details or {}, digest)
+                if said:
+                    self.tell(device, "report", said)
         elif type == "ask":
             question = (details or {}).get("question")
             if action is not None or not isinstance(question, str) or not question.strip():
@@ -404,6 +412,8 @@ class Service:
         """Decide a phone's request for one action, as for any request; what to tell the phone."""
         if action == APPROVER:  # a phone can only ever turn fingerprint approval on for itself
             details = {"device": device, "key": str(details.get("key", ""))[:200]}
+        if action == ORDER:  # the order's words, and the phone its answers go to (never another device)
+            details = {"order": str(details.get("order", ""))[:2000], "device": device}
         request = Action(action, details, private=True)
         decision = self.guardian.check(request)
         if decision.verdict is Verdict.DENY:
@@ -426,6 +436,8 @@ class Service:
             started = self._run(action, details, private=True)
         except Refused as refusal:
             return f"{action} did not start: {refusal}"
+        if action == ORDER:
+            return ""  # the task core answers the phone itself, step by step
         self.phone_runs[started["run"]] = device
         return f"Started {action} (run {started['run']}). Kairu tells you when it ends."
 
@@ -449,6 +461,10 @@ class Service:
         entry = self.phone_waiting.get(number) if type(number) is int else None
         if entry is None or entry.device != device:
             return "That request isn't waiting any more. Nothing ran."
+        if entry.request_id:  # a step of the phone's order: its task core hears the refusal
+            entry.state = "refused"
+            audit.record(self.store, "link", entry.action, "refused on the phone", device=device, digest=entry.digest)
+            return f"Refused on your phone: {entry.action} did not run."
         del self.phone_waiting[number]
         audit.record(self.store, "link", entry.action, "refused on the phone", device=device, digest=entry.digest)
         return f"Refused on your phone: {entry.action} did not run."
@@ -471,6 +487,16 @@ class Service:
         if not self.verified(key, signed, signature):
             audit.record(self.store, "link", entry.action, "fingerprint refused", device=device, digest=entry.digest)
             return "Refused: that approval wasn't signed by this phone's fingerprint key. Nothing ran."
+        if entry.request_id:  # a step of the phone's order: its task core takes the approval and runs the step
+            if entry.state != "waiting":
+                return "That request was already answered. Nothing more ran."
+            try:
+                granted = self.guardian.approve_verified(entry.request_id, f"fingerprint on {device}")
+            except Refused as refusal:
+                entry.state = "refused"
+                return f"{entry.action} can no longer be approved: {refusal}."
+            entry.state, entry.token = "approved", granted.token
+            return f"Approved {entry.action} with your fingerprint."
         decision = self.guardian.check(Action(entry.action, entry.details, private=True))  # decided again now
         if decision.verdict is not Verdict.NEEDS_APPROVAL:
             del self.phone_waiting[number]
@@ -576,6 +602,13 @@ class Service:
     def _link_approve(self, number, confirmation, pin):
         """Your answer, typed at this PC, to a phone's High request: "yes" and your PIN, then Guardian runs it."""
         entry = self._waiting(number)
+        if entry.request_id:  # D3: a step of the phone's order; your PIN here approves it for its task core
+            if entry.state != "waiting":
+                raise Refused("that request was already answered")
+            granted = self.guardian.approve(entry.request_id, confirmation, pin)  # "yes" and the PIN, or Refused
+            entry.state, entry.token = "approved", granted.token
+            self.tell(entry.device, "report", f"Approved {entry.action} at the PC with your PIN.")
+            return {"verdict": "ok", "run": None, "pid": None}
         if confirmation.strip().lower() != "yes":
             del self.phone_waiting[number]
             audit.record(self.store, "link", entry.action, "refused at the PC", device=entry.device, digest=entry.digest)
@@ -600,6 +633,44 @@ class Service:
             raise
         self.tell(entry.device, "report", said)
         return started
+
+    def _link_card(self, request_id, device, plan=None):
+        """D3: a step of a phone's order needs approval: the phone's card (its fingerprint), or your PIN here."""
+        waiting = self.guardian.waiting_action(request_id)
+        if waiting is None:
+            raise Refused("no such request is waiting for approval")
+        if not link_kinds.DEVICE_ID.fullmatch(device) or link_store.find(self.data_dir, device) is None:
+            raise Refused("not a paired device")
+        action, expires = waiting
+        if action.name == APPROVER:
+            raise Refused("turning fingerprint approval on needs your PIN at the PC")
+        if any(entry.request_id == request_id for entry in self.phone_waiting.values()):
+            raise Refused("that request already has a card")
+        rule = self.guardian.policy.rule(action.name) if self.guardian.policy else None
+        number = next(self._phone_numbers)
+        entry = PhoneRequest(number, device, action.name, dict(action.details), "0" * 64,
+                             (rule.description if rule else "") + (f" ({plan[:300]})" if plan else ""), expires, request_id)
+        self.phone_waiting[number] = entry
+        audit.record(self.store, "link", action.name, "approval asked", device=device, request=request_id)
+        if link_store.approver(self.data_dir, device):
+            self.tell(device, "report", self.approval_card(entry))
+        else:
+            self.tell(device, "report", f"{action.name} is High tier: approve it at the PC with `kairu link approve {number}` "
+                                        "(yes and your PIN). Turn on fingerprint approval to approve it here.")
+        self.notify(f"Kairu: your phone's order needs {action.name}",
+                    f"High tier. `kairu link approve {number}` (yes and your PIN), or approve it on the phone.")
+        return {"verdict": "ok", "number": number}
+
+    def _link_card_result(self, number):
+        """D3: how a card ended: waiting, approved (with the approval for the task core, given once), refused or gone."""
+        self._expire()
+        entry = self.phone_waiting.get(number)
+        if entry is None or not entry.request_id:
+            return {"verdict": "ok", "state": "gone"}
+        if entry.state == "waiting":
+            return {"verdict": "ok", "state": "waiting"}
+        del self.phone_waiting[number]
+        return {"verdict": "ok", "state": entry.state, "approval": entry.token or None}
 
     def _link_refuse(self, number):
         entry = self._waiting(number)
@@ -1009,6 +1080,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         cfg = kairu_config.load(args.config)
+        if args.config:  # the actions Guardian starts (task.order's task core) read the same config.yaml
+            os.environ["KAIRU_CONFIG"] = str(Path(args.config).resolve())
         cfg.data_dir.mkdir(parents=True, exist_ok=True)
         if sys.stderr is None:  # pythonw with nowhere to write: keep Guardian's messages in the data folder
             sys.stderr = open(cfg.data_dir / "guardian.log", "a", encoding="utf-8", buffering=1)

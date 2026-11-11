@@ -3,7 +3,8 @@
 Kotlin, built on GitHub's machines (`.github/workflows/phone.yml`), installed on the Mivi phone with `adb` over Wi-Fi.
 The PC never runs Android Studio: it only needs Google's small platform-tools (`adb`).
 
-Built so far: **D0 (setup)**, **D1 (Link and pairing)** and **D2 (approvals and STOP)**. The app pairs with your PC by its QR code and 6-digit code,
+Built so far: **D0 (setup)**, **D1 (Link and pairing)**, **D2 (approvals and STOP)** and **D3 (control your PC from the
+phone)**. The app pairs with your PC by its QR code and 6-digit code,
 then you talk to Kairu from the phone: ask anything, or say `status`. Each later stage (D2 approvals and STOP, D3 PC
 control, D4 missions and research) adds only the permissions it needs.
 
@@ -93,6 +94,23 @@ action halts within a second and the PC goes to Safe Mode. The PC then stops lis
 The PC accepts the signature only from that phone's own key, only for a request that same phone made and that is still
 waiting, and only for exactly the action and details it shows. What you ask at the PC still needs your PIN at the PC.
 Critical never asks. If you add or remove a fingerprint on the phone, the key ends: turn it on again. Unpairing deletes it.
+
+## D3: control your PC from the phone
+
+Type an order on the phone as you would in the Kairu bar: "open Notepad and set volume to 20", "how much RAM is free?",
+"restart". It goes to the PC as `task.order` (Low), and the PC runs the bar's own task core with it, so Guardian decides
+every step as if you had typed it at the PC. A plan of more than one step shows on the phone first ("On it: open Notepad →
+volume 20"), then the answer comes back. A High step shows its card on the phone (approve with your fingerprint, or with
+`kairu link approve N` and your PIN at the PC). A warning that needs "yes" (like turning Wi-Fi off) isn't answered from the
+phone, so that step isn't done. Questions work too: the task core asks the brain, as the bar does.
+
+## Gate test D3 (from the App Master Plan: three tasks done from the phone; High ones ask for the fingerprint)
+
+1. On the phone: "open Notepad and set volume to 20": Notepad opens, the volume is 20, and the phone says so.
+2. "how much RAM is free?": the answer comes back.
+3. "close Notepad": it closes.
+4. "restart": the card appears. **Refuse**: "Not done: you refused it." Nothing restarts.
+5. Your Stop button still works while an order runs.
 
 ## Gate test D2 (from the App Master Plan: a PC High action approved by fingerprint; a fake approval refused; Critical has no button; phone STOP halts a PC task)
 

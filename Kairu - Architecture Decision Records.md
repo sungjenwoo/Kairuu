@@ -481,6 +481,10 @@ after its gate test. It changes two lines of CLAUDE.md, both narrowly:
 4. **STOP from the phone** (`guardian.stop`) is what Ctrl+Alt+K does: everything halts within a second and Safe Mode
    begins, so the receiver ends too, and the PC hears the phone again only after `kairu resume` at the PC.
 5. The phone may also refuse its own waiting request (`link.refuse`).
+6. **D3, orders from the phone** (`task.order`, Low): Guardian fills in the phone it came from and runs the bar's task core
+   (`kairu/tasks/remote.py`), which holds no authority; each step is decided as if typed in the bar. A High step asks for its
+   card (`link_card`): the phone's fingerprint, or `kairu link approve N` with the PIN at the PC. Its approval goes to that
+   task core once (`link_card_result`). A warning that needs "yes" is not answered from the phone: that step isn't done.
 
 **Not in it.** The spoken PIN backup (later), approvals for requests made at the PC (still the PIN at the PC), and the
 signed policy pack (with the phone's own brain, D5).
