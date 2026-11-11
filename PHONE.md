@@ -3,8 +3,9 @@
 Kotlin, built on GitHub's machines (`.github/workflows/phone.yml`), installed on the Mivi phone with `adb` over Wi-Fi.
 The PC never runs Android Studio: it only needs Google's small platform-tools (`adb`).
 
-Built so far: **D0 (setup)**. The app installs and opens, showing Kairu's logo and "Not paired yet". Each later stage
-(D1 pairing and chat, D2 approvals and STOP, D3 PC control, D4 missions and research) adds only the permissions it needs.
+Built so far: **D0 (setup)** and **D1 (Link and pairing)**. The app pairs with your PC by its QR code and 6-digit code,
+then you talk to Kairu from the phone: ask anything, or say `status`. Each later stage (D2 approvals and STOP, D3 PC
+control, D4 missions and research) adds only the permissions it needs.
 
 ## One-time setup
 
@@ -49,6 +50,41 @@ Kairu on the phone once (its pairing goes with it), then install again.
 `kairu phone` only moves the app to the phone. It is the owner's command, like `kairu voice setup`, never a Kairu action, and
 it runs adb with its path and arguments as a list (no shell). It takes the `.apk` out of GitHub's `.zip` by its name only, into
 `data/phone/`.
+
+## D1: pair, then talk to Kairu
+
+Guardian must be running on the PC, with Kairu Link on (LINK.md) and the brain set up (BRAIN.md).
+
+1. On the PC: `kairu device pair`. It's High: type `yes` and your PIN. A QR code, the text under it, and a 6-digit code
+   appear, valid 10 minutes.
+2. On the phone: open Kairu → **Scan the QR code** (allow the camera once). If it won't scan, paste the text under the
+   QR code instead. Type the 6-digit code, keep or change the phone's name, then **Pair**.
+3. Within a few seconds the PC says `Paired: <name> (dev-…)` and the phone opens the conversation.
+4. Ask anything ("who is the prime minister of India"), or tap **status**. The answer comes back in a few seconds.
+
+What the phone does with the Link (all in `phone/app/src/main/java/com/kairu/phone/link/`):
+
+- **The same crypto as the PC:** Ed25519 signatures and crypto_box (X25519 + XSalsa20-Poly1305), with Bouncy Castle for the
+  curves and Poly1305. Its tests (`LinkCryptoTest`) use vectors made with PyNaCl and the PC's own code, and the PC checks the
+  same vectors (`tests_kairu/test_phone_link_vectors.py`), so neither side can drift.
+- **Its keys** are made on the phone at the first pairing and sealed with an AES key that Android's Keystore holds; they never
+  leave the phone. The app is never backed up (`allowBackup` is off). Unpairing deletes them.
+- **What it sends is a request**: `ask` (a question) or `status`. The PC's Guardian decides; the phone can't approve anything.
+- **What it receives is text to show.** Each message from the PC is checked as the PC checks the phone's: from the paired PC,
+  for this phone, opens, signed by the PC, at most 12 hours old, and never seen before (nonces kept 13 hours). Anything else
+  is refused and nothing in it is acted on.
+- **It reads the Gate while the app is open.** Reading in the background comes with the next stages.
+
+## Gate test D1 (from the App Master Plan: pair by QR; ask, the PC answers; old or copied messages refused; Termux removed)
+
+1. Pair by QR as above. `kairu device list` shows the phone's name.
+2. On the phone, ask "who is the prime minister of India": a short answer comes back.
+3. Tap **status**: "PC status: Kairu on your PC is running …".
+4. **••• → Test: send my last message again**: no answer comes. On the PC, `kairu audit show -n 10` shows it refused as
+   `replayed`.
+5. Remove the Termux stand-in: `kairu device remove dev-e66e99310c81c6b6`. `kairu device list` shows only the new phone.
+6. Close and open the app: the conversation is still there and the dot is green (connected).
+7. `py -3.12 tools\check_guardian.py`: every test passes.
 
 ## Gate test D0
 
