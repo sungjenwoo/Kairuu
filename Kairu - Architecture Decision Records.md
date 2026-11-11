@@ -1,6 +1,6 @@
 # Kairu — Architecture Decision Records
 
-Register updated Nov 11, 2026 (ADR-030 accepted) · @saitej
+Register updated Nov 11, 2026 (ADR-030 and ADR-031 accepted) · @saitej
 
 This is the central record of Kairu's design decisions. An accepted ADR overrides the other
 documents until they are updated (order of authority: *Staged Implementation Plan v1.9*, section 1).
@@ -45,6 +45,7 @@ superseded by a new one.
 | ADR-028 | Kairu App Master Plan v2.0: Phase P (PC Control) next, voice after the RAM upgrade, the phone app after both; decisions K-1 to K-8 | **Accepted** 3 Nov 2026 |
 | ADR-029 | The 4-day sprint (4–7 Nov): PC0 + PC1, light voice before the RAM upgrade, a first phone app, files and web | **Accepted** 3 Nov 2026 |
 | ADR-030 | The Kairu App workspace (W1) next; Clone and Shadow are two things; the owner's new feature list | **Accepted** 11 Nov 2026 |
+| ADR-031 | A Clone shares the owner's workspace; a Shadow has its own empty one; a Shadow keeps working with the owner's PC off (A) | **Accepted** 11 Nov 2026 |
 
 The full wording of ADR-000 to ADR-011 (19 Oct 2026) is in the appendix. ADR-012's full wording is
 in the live register in Claude Docs; its decision was: The Agency personas as development-time
@@ -388,6 +389,27 @@ Claude").** As in *Staged Implementation Plan v1.9*, sections 4b to 4d:
 
 **Consequences.** *Staged Implementation Plan v1.9* replaces v1.8 (kept, marked superseded). No Guardian rule changes and
 no new policy action: the workspace uses the bar's skills through the task core.
+
+## ADR-031 — Workspaces for Clones and Shadows; a Shadow keeps working with the PC off
+
+**Decision (owner, 11 Nov 2026: "that sounds good", to Claude's recommendation).** As in *Staged Implementation Plan
+v1.9*, section 4c:
+
+1. **A Clone uses the owner's own workspace**, synced over Kairu Link, with Main Kairu keeping the main copy. In a shared
+   mission each step shows which Kairu does it. High approvals still come only to the owner, never from one Kairu to another.
+2. **A Shadow has a workspace of its own that starts empty** and holds only the friend's project. It never holds the owner's
+   projects, missions, messages or memory; the owner's workspace never receives the friend's code. The owner sees one card
+   (where it is, its progress, **Come back now**) and, at the end, its report.
+3. **Option A: a Shadow keeps working when the owner's PC is off.** It takes its own small brain (free cloud AI only) and a
+   temporary key that ends when it comes back or is called back. On return its workspace is wiped and its key revoked.
+
+**Why.** A Clone is the owner on another PC, so two workspaces would make two Kairus that don't know each other's work. A
+Shadow sits on someone else's laptop, so it must carry nothing of the owner's; that emptiness is also what makes option A
+safe.
+
+**Consequences.** ADR-020's "no AI or keys on the friend's laptop" is replaced by point 3 for Shadows; the rest of ADR-020
+(one shared folder, the friend's Stop, always visible, nothing left behind, only a report comes back, Critical rules on the
+friend's laptop) stays. Nothing is built yet: Clones come after W1, Shadows in Phase H, each with its own plan.
 
 ---
 

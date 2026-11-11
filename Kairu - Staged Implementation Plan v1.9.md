@@ -53,6 +53,7 @@ CI runs the Guardian checks on every pull request (`.github/workflows/guardian.y
 | **v1.9** | **The Kairu App workspace (W1)** (section 4b): a home window inspired by Claude's app, projects and missions on the left, live steps and approvals on the right, built next | ADR-030 (owner, 11 Nov 2026, "start building the whole Kairu app") |
 | **v1.9** | **Clone and Shadow are two things**: a Clone is a permanent teammate on another PC that splits a project with Main Kairu; a Shadow is a temporary helper on a friend's PC that comes back (section 4c) | ADR-030 |
 | **v1.9** | **The owner's new feature list** (section 4d), for later phases | ADR-030 |
+| **v1.9** | **A Clone shares your workspace; a Shadow has its own empty one; a Shadow keeps working with your PC off (A)** (section 4c) | ADR-031 (owner, 11 Nov 2026) |
 | **v1.8** | **4-day sprint** (section 4a): Day 1 PC0 + PC1, Day 2 light voice on the current RAM, Day 3 first phone app, Day 4 files, web and the end-to-end test | ADR-029 (owner, 3 Nov 2026) |
 | **v1.7** | **Phase P — PC Control** is added and built next: R1 live web research, then PC0–PC7 (the Kairu bar, apps, files, system, browser, any-app control, terminal and installs, "do whatever I say", hardening) | ADR-028 (owner, 3 Nov 2026): the owner wants Kairu to do whatever they say on the PC first, then by voice, then from the phone |
 | **v1.7** | **New order:** P → E (after the RAM upgrade) → D + J3 → F → I → G → H → K | ADR-028 |
@@ -170,11 +171,15 @@ voice inside the workspace, the Clones and Shadows pages working.
 | Job | Works with Main Kairu as a team on one project: the work is split equally or unevenly (a stronger PC or the owner's choice takes more), and they talk to each other to finish it | Helps the friend with their work while the owner keeps Main Kairu |
 | Ends | Never by itself | When the work is done, or at once when the owner says "come back" |
 | Safety | Same Guardian rules; High steps come to the owner for the PIN, never to the other Kairu | Master Plan v2.0's Shadow rules (ADR-020): one shared folder, the friend's Stop, nothing left behind, only a report comes back |
+| Workspace | **The same as Main Kairu's**, synced over Kairu Link; Main Kairu keeps the main copy. Each step in a shared mission shows which Kairu does it | **Its own, starting empty**, with only the friend's project. It never holds the owner's projects, missions, messages or memory, and the owner's workspace never receives the friend's code |
+| The owner sees | Its live steps inside the owner's own missions | One card: where it is, how far it has got, **Come back now**; then its report |
 | Phase | New, after W1 | H |
 
-**Open (owner's choice, before Phase H):** may a Shadow keep working when the owner's PC is off? **A** — yes: it takes
-its own small brain (free cloud AI, a key that ends when it comes back); **B** — no: it stops while the PC is off.
-ADR-020 says a Shadow has no AI or keys of its own, which is B; A would change it.
+**Decided (owner, 11 Nov 2026, ADR-031): A.** A Shadow keeps working when the owner's PC is off: it takes its own small
+brain (free cloud AI only) with a temporary key that ends when it comes back or is called back. Its separate, empty
+workspace is what makes this safe: it carries nothing of the owner's. On return its workspace is wiped and its key
+revoked; only the report comes back. This changes ADR-020's "no AI or keys on the friend's laptop"; everything else in
+ADR-020 stays.
 
 ## 4d. The owner's new feature list (11 Nov 2026, for later phases)
 
@@ -231,5 +236,5 @@ Tests from v1.3.7 (T-numbers, G-numbers) still apply to the phase that now holds
 | Phone offline model (about 1–3B, compressed) | Chosen in Phase D after testing on the phone (Gemma 3 1B first) | Phase D |
 | Voice engine (ADR-008) | Chosen in Phase E after the RAM upgrade, offline so the voice never leaves the PC | Phase E |
 | Decisions K-1 to K-8 (Kairu bar, hotkey, browser profile, safe commands, speaking after tasks, voice before RAM) | **Accepted 3 Nov** with the App Master Plan (ADR-028); each can be changed before its stage starts | Done |
-| A Shadow when the owner's PC is off (section 4c) | Open: A (its own small brain) or B (it stops) | Phase H |
+| A Shadow when the owner's PC is off (section 4c) | **Decided: A** (its own small brain, a temporary key), ADR-031 | Phase H |
 | Wake a sleeping PC | With the home Gate (old phone at home), ADR-025 | When the home Gate is planned |

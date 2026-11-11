@@ -686,7 +686,7 @@ textarea.field { min-height: 90px; resize: vertical; }
     const yours = el("div", "tile"); yours.append(el("div", "name", "Your clones"), el("div", "notes", "None yet. Clones are built after this workspace."));
     how.append(team, yours);
     view.append(how);
-    view.append(el("div", "section-h", " "), el("div", "note", "Coming next. A clone stays with you for good, unlike a Shadow, which helps a friend and comes back."));
+    view.append(el("div", "section-h", " "), el("div", "note", "Coming next. A clone shares this workspace with you, and stays for good, unlike a Shadow, which helps a friend and comes back."));
   }
 
   function renderShadows() {
@@ -703,7 +703,7 @@ textarea.field { min-height: 90px; resize: vertical; }
     const b = el("div", "tile"); b.append(el("div", "name", "Out now"), el("div", "notes", "No Shadows are out. Each one will show here with its progress and a Come back now button."));
     how.append(a, b);
     view.append(how);
-    view.append(el("div", "section-h", " "), el("div", "note", "Planned for Phase H. Still your choice: may a Shadow keep working while your PC is off (A) or not (B)?"));
+    view.append(el("div", "section-h", " "), el("div", "note", "Planned for Phase H. A Shadow has its own empty workspace, never yours, and keeps working even when your PC is off."));
   }
 
   async function renderDevices() {
