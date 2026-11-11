@@ -37,6 +37,7 @@ from kairu.workspace.store import BadName, NotFound, WorkspaceStore, title_for
 PAGE = Path(__file__).with_name("page.html")
 CARD_SECONDS = 110  # a little less than Guardian's own limit on an approval, as in the bar
 LONGEST_BODY = 64 * 1024
+DRAIN_MOST = 1024 * 1024  # a too-long body up to this is read and dropped before the refusal
 LONGEST_ORDER = 2000
 HIDDEN_FROM_THE_CARD = ("job", "ask", "source")
 STOP_WORDS = re.compile(r"(?:(?:hey )?kairu[,.!]? )?(?:stop|stop it|stop everything|cancel)[.!]?", re.IGNORECASE)
@@ -312,6 +313,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         for name, value in (extra or {}).items():
             self.send_header(name, value)
+        if self.close_connection:
+            self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(body)
 
@@ -329,6 +332,16 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return None
         if not 0 <= length <= LONGEST_BODY:
+            # Too long: refused. Up to DRAIN_MOST of it is read and thrown away first, so the caller reads the refusal (on
+            # Windows a reply sent before the body is read can reach the caller as a broken connection); anything longer
+            # ends the connection. Nothing of it is kept or looked at.
+            self.close_connection = True
+            if 0 < length <= DRAIN_MOST:
+                while length > 0:
+                    chunk = self.rfile.read(min(length, 64 * 1024))
+                    if not chunk:
+                        break
+                    length -= len(chunk)
             return None
         try:
             data = json.loads(self.rfile.read(length) or b"{}")
