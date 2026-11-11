@@ -423,3 +423,11 @@ def test_the_pages_glass_bar_uses_the_owners_colours_and_no_inline_style():
     markup = PAGE[PAGE.index("<body>"):PAGE.index("<script")]
     assert ' style="' not in markup  # the CSP allows no style attribute: the embers are placed by the stylesheet
     assert 'id="glass"' in markup and "renderGlass()" in PAGE
+
+
+def test_a_narrow_window_still_reaches_the_panel_with_its_own_button():
+    """The owner's PC (11 Nov 2026): at Windows' display scaling the window is under 980 px wide, where the panel was hidden
+    with no way to open it. Now a "Files & progress" button opens it over the mission."""
+    narrow = PAGE[PAGE.index("@media (max-width: 980px) {"):]
+    assert ".body.panel-open .panel { display: block; }" in narrow and ".panel-btn.can { display: inline-block; }" in narrow
+    assert 'id="panel-btn"' in PAGE and '$("panel-btn").addEventListener("click"' in PAGE
