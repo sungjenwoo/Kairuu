@@ -85,7 +85,9 @@ def test_pressing_ctrl_alt_k_halts_kairu_demo_running_inside_guardian_within_1_s
     finally:
         demo.kill()
     assert demo.returncode == 0 and "Halted" in output, output
-    halted = [details for action, decision, details in rows(program) if decision == "halted"]
+    halts = lambda: [details for action, decision, details in rows(program) if decision == "halted"]
+    wait_for(lambda: halts())  # the row is written just after the action ends, as in the `kairu stop` test above
+    halted = halts()
     assert len(halted) == 1 and halted[0]["seconds_since_stop"] < LIMIT
     assert hotkey.NAME in program.client.status()["safe_reason"]
     print(f"\n  Ctrl+Alt+K -> `kairu demo` inside Guardian halted {halted[0]['seconds_since_stop']:.3f} s after the stop was written")
