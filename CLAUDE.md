@@ -31,7 +31,8 @@ The Kairu phone app (Phase D: Kotlin in phone/, built on GitHub, installed with 
 
 ## Also
 
-- Never weaken Guardian. High tier always needs "yes" plus the PIN; an action that is not in
+- Never weaken Guardian. High tier always needs "yes" plus the PIN (the one exception, ADR-035: a paired phone's own
+  waiting request, by its enrolled fingerprint key's signature, see the Link rule below); an action that is not in
   `policy.yaml` is always denied; no existing test is removed or loosened.
 - The emergency stop must end every running action, with all the programs it started, in under
   1 second.
@@ -43,8 +44,11 @@ The Kairu phone app (Phase D: Kotlin in phone/, built on GitHub, installed with 
   Guardian is `report`. They read Gmail with the read-only permission only, and never open links or
   attachments. Email text never leaves the PC and never goes into Guardian's audit log.
 - A Kairu Link message (kairu/link/) is a request, never an order: it is decided by Guardian like any
-  other, High still needs "yes" and the PIN typed at the PC, and no message may carry an approval.
-  Its words never go into Guardian's audit log (hashes only). The Guardian program never loads PyNaCl.
+  other, High still needs "yes" and the PIN typed at the PC, and no message may carry an approval, with one exception
+  (D2, ADR-035): a signature by the phone's fingerprint key, enrolled only with "yes" and the PIN at the PC, over exactly
+  one of that same phone's own waiting High requests (kairu/link/approver.py). It is checked in its own short program;
+  approve_verified is never on Guardian's channel; a fingerprint can never enroll a key. A "yes" or PIN in a message is
+  only text. Its words never go into Guardian's audit log (hashes only). The Guardian program never loads PyNaCl.
 - Mission Mode always puts the lid setting back, on every way it can end (LINK.md).
 - The brain (kairu/brain/) only thinks and answers: it never runs an action, and its only requests to Guardian are
   `status` and `check`. Secrets never leave the PC, not even with approval; personal data goes to a cloud AI only

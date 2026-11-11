@@ -3,7 +3,7 @@
 Kotlin, built on GitHub's machines (`.github/workflows/phone.yml`), installed on the Mivi phone with `adb` over Wi-Fi.
 The PC never runs Android Studio: it only needs Google's small platform-tools (`adb`).
 
-Built so far: **D0 (setup)** and **D1 (Link and pairing)**. The app pairs with your PC by its QR code and 6-digit code,
+Built so far: **D0 (setup)**, **D1 (Link and pairing)** and **D2 (approvals and STOP)**. The app pairs with your PC by its QR code and 6-digit code,
 then you talk to Kairu from the phone: ask anything, or say `status`. Each later stage (D2 approvals and STOP, D3 PC
 control, D4 missions and research) adds only the permissions it needs.
 
@@ -74,6 +74,40 @@ What the phone does with the Link (all in `phone/app/src/main/java/com/kairu/pho
   for this phone, opens, signed by the PC, at most 12 hours old, and never seen before (nonces kept 13 hours). Anything else
   is refused and nothing in it is acted on.
 - **It reads the Gate while the app is open.** Reading in the background comes with the next stages.
+
+## D2: approve with your fingerprint, and STOP
+
+**STOP.** The red **Stop** at the top of the conversation (it asks once) does what Ctrl+Alt+K does on the PC: every running
+action halts within a second and the PC goes to Safe Mode. The PC then stops listening to the phone too, until you run
+`kairu resume` at the PC.
+
+**Fingerprint approval** (Android 13 or newer; ADR-035):
+
+1. On the phone: **••• → Turn on fingerprint approval**. The phone makes a key inside Android's Keystore that only signs
+   right after your fingerprint, and asks the PC to accept it.
+2. At the PC: `kairu link waiting` shows `device.approver`; `kairu link approve N` with `yes` and your PIN. Only your PIN at the
+   PC can turn it on.
+3. From then on, when something you ask from the phone is High, the phone shows Guardian's card: the action, its details,
+   the time left, **Approve with fingerprint** and **Refuse**. Your fingerprint signs exactly that request, once.
+
+The PC accepts the signature only from that phone's own key, only for a request that same phone made and that is still
+waiting, and only for exactly the action and details it shows. What you ask at the PC still needs your PIN at the PC.
+Critical never asks. If you add or remove a fingerprint on the phone, the key ends: turn it on again. Unpairing deletes it.
+
+## Gate test D2 (from the App Master Plan: a PC High action approved by fingerprint; a fake approval refused; Critical has no button; phone STOP halts a PC task)
+
+Until D3 lets you type orders on the phone, the High request in step 2 comes from the old stand-in phone's command form.
+Run it on the PC in a second terminal, paired as a second device, or re-test with the real phone once D3 is in.
+
+1. Turn on fingerprint approval (above), then `kairu link approve N` with `yes` and your PIN. The phone says fingerprint
+   approval is on.
+2. Plug the PC in. Make a High request from the phone (after D3: type `mission mode on`). The card appears on the phone.
+3. **Approve with fingerprint**: it starts. `kairu audit show -n 10`: the approval row says `how: fingerprint on dev-…`.
+4. A fake: another request, then **••• → Test: send my last message again**: the PC ignores the replay, and nothing extra runs.
+5. Ask for something Critical: the PC refuses it at once. No card, no button.
+6. Start something on the PC, then press **Stop** on the phone: it halts within a second, and the PC is in Safe Mode.
+   Run `kairu resume` at the PC.
+7. `py -3.12 tools\check_guardian.py`: every test passes.
 
 ## Gate test D1 (from the App Master Plan: pair by QR; ask, the PC answers; old or copied messages refused; Termux removed)
 

@@ -49,6 +49,7 @@ superseded by a new one.
 | ADR-032 | A Shadow comes home smarter: it brings back general know-how only, explains it to Main Kairu, and the owner approves each lesson | **Accepted** 11 Nov 2026 |
 | ADR-033 | Phase H also gets the glass box receipt, teach-back and call the master; Shadow squad later | **Accepted** 11 Nov 2026 |
 | ADR-034 | The phone app (Phase D) next, as a night sprint: D0–D4 tonight, D5–D9 after | **Accepted** 11 Nov 2026 |
+| ADR-035 | D2 as built: how a phone's fingerprint approves its own High request; STOP from the phone | **Proposed** 11 Nov 2026 (accepted when the owner merges D2) |
 
 The full wording of ADR-000 to ADR-011 (19 Oct 2026) is in the appendix. ADR-012's full wording is
 in the live register in Claude Docs; its decision was: The Agency personas as development-time
@@ -461,6 +462,28 @@ days: D5 needs a 0.6 GB model download, D8 real scam SMS tests, and D9 a 24-hour
 **Unchanged.** Kotlin native, built on GitHub's free machines, installed with ADB (no Android Studio on the PC). Every
 Phase D rule stays: the phone's messages are requests that Guardian decides; High needs the owner's approval; Critical has
 no button; secrets stay on the PC.
+
+## ADR-035 — D2 as built: fingerprint approvals and STOP from the phone (proposed)
+
+**Proposed (11 Nov 2026), for ADR-023's "fingerprint in the phone app" in Phase D2.** The owner accepts it by merging D2
+after its gate test. It changes two lines of CLAUDE.md, both narrowly:
+
+1. **Turning it on is High, at the PC only.** The phone makes an Ed25519 key inside Android's Keystore that signs only
+   right after a strong biometric, once per signature, and ends if a fingerprint is added. It asks for `device.approver`
+   (High) with the public half; Guardian fills in the device itself, so a phone can only ever enroll itself. Only `kairu
+   link approve N` with "yes" and the PIN at the PC turns it on; a fingerprint can never approve `device.approver`.
+2. **What a fingerprint approves.** Only a High request **this same phone** made, still waiting, by a signature over
+   `kairu-approve-v1|device|number|fingerprint of the exact action and details|expiry`. Guardian decides again first
+   (Safe Mode or Critical still refuse), then approves it once. What is asked at the PC still needs the PIN at the PC.
+   A "yes" or a PIN inside a message is still only text.
+3. **Guardian never loads PyNaCl.** The signature is checked by `python -m kairu.link.approver`, a short program Guardian
+   starts and reads itself; Guardian's own new method `approve_verified` is not reachable on its channel.
+4. **STOP from the phone** (`guardian.stop`) is what Ctrl+Alt+K does: everything halts within a second and Safe Mode
+   begins, so the receiver ends too, and the PC hears the phone again only after `kairu resume` at the PC.
+5. The phone may also refuse its own waiting request (`link.refuse`).
+
+**Not in it.** The spoken PIN backup (later), approvals for requests made at the PC (still the PIN at the PC), and the
+signed policy pack (with the phone's own brain, D5).
 
 ---
 
