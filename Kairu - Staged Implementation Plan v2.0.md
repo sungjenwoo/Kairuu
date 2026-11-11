@@ -46,7 +46,7 @@ Claude Code builds only phases and parts that this plan lists, and never merges 
 | Sprint Day 2 — light voice (offline Whisper base.en, "Kairu" and Ctrl+Alt+V, Tenmin answers, Piper) | **Verified** (merged 10 Nov) | PR #16; `VOICE.md` |
 | Sprint Day 4 — files, Kairu's own browser, free-form plans | **Verified** (merged 10 Nov) | PR #17, PR #18; `BAR.md` |
 | W1 — the Kairu App workspace (projects on the left, missions, live steps, Guardian's card) | **Built**, CI green; waits for the owner's gate test | PR #19; `WORKSPACE.md`; ADR-030 |
-| W2 — finishing the workspace (files panel and file skills, voice in the workspace, open the workspace, Ember Glow) | **Built**, on top of W1; waits for the owner's gate test | PR #20; `WORKSPACE.md`; ADR-034 |
+| W2 — finishing the workspace (files panel and file skills, voice in the workspace, open the workspace, Ember Glow) | **Built**, on top of W1; waits for the owner's gate test | PR #21; `WORKSPACE.md`; ADR-034 |
 | Sprint Day 3 — first phone app | **Not built**: set aside by the owner; it returns with Phase D | — |
 | Research & speak prototype (voice in/out, web research) | **Prototype, paused** — worked, but slow on the current RAM; not part of `main`; Kairu does not import it | `research_voice/` notes |
 | Everything else in section 4 | **Planned** | — |
