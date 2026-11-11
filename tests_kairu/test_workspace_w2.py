@@ -431,3 +431,14 @@ def test_a_narrow_window_still_reaches_the_panel_with_its_own_button():
     narrow = PAGE[PAGE.index("@media (max-width: 980px) {"):]
     assert ".body.panel-open .panel { display: block; }" in narrow and ".panel-btn.can { display: inline-block; }" in narrow
     assert 'id="panel-btn"' in PAGE and '$("panel-btn").addEventListener("click"' in PAGE
+
+
+def test_a_program_is_refused_by_its_kind_even_when_it_is_not_there(data, work, desk):
+    """The owner's gate test (11 Nov 2026): `open file notepad.exe` said "there is no notepad.exe"; the kind decides first."""
+    assert actions.open_file(str(data), JOB, "notepad.exe", str(work)) == actions.REFUSED
+    assert "never opens programs, scripts or shortcuts" in said(data).text
+
+
+def test_clicking_a_files_name_sends_the_same_order_as_open():
+    panel = PAGE[PAGE.index("// Files (W2)"):PAGE.index('const needs = el("section");')]
+    assert panel.count('sendText("open the " + (folder ? "folder" : "file")') == 2

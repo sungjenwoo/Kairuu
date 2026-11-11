@@ -361,12 +361,12 @@ def open_file(data_dir: str, job: str, name: str, work_folder: str) -> None:
     def work(system) -> str:
         folder = fence.work_folder(work_folder)
         place = _named(folder, name, "opens")
+        if not place.is_dir() and place.suffix.lower() not in OPENABLE:  # by its kind first, whether it is there or not
+            raise Refusal(f"Refused: Kairu never opens programs, scripts or shortcuts, and opens only documents, pictures, "
+                          f"sound, video and text ({name}).")
         if not os.path.lexists(place):
             raise Refusal(f"Not opened: there is no '{name}' in your work folder.")
         shown = _relative_name(folder, place)
-        if not place.is_dir() and place.suffix.lower() not in OPENABLE:
-            raise Refusal(f"Refused: Kairu never opens programs, scripts or shortcuts, and opens only documents, pictures, "
-                          f"sound, video and text ({shown}).")
         system.open_file(str(place))
         return f"Opened {shown}."
     return _guarded(data_dir, job, work)
