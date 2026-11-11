@@ -1,11 +1,14 @@
 package com.kairu.phone
 
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,19 +17,42 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -36,29 +62,43 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.zxing.client.android.Intents
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import kotlinx.coroutines.launch
 
 /** Kairu's colours, the same as the workspace's dark mode (WORKSPACE.md). */
 object KairuColors {
     val Background = Color(0xFF262624)
     val Surface = Color(0xFF30302E)
+    val Raised = Color(0xFF3A3936)
     val Border = Color(0xFF3D3D3A)
     val Text = Color(0xFFECECEA)
     val Muted = Color(0xFFA6A39B)
     val Accent = Color(0xFF3B82F6)
+    val Green = Color(0xFF3FB27F)
     val Amber = Color(0xFFE0A43A)
+    val Red = Color(0xFFE5484D)
     val Tile = Color(0xFF0B0B0B)
 }
 
 class MainActivity : ComponentActivity() {
+    private lateinit var session: Session
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        session = Session(this)
         setContent {
             KairuTheme {
-                HomeScreen(version = BuildConfig.VERSION_NAME)
+                Surface(modifier = Modifier.fillMaxSize(), color = KairuColors.Background) {
+                    if (session.paired.value) ChatScreen(session) else PairScreen(session, BuildConfig.VERSION_NAME)
+                }
             }
         }
     }
@@ -97,53 +137,291 @@ fun KairuLogo(modifier: Modifier = Modifier, ring: Color = Color.White) {
 }
 
 @Composable
-fun HomeScreen(version: String) {
-    Surface(modifier = Modifier.fillMaxSize(), color = KairuColors.Background) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .safeDrawingPadding()
-                .padding(horizontal = 24.dp, vertical = 32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+private fun fieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = KairuColors.Muted,
+    unfocusedBorderColor = KairuColors.Border,
+    focusedTextColor = KairuColors.Text,
+    unfocusedTextColor = KairuColors.Text,
+    cursorColor = KairuColors.Accent,
+    focusedLabelColor = KairuColors.Muted,
+    unfocusedLabelColor = KairuColors.Muted,
+)
+
+// --- pairing ------------------------------------------------------------------------------------------------
+
+@Composable
+fun PairScreen(session: Session, version: String) {
+    var offer by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf(Build.MODEL ?: "My phone") }
+    var busy by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
+        result.contents?.let {
+            offer = it
+            problem = null
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(modifier = Modifier.height(24.dp))
+        KairuLogo(modifier = Modifier.size(72.dp))
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(text = "Kairu", color = KairuColors.Text, fontSize = 32.sp, fontFamily = FontFamily.Serif)
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(text = "Pair this phone with your PC", color = KairuColors.Muted, fontSize = 15.sp)
+        Spacer(modifier = Modifier.height(28.dp))
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = KairuColors.Surface),
         ) {
-            KairuLogo(modifier = Modifier.size(76.dp))
-            Spacer(modifier = Modifier.height(18.dp))
-            Text(text = "Kairu", color = KairuColors.Text, fontSize = 34.sp, fontFamily = FontFamily.Serif)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(text = "Your Kairu, in your pocket", color = KairuColors.Muted, fontSize = 15.sp)
-            Spacer(modifier = Modifier.height(36.dp))
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = KairuColors.Surface),
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(9.dp)
-                                .background(KairuColors.Amber, CircleShape),
+            Column(modifier = Modifier.padding(18.dp)) {
+                Text("1. On your PC, run  kairu device pair", color = KairuColors.Text, fontSize = 14.sp)
+                Spacer(modifier = Modifier.height(12.dp))
+                Button(
+                    onClick = {
+                        scanner.launch(
+                            ScanOptions()
+                                .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                                .setPrompt("Scan the QR code your PC shows")
+                                .setBeepEnabled(false)
+                                .setOrientationLocked(false)
+                                .addExtra(Intents.Scan.SCAN_TYPE, Intents.Scan.MIXED_SCAN),
                         )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(text = "Not paired yet", color = KairuColors.Text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = KairuColors.Text, contentColor = KairuColors.Background),
+                ) { Text(if (offer.isEmpty()) "2. Scan the QR code" else "QR code scanned ✓  (scan again)") }
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = offer,
+                    onValueChange = { offer = it.trim(); problem = null },
+                    label = { Text("…or paste the text under the QR code") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = fieldColors(),
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { typed -> code = typed.filter { it.isDigit() }.take(6); problem = null },
+                    label = { Text("3. The 6-digit code") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = fieldColors(),
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(40) },
+                    label = { Text("This phone's name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = fieldColors(),
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                Button(
+                    onClick = {
+                        busy = true
+                        problem = null
+                        scope.launch {
+                            problem = session.pair(offer, code, name)
+                            busy = false
+                        }
+                    },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = KairuColors.Accent, contentColor = Color.White),
+                ) { Text(if (busy) "Waiting for your PC…" else "Pair") }
+                problem?.let {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(it, color = KairuColors.Red, fontSize = 13.sp)
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(20.dp))
+        Text(
+            text = "Your phone only sends requests. Your PC's Guardian decides everything.\nVersion $version",
+            color = KairuColors.Muted,
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+// --- talking to Kairu -------------------------------------------------------------------------------------
+
+@Composable
+fun ChatScreen(session: Session) {
+    var text by remember { mutableStateOf("") }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var menu by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(Unit) { session.listen(this) }
+    LaunchedEffect(session.lines.size, session.waiting.value) {
+        val count = session.lines.size + (if (session.waiting.value) 1 else 0)
+        if (count > 0) listState.animateScrollToItem(count - 1)
+    }
+
+    fun send(words: String) {
+        problem = null
+        scope.launch {
+            val failed = session.send(words)
+            if (failed == null) text = "" else problem = failed
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .imePadding(),
+    ) {
+        // the top: logo, name, whether the Gate is being read, and the menu
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            KairuLogo(modifier = Modifier.size(30.dp), ring = if (session.waiting.value) KairuColors.Red else Color.White)
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Kairu", color = KairuColors.Text, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val listening = session.gate.value == "Listening"
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .background(if (listening) KairuColors.Green else KairuColors.Amber, CircleShape),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Next, you pair this phone with your PC by scanning a QR code. Then you can talk to Kairu from here.",
+                        if (listening) "Connected to your PC's Gate" else session.gate.value,
                         color = KairuColors.Muted,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
+                        fontSize = 12.sp,
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(28.dp))
+            Box {
+                TextButton(onClick = { menu = true }) { Text("•••", color = KairuColors.Muted) }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Ask how my PC is (status)") }, onClick = { menu = false; send("status") })
+                    DropdownMenuItem(
+                        text = { Text("Test: send my last message again") },
+                        onClick = {
+                            menu = false
+                            scope.launch { problem = session.replayLast() }
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Unpair this phone") },
+                        onClick = {
+                            menu = false
+                            session.unpair()
+                        },
+                    )
+                }
+            }
+        }
+
+        // the conversation
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(session.lines) { line -> ChatBubble(line.who, line.text) }
+            if (session.waiting.value) item { ChatBubble("note", "Kairu is thinking…") }
+        }
+
+        // quick starts, the box, and send
+        if (session.lines.size <= 1) {
+            LazyRow(
+                modifier = Modifier.padding(start = 16.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(listOf("status", "who is the prime minister of India", "what's the time in Tokyo")) { chip ->
+                    Text(
+                        chip,
+                        color = KairuColors.Muted,
+                        fontSize = 13.sp,
+                        modifier = Modifier
+                            .background(KairuColors.Surface, RoundedCornerShape(50))
+                            .clickable { send(chip) }
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                    )
+                }
+            }
+        }
+        problem?.let { Text(it, color = KairuColors.Red, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 18.dp)) }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it; problem = null },
+                placeholder = { Text("Ask Kairu…", color = KairuColors.Muted) },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(22.dp),
+                maxLines = 4,
+                colors = fieldColors(),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Button(
+                onClick = { send(text) },
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = KairuColors.Text, contentColor = KairuColors.Background),
+            ) { Text("↑", fontSize = 18.sp) }
+        }
+    }
+}
+
+@Composable
+fun ChatBubble(who: String, text: String) {
+    when (who) {
+        "you" -> Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Text(
-                text = "Version $version",
-                color = KairuColors.Muted,
-                fontSize = 12.sp,
-                textAlign = TextAlign.Center,
+                text,
+                color = KairuColors.Text,
+                fontSize = 15.sp,
+                modifier = Modifier
+                    .widthIn(max = 290.dp)
+                    .background(KairuColors.Raised, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
             )
         }
+        "kairu" -> Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            KairuLogo(modifier = Modifier.size(24.dp).padding(top = 2.dp))
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(text, color = KairuColors.Text, fontSize = 17.sp, lineHeight = 25.sp, fontFamily = FontFamily.Serif)
+        }
+        else -> Text(
+            text,
+            color = KairuColors.Muted,
+            fontSize = 13.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        )
     }
 }

@@ -44,7 +44,10 @@ jobs:
       - name: Build
         env:
           KAIRU_KEYSTORE_PASSWORD: ${{ secrets.KAIRU_PHONE_KEYSTORE_PASSWORD }}
-        run: gradle -p phone assembleRelease --no-daemon --stacktrace
+        run: gradle -p phone testDebugUnitTest assembleRelease --no-daemon --stacktrace
+      - name: Test results
+        if: always()
+        run: cat phone/app/build/test-results/testDebugUnitTest/*.xml 2>/dev/null | grep -E "<testsuite|<testcase|<failure" | head -60 || true
       - name: Name the app
         run: |
           mkdir -p out

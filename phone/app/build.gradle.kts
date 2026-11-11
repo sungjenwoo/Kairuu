@@ -50,6 +50,9 @@ android {
         compose = true
         buildConfig = true
     }
+    packaging {
+        resources.excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+    }
 }
 
 dependencies {
@@ -59,4 +62,12 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // Kairu Link's Ed25519, X25519 and Poly1305 (the same algorithms as the PC's libsodium; PHONE.md)
+    implementation("org.bouncycastle:bcprov-jdk18on:1.79")
+    // Scanning the pairing QR code that `kairu device pair` shows
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")  // the real org.json on the JVM, for the Link tests
 }
