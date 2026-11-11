@@ -3,8 +3,8 @@ package com.kairu.phone
 import android.content.Context
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import com.kairu.phone.data.ChatLine
-import com.kairu.phone.data.Store
+import com.kairu.phone.store.ChatLine
+import com.kairu.phone.store.Store
 import com.kairu.phone.link.Link
 import com.kairu.phone.link.LinkError
 import com.kairu.phone.link.Relay
