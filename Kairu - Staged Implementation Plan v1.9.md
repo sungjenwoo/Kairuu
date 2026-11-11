@@ -53,6 +53,7 @@ CI runs the Guardian checks on every pull request (`.github/workflows/guardian.y
 | **v1.9** | **The Kairu App workspace (W1)** (section 4b): a home window inspired by Claude's app, projects and missions on the left, live steps and approvals on the right, built next | ADR-030 (owner, 11 Nov 2026, "start building the whole Kairu app") |
 | **v1.9** | **Clone and Shadow are two things**: a Clone is a permanent teammate on another PC that splits a project with Main Kairu; a Shadow is a temporary helper on a friend's PC that comes back (section 4c) | ADR-030 |
 | **v1.9** | **The owner's new feature list** (section 4d), for later phases | ADR-030 |
+| **v1.9** | **The phone app (Phase D) is built next, tonight, D0–D4** (section 4e) | ADR-034 (owner, 11 Nov 2026) |
 | **v1.9** | **Glass box receipt, teach-back and call the master** join Phase H; Shadow squad comes later (section 4c) | ADR-033 (owner, 11 Nov 2026) |
 | **v1.9** | **A Shadow comes home smarter**: it brings back what it learned, explains it to Main Kairu, and the owner approves each lesson (section 4c) | ADR-032 (owner, 11 Nov 2026) |
 | **v1.9** | **A Clone shares your workspace; a Shadow has its own empty one; a Shadow keeps working with your PC off (A)** (section 4c) | ADR-031 (owner, 11 Nov 2026) |
@@ -114,7 +115,8 @@ blocked; secrets and voice stay on the PC; free only; Ctrl+Alt+K and "Kairu, sto
 
 ### Order from now (ADR-028; the sprint of section 4a came first; W1 is next, ADR-030)
 
-**Next: W1 — the Kairu App workspace** (section 4b). Then Clones (section 4c) and the rest of this list.
+**Next: W1 — the Kairu App workspace** (section 4b), then **the phone app night sprint** (section 4e, ADR-034). Then
+Clones and Shadows (section 4c) and the rest of this list.
 
 1. **A** — done (plan lock, PR #6).
 2. **C** — Gate & Link: done (PR #7).
@@ -206,6 +208,24 @@ asks the owner, and keeps a lesson only after the owner's yes; from then on ever
 Main Kairu.
 
 **For the Buildathon pitch:** lead with "Comes home smarter".
+
+## 4e. The phone app tonight (owner, 11 Nov 2026, ADR-034)
+
+The owner's words: once the workspace is done, build the phone app continuously, no breaks, until 2 am. Phase D (App
+Master Plan v2.0, Part 3, D0–D9) moves ahead of Clones and Shadows and runs as a night sprint, stage by stage:
+
+| Stage | Tonight? | Why |
+| --- | --- | --- |
+| D0 Setup | Yes | The app builds on GitHub, installs with ADB, opens |
+| D1 Link & pairing | Yes | QR pairing, text chat with Kairu |
+| D2 Approvals & STOP | Yes | Phone approval for High, STOP both ways |
+| D3 Remote PC control | Yes | Phone orders run through the PC task core, live steps on the phone |
+| D4 Missions & research | If time allows | Research from the phone, queue while the PC is off |
+| D5–D9 | No | A 0.6 GB model download, real scam SMS tests, and D9's 24-hour battery test can't finish in one night |
+
+Each stage is still: build on a branch, the owner's gate test on the Mivi phone, then merge. A stage is not called done
+before its gate test. Every rule of Phase D stays as written (Guardian decides everything; the phone sends requests, never
+orders; High needs the owner's approval; Critical has no button).
 
 ## 4d. The owner's new feature list (11 Nov 2026, for later phases)
 

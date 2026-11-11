@@ -1,6 +1,6 @@
 # Kairu — Architecture Decision Records
 
-Register updated Nov 11, 2026 (ADR-030 to ADR-033 accepted) · @saitej
+Register updated Nov 11, 2026 (ADR-030 to ADR-034 accepted) · @saitej
 
 This is the central record of Kairu's design decisions. An accepted ADR overrides the other
 documents until they are updated (order of authority: *Staged Implementation Plan v1.9*, section 1).
@@ -48,6 +48,7 @@ superseded by a new one.
 | ADR-031 | A Clone shares the owner's workspace; a Shadow has its own empty one; a Shadow keeps working with the owner's PC off (A) | **Accepted** 11 Nov 2026 |
 | ADR-032 | A Shadow comes home smarter: it brings back general know-how only, explains it to Main Kairu, and the owner approves each lesson | **Accepted** 11 Nov 2026 |
 | ADR-033 | Phase H also gets the glass box receipt, teach-back and call the master; Shadow squad later | **Accepted** 11 Nov 2026 |
+| ADR-034 | The phone app (Phase D) next, as a night sprint: D0–D4 tonight, D5–D9 after | **Accepted** 11 Nov 2026 |
 
 The full wording of ADR-000 to ADR-011 (19 Oct 2026) is in the appendix. ADR-012's full wording is
 in the live register in Claude Docs; its decision was: The Agency personas as development-time
@@ -449,6 +450,17 @@ leads with "Comes home smarter" (ADR-032).
 
 **Why.** Trust for the friend (the receipt), learning for the friend (teach-back), and the owner's judgment on anything
 risky (call the master).
+
+## ADR-034 — The phone app night sprint
+
+**Decision (owner, 11 Nov 2026: "once we complete workspace, will start building phone app continuously with no breaks
+by today midnight … I can stay up to 2").** Phase D moves ahead of Clones and Shadows. Tonight's target is D0–D4 of the App
+Master Plan v2.0 (Part 3), one stage at a time, each gate-tested on the Mivi phone before it merges. D5–D9 follow on later
+days: D5 needs a 0.6 GB model download, D8 real scam SMS tests, and D9 a 24-hour battery test.
+
+**Unchanged.** Kotlin native, built on GitHub's free machines, installed with ADB (no Android Studio on the PC). Every
+Phase D rule stays: the phone's messages are requests that Guardian decides; High needs the owner's approval; Critical has
+no button; secrets stay on the PC.
 
 ---
 
