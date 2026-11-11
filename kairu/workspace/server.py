@@ -16,6 +16,14 @@ address after the #, which never goes over the network. It does not keep out a p
 program could also type into the bar. That is why the PIN stays Guardian's, and the server never sees or keeps it.
 
 What you type in a mission is kept in data/workspace.db on this PC (kairu/workspace/store.py), never in the audit log.
+
+The voice (W2, ADR-034; VOICE.md's rules, kairu/bar/voice.py's code). With voice.enabled the workspace has the bar's mic
+switch too, off at every start. Only your own click on the page's mic button or your own Ctrl+M in the window switches it on:
+the page sends /api/mic from those two places only, and mic_pressed() is the one caller here (a test reads both). Each
+order you say goes into the mission open in the window (or a new one) through the same task core, so Guardian decides every
+step, and a spoken "yes" or PIN is never an answer to the card. The mic goes off on Stop and every emergency stop, when the
+PC locks or sleeps, when no window has asked the server anything for WINDOW_GONE_SECONDS, and when the workspace ends.
+One mic for the bar and the workspace: whichever switched on first holds the voice link while its mic is on.
 """
 
 import hmac
@@ -41,6 +49,8 @@ LONGEST_ORDER = 2000
 HIDDEN_FROM_THE_CARD = ("job", "ask", "source")
 STOP_WORDS = re.compile(r"(?:(?:hey )?kairu[,.!]? )?(?:stop|stop it|stop everything|cancel)[.!]?", re.IGNORECASE)
 HOSTS = ("127.0.0.1", "localhost")
+WINDOW_GONE_SECONDS = 15  # no window has asked for /api/state this long: the last one has closed, so the mic goes off
+YOU_ARE_IN_IT = "You're in the workspace already."
 
 
 class Busy(Exception):
@@ -59,6 +69,13 @@ class Workspace:
         self._card: dict | None = None  # the card waiting for you
         self._threads: list[threading.Thread] = []
         self.open_window = None  # set by the program: opens one more window
+        self.voice = None  # VoiceControl (kairu/bar/voice.py), with voice.enabled: start_voice()
+        self._watch = None
+        self._voice_where: tuple[int | None, int | None] = (None, None)  # the mission (or project) open in the window
+        self._voice_line = ""  # what the voice last said in the window: "Mic on", an answer, a problem
+        self._heard = ""
+        self._seen = time.monotonic()  # the last time a window asked for the state
+        self._voice_closed = threading.Event()
         if core is None:
             from kairu.tasks.core import TaskCore
             core = TaskCore(cfg, self.client, approver=self.ask_approval, confirmer=self.ask_confirmation,
@@ -77,11 +94,12 @@ class Workspace:
         return {"state": "running", "text": "Guardian is on"}
 
     def overview(self) -> dict:
+        self._seen = time.monotonic()
         with self._lock:
             run = _copy(self._run)
             card = _public_card(self._card)
         return {"guardian": self.guardian(), "projects": self.store.projects(), "archived": self.store.projects(archived=True),
-                "recent": self.store.missions(most=30), "run": run, "card": card}
+                "recent": self.store.missions(most=30), "run": run, "card": card, "voice": self.voice_state()}
 
     def mission(self, number: int, after: int = 0) -> dict:
         mission = self.store.mission(number)
@@ -89,7 +107,8 @@ class Workspace:
         with self._lock:
             run = _copy(self._run) if self._run and self._run["mission"] == number else None
             card = _public_card(self._card) if self._run and self._run["mission"] == number else None
-        return {"mission": mission, "project": project, "messages": self.store.messages(number, after), "run": run, "card": card}
+        return {"mission": mission, "project": project, "messages": self.store.messages(number, after), "run": run, "card": card,
+                "files": self.store.files(number)}
 
     def protection(self) -> dict:
         """Guardian's page: its state and the newest open alerts from its monitors (PROTECTION.md). Read only."""
@@ -120,12 +139,18 @@ class Workspace:
     def order(self, mission: int | None, text: str, project: int | None = None) -> dict:
         """Give Kairu an order in a mission (a new one if mission is None). It runs on a thread of its own."""
         text = " ".join(str(text or "").split())
+        if STOP_WORDS.fullmatch(text):  # also while an order runs: what Stop does
+            return {"stopped": self.stop()}
+        mission = self._begin(mission, text, project)
+        self._start(self._work, mission, text)
+        return {"mission": mission}
+
+    def _begin(self, mission: int | None, text: str, project: int | None) -> int:
+        """The order is kept in its mission (made if None) and becomes the one that runs. Busy if one runs already."""
         if not text:
             raise BadName("Type an order first")
         if len(text) > LONGEST_ORDER:
             raise BadName(f"An order can have at most {LONGEST_ORDER} characters")
-        if STOP_WORDS.fullmatch(text):  # also while an order runs: what Stop does
-            return {"stopped": self.stop()}
         with self._lock:
             if self._run is not None:
                 raise Busy("Kairu is still on the last order. Say stop to end it.")
@@ -135,12 +160,12 @@ class Workspace:
                 self.store.mission(mission)
             self.store.say(mission, "you", text)
             self._run = {"mission": mission, "order": text, "steps": [], "thinking": False, "started": time.time()}
-        self._start(self._work, mission, text)
-        return {"mission": mission}
+        return mission
 
-    def _work(self, mission: int, text: str) -> None:
+    def _work(self, mission: int, text: str) -> str:
         try:
-            reply = self.core.handle(text)
+            from kairu.workspace.app import OPEN_WORKSPACE
+            reply = YOU_ARE_IN_IT if OPEN_WORKSPACE.fullmatch(text) else self.core.handle(text)
         except Exception as error:  # the workspace keeps working; what is running belongs to Guardian
             print(f"kairu workspace: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
             reply = "Something went wrong in the workspace; workspace.log says what."
@@ -151,6 +176,7 @@ class Workspace:
         finally:
             with self._lock:
                 self._run = None
+        return reply
 
     def _progress(self, event: dict) -> None:
         """The task core's progress: shown on the right, and each finished step kept in the mission."""
@@ -163,11 +189,14 @@ class Workspace:
             elif event.get("kind") == "steps":
                 run["thinking"] = False
                 run["steps"] = [{"label": str(step.get("label", "")), "state": "waiting", "text": ""} for step in event.get("steps", [])]
+                run["files"] = [[dict(item) for item in step.get("files") or [] if isinstance(item, dict)]
+                                for step in event.get("steps", [])]  # kept for the Files panel, not shown with the steps
             elif event.get("kind") == "step":
                 number = int(event.get("number", 0)) - 1
                 if 0 <= number < len(run["steps"]):
                     run["steps"][number].update(state=str(event.get("state")), text=str(event.get("text", "")))
                     step, mission = dict(run["steps"][number]), run["mission"]
+                    files = (run.get("files") or [])[number] if number < len(run.get("files") or []) else []
                 else:
                     return
             else:
@@ -175,13 +204,17 @@ class Workspace:
         if event.get("kind") == "step" and step["state"] in ("done", "not done"):
             try:
                 self.store.say(mission, "step", step["label"], step["state"])
+                for item in files if step["state"] == "done" else []:
+                    self.store.note_file(mission, str(item.get("name", "")), str(item.get("how", "")))
             except NotFound:
                 pass
 
     def stop(self) -> str:
-        """What `kairu stop` does: every running action halts within a second, then Safe Mode."""
+        """What `kairu stop` does: every running action halts within a second, then Safe Mode. The mic goes off too."""
         from kairu import safemode
         from kairu.store import MissingDatabase, Store
+        if self.voice is not None:
+            self._start(self.voice.mic_off, "Stopped everything, and the mic is off. Safe Mode until `kairu resume`.")
         try:
             safemode.emergency_stop(Store(self.cfg.data_dir), "the Kairu workspace")
         except MissingDatabase as error:
@@ -195,6 +228,72 @@ class Workspace:
             cli._stop_mission_mode(self.cfg)
         except Exception as error:
             print(f"kairu workspace: after the stop: {type(error).__name__}", file=sys.stderr, flush=True)
+
+    # --- the voice (W2): only your own click or Ctrl+M switches the mic on ---------------------------------
+
+    def start_voice(self) -> bool:
+        """With voice.enabled: the mic switch, off. The voice link is claimed only when you switch the mic on."""
+        if not self.cfg.voice_enabled or self.voice is not None:
+            return False
+        from kairu.bar.session_watch import SessionWatch
+        from kairu.bar.voice import VoiceControl
+        self.voice = voice = VoiceControl(self.cfg, self.client, _SpokenOrders(self), _VoiceScreen(self))
+        self._watch = SessionWatch(lambda why: voice.mic_off(f"Mic off: {why}."))
+        threading.Thread(target=self._watch_windows, name="kairu-workspace-windows", daemon=True).start()
+        return True
+
+    def mic_pressed(self, how: str) -> None:
+        """/api/mic: your click on the mic button ("button") or your Ctrl+M in the window ("key"). The one caller here."""
+        if self.voice is None:
+            raise BadName("Voice is off: voice.enabled in config.yaml (VOICE.md)")
+        self._seen = time.monotonic()
+        if how == "key":
+            self.voice.listen_key()
+        else:
+            self.voice.mic_button()
+
+    def voice_where(self, mission: int | None, project: int | None) -> None:
+        """Which mission (or project, for a new one) is open in the window: where the next spoken order goes."""
+        self._voice_where = (mission, project)
+
+    def voice_state(self) -> dict:
+        voice = self.voice
+        if voice is None:
+            return {"enabled": False}
+        return {"enabled": True, "state": voice.state, "session": bool(voice.session), "heard": self._heard,
+                "line": self._voice_line, "mission": self._voice_where[0], "key": "Ctrl+M"}
+
+    def spoken(self, text: str) -> str:
+        """A spoken order, from the voice's own thread: into the open mission, run here and now, and its answer back."""
+        text = " ".join(str(text or "").split())
+        mission, project = self._voice_where
+        if mission is not None:
+            try:
+                self.store.mission(mission)
+            except NotFound:
+                mission = None
+        try:
+            mission = self._begin(mission, text, project)
+        except Busy as busy:
+            return str(busy)
+        except BadName as problem:
+            return str(problem)
+        self._voice_where = (mission, project)
+        return self._work(mission, text)
+
+    def _watch_windows(self) -> None:
+        while not self._voice_closed.wait(1.0):
+            voice = self.voice
+            if voice is not None and voice.state != "off" and time.monotonic() - self._seen > WINDOW_GONE_SECONDS:
+                voice.mic_off("Mic off: no workspace window is open.")
+
+    def close_voice(self) -> None:
+        """The mic off, the voice's threads ended and the voice link let go (when the workspace ends)."""
+        self._voice_closed.set()
+        if self._watch is not None:
+            self._watch.close()
+        if self.voice is not None:
+            self.voice.close()
 
     # --- the card: only your own typing fills it ----------------------------------------------------
 
@@ -268,10 +367,52 @@ class Workspace:
             thread.join(max(0.0, deadline - time.monotonic()))
 
 
+class _SpokenOrders:
+    """The task core as the voice sees it (kairu/bar/voice.py): its skills, and handle(), which runs a spoken order in the
+    mission open in the window, through Workspace._begin and _work like a typed one."""
+
+    def __init__(self, workspace: "Workspace"):
+        self.workspace = workspace
+
+    @property
+    def skills(self):
+        return getattr(self.workspace.core, "skills", ())
+
+    def handle(self, text: str) -> str:
+        return self.workspace.spoken(text)
+
+
+class _VoiceScreen:
+    """What the voice may show in the window: a line, the words it hears. It can't open, fill or answer the card."""
+
+    def __init__(self, workspace: "Workspace"):
+        self.workspace = workspace
+
+    def say(self, text: str) -> None:
+        text = str(text or "").replace(f"Ctrl+Alt+{self.workspace.cfg.voice_key}", "Ctrl+M")  # the window's own key
+        self.workspace._voice_line = text[:400]
+
+    def heard(self, text: str) -> None:
+        self.workspace._heard = str(text or "")[:400]
+
+    def show(self) -> None:
+        pass
+
+    def mic_shown(self, on: bool) -> None:
+        if not on:
+            self.workspace._heard = ""
+
+    def card_open(self) -> bool:
+        return self.workspace._card is not None
+
+    def busy(self) -> bool:
+        return self.workspace._run is not None
+
+
 def _copy(run: dict | None) -> dict | None:
     if run is None:
         return None
-    return {**run, "steps": [dict(step) for step in run["steps"]]}
+    return {**{key: value for key, value in run.items() if key != "files"}, "steps": [dict(step) for step in run["steps"]]}
 
 
 def _public_card(card: dict | None) -> dict | None:
@@ -396,6 +537,13 @@ class Handler(BaseHTTPRequestHandler):
                 done = workspace.answer(body.get("card", ""), bool(body.get("go_on")), body.get("yes", ""), body.get("pin", ""))
                 body.clear()  # what you typed is not kept here
                 return self._json(HTTPStatus.OK if done else HTTPStatus.CONFLICT, {"ok": done})
+            if path == "/api/mic":
+                workspace.mic_pressed("key" if body.get("how") == "key" else "button")
+                return self._json(HTTPStatus.OK, {"voice": workspace.voice_state()})
+            if path == "/api/voice-where":
+                mission, project = body.get("mission"), body.get("project")
+                workspace.voice_where(int(mission) if mission is not None else None, int(project) if project is not None else None)
+                return self._json(HTTPStatus.OK, {"ok": True})
             if path == "/api/open":
                 if workspace.open_window:
                     workspace.open_window()

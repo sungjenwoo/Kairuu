@@ -3,6 +3,8 @@
     projects   a name, your own notes, archived or not
     missions   a title, the project it belongs to (or none), when it was last used
     messages   in a mission, in order: your orders ("you"), Kairu's answers ("kairu"), each step of a task ("step")
+    files      in a mission (W2): the names of the files and folders its finished steps made, changed, opened, showed or put
+               in the Recycle Bin, as the steps named them (relative to the work folder). Never read from the disk.
 
 What you typed and what Kairu answered stay in this file only: never in Guardian's audit log, never sent anywhere. Nothing in
 it is a permission, and Guardian never reads it. On Linux the file is readable by you only. Deleting a mission deletes its
@@ -21,6 +23,8 @@ LONGEST_NAME = 80
 LONGEST_NOTES = 4000
 LONGEST_TEXT = 8000
 TITLE_WORDS = 8
+FILE_WAYS = ("made", "opened", "shown", "renamed", "moved into", "recycled")
+MOST_FILES = 40
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS projects (
@@ -47,6 +51,14 @@ CREATE TABLE IF NOT EXISTS messages (
     state    TEXT NOT NULL DEFAULT ''   -- a step's: done, not done
 );
 CREATE INDEX IF NOT EXISTS messages_by_mission ON messages (mission, id);
+CREATE TABLE IF NOT EXISTS files (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    mission  INTEGER NOT NULL REFERENCES missions(id) ON DELETE CASCADE,
+    at       REAL NOT NULL,
+    name     TEXT NOT NULL,
+    how      TEXT NOT NULL      -- made, opened, shown, renamed, moved into, recycled
+);
+CREATE INDEX IF NOT EXISTS files_by_mission ON files (mission, id);
 """
 
 
@@ -212,6 +224,23 @@ class WorkspaceStore:
         with self.connect() as db:
             rows = db.execute("SELECT id, at, who, text, state FROM messages WHERE mission = ? AND id > ? ORDER BY id",
                               (int(mission), int(after))).fetchall()
+        return [dict(row) for row in rows]
+
+    # --- files (W2) ----------------------------------------------------------------------------------
+
+    def note_file(self, mission: int, name: str, how: str) -> None:
+        """A finished step's file or folder, by the name the step gave it."""
+        name = " ".join(str(name or "").split())[:LONGEST_NAME * 3]
+        if not name or how not in FILE_WAYS:
+            return
+        with self.connect() as db:
+            db.execute("INSERT INTO files (mission, at, name, how) VALUES (?, ?, ?, ?)", (int(mission), time.time(), name, how))
+
+    def files(self, mission: int) -> list[dict]:
+        """Each name once, newest first, with what last happened to it."""
+        with self.connect() as db:
+            rows = db.execute("SELECT name, how, at FROM files WHERE id IN (SELECT MAX(id) FROM files WHERE mission = ? "
+                              "GROUP BY name) ORDER BY id DESC LIMIT ?", (int(mission), MOST_FILES)).fetchall()
         return [dict(row) for row in rows]
 
 

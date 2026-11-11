@@ -94,6 +94,10 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     "files.find": Executor("kairu.tasks.actions:find_files", _takes(job=str, what=str, when=str), ("data_dir", "work_folder")),
     "files.move": Executor("kairu.tasks.actions:move_files", _takes(job=str, name=str, to=str), ("data_dir", "work_folder")),
     "files.delete": Executor("kairu.tasks.actions:delete", _takes(job=str, name=str), ("data_dir", "work_folder")),
+    # Make, open and show a file (W2, ADR-034): the work folder comes from Guardian's config.yaml, never from a request
+    "files.write": Executor("kairu.tasks.actions:write_file", _takes(job=str, name=str, text=str), ("data_dir", "work_folder")),
+    "files.open": Executor("kairu.tasks.actions:open_file", _takes(job=str, name=str), ("data_dir", "work_folder")),
+    "files.show": Executor("kairu.tasks.actions:show_file", _takes(job=str, name=str), ("data_dir", "work_folder")),
     "web.open": Executor("kairu.tasks.actions:web_open", _takes(job=str, url=str), ("data_dir",)),
     "web.search": Executor("kairu.tasks.actions:web_search", _takes(job=str, query=str), ("data_dir",)),
     "web.search_private": Executor("kairu.tasks.actions:web_search_private", _takes(job=str, query=str), ("data_dir",)),

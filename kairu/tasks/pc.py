@@ -90,6 +90,12 @@ class StandIn:
     def browsers(self) -> dict[str, str]:
         return self.state().get("browsers", {})
 
+    def open_file(self, path: str) -> None:
+        self._change(f"open file {Path(path).name}")
+
+    def show_file(self, path: str) -> None:
+        self._change(f"show file {Path(path).name}")
+
     def browse(self, browser: str, arguments: list[str], shortcuts) -> None:
         self._change("browse " + " ".join([browser, *arguments]))
 
@@ -232,6 +238,22 @@ class Windows:
         subprocess.Popen([str(explorer), path], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(0.3)  # Explorer hands it to the desktop's own Explorer, and this one ends
 
+    def open_file(self, path: str) -> None:
+        """A file or folder of the work folder, with its own app, through Explorer (as a double-click would). files.open has
+        already refused programs, scripts and shortcuts; the path is the fence's real path, never typed into a command line."""
+        self.launch(_plain(path))
+
+    def show_file(self, path: str) -> None:
+        """Explorer, with this file or folder selected. Explorer takes /select only joined to the path, so the command line is
+        made here: the path is the fence's real path, inside the work folder, and Windows names never hold a \"."""
+        path = _plain(path)
+        if '"' in path:
+            raise PcProblem("that name can't be shown")
+        explorer = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "explorer.exe"
+        subprocess.Popen(f'"{explorer}" /select,"{path}"', stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(0.3)
+
+
     # --- Kairu's own browser (kairu/tasks/web.py) ---------------------------------------------------
 
     def browsers(self) -> dict[str, str]:
@@ -348,6 +370,11 @@ class Windows:
 
 
 BROWSER_FOLDERS = {"chrome": Path("Google") / "Chrome" / "Application", "edge": Path("Microsoft") / "Edge" / "Application"}
+
+
+def _plain(path: str) -> str:
+    """A path as Explorer reads it: without the \\\\?\\ that Python puts in front of a very long one."""
+    return path[4:] if path.startswith("\\\\?\\") else path
 
 
 def make_shortcut(link: Path, target: str, arguments: str) -> None:

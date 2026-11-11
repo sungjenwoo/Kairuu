@@ -154,6 +154,10 @@ actions:
     description: Lock this PC
 
   # Low: files, waiting and plans (Sprint Day 4, BAR.md)
+  files.show:
+    tier: Low
+    private: true
+    description: Show a file or folder of your work folder in Explorer, selected; it reads and changes nothing
   files.find:
     tier: Low
     read_only: true
@@ -176,7 +180,12 @@ actions:
   # Medium
   files.write:
     tier: Medium
-    description: Create or change a file in the folder you approved, with a preview and undo
+    private: true
+    description: Make a NEW text file in your work folder (tasks.work_folder) with the words you gave; it overwrites nothing, and undo puts it in the Recycle Bin
+  files.open:
+    tier: Medium
+    private: true
+    description: Open a file in your work folder with its own app, or a folder in Explorer; never a program, script or shortcut
   settings.change:
     tier: Medium
     description: Change one of Kairu's own settings

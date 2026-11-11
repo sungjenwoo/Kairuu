@@ -1,6 +1,6 @@
 # Kairu — Architecture Decision Records
 
-Register updated Nov 11, 2026 (ADR-030 to ADR-033 accepted) · @saitej
+Register updated Nov 11, 2026 (ADR-030 to ADR-034 accepted) · @saitej
 
 This is the central record of Kairu's design decisions. An accepted ADR overrides the other
 documents until they are updated (order of authority: *Staged Implementation Plan v1.9*, section 1).
@@ -48,6 +48,7 @@ superseded by a new one.
 | ADR-031 | A Clone shares the owner's workspace; a Shadow has its own empty one; a Shadow keeps working with the owner's PC off (A) | **Accepted** 11 Nov 2026 |
 | ADR-032 | A Shadow comes home smarter: it brings back general know-how only, explains it to Main Kairu, and the owner approves each lesson | **Accepted** 11 Nov 2026 |
 | ADR-033 | Phase H also gets the glass box receipt, teach-back and call the master; Shadow squad later | **Accepted** 11 Nov 2026 |
+| ADR-034 | W2 finishes the workspace: files panel and three file skills, voice in the workspace, one shared mic, open the workspace from the bar, Ember Glow | **Accepted** 11 Nov 2026 |
 
 The full wording of ADR-000 to ADR-011 (19 Oct 2026) is in the appendix. ADR-012's full wording is
 in the live register in Claude Docs; its decision was: The Agency personas as development-time
@@ -449,6 +450,40 @@ leads with "Comes home smarter" (ADR-032).
 
 **Why.** Trust for the friend (the receipt), learning for the friend (teach-back), and the owner's judgment on anything
 risky (call the master).
+
+## ADR-034 — W2: finishing the workspace
+
+**Decision (owner, 11 Nov 2026: "let's finish the workspace", and, asked which parts, "choose the best, check in your
+memory and start building").** As in *Staged Implementation Plan v2.0*, section 4b-2, which replaces v1.9:
+
+1. **Files panel.** The workspace's right panel lists the files a mission's steps made, changed, opened or put in the
+   Recycle Bin, with **Open** and **Show in folder**. The names come from the steps themselves, never from reading the disk.
+   A button sends the same order as typing it, through the task core, so Guardian decides it.
+2. **Three file skills**, fenced to the work folder like the others, and usable in plans:
+   - `files.write` (Medium, in the policy since Stage 0) gets its code: it makes a **new** text file and never overwrites;
+     only text kinds; `undo` puts the file in the Recycle Bin. It becomes `private`, so the audit log keeps a hash of the words.
+   - `files.open` (Medium, **new**): opens a file with its own app, through Explorer. It refuses programs, scripts and
+     shortcuts by their kind, so it never runs code.
+   - `files.show` (Low, **new**): shows a file or folder in Explorer, selected. It reads and changes nothing.
+3. **Voice in the workspace**, with `voice.enabled`, under every rule of the bar's voice (VOICE.md): off at every start;
+   only the owner's click on the mic button or Ctrl+M in the window switches it on; spoken orders go through the task core;
+   voice never approves; answers follow Tenmin. It goes off on Stop and every emergency stop, on lock and sleep, when no
+   workspace window has been open for 15 seconds, and when the workspace ends.
+4. **One mic.** The voice link is claimed when a mic is switched on and let go when it goes off (before: the bar held it for
+   its whole life). The bar and the workspace share it; whichever switched on first has it.
+5. **Open the workspace from the bar.** `open the workspace` (typed or said) in the bar starts the workspace or opens one
+   more window, as `kairu workspace` does. It starts Kairu's own window only, changes nothing on the PC, and needs no
+   Guardian action.
+6. **Ember Glow**, the owner's design of 10 Nov: the workspace's glass bar above the box (blue while listening, red while
+   working, gone when idle), the sketch's logo with its ring in those colours, and the same colours as an ember strip in the
+   Kairu bar.
+
+**Why.** The workspace was where the work lives but couldn't show what a mission made, couldn't hear, and didn't yet look
+like the owner's design. These are the parts of the plan's "later in the app" that don't need Clones or Phase H.
+
+**Consequences.** Two new policy actions (`files.open` Medium, `files.show` Low) and code for `files.write`; no tier of an
+existing action changes, Critical stays blocked, and an action not in `policy.yaml` is still denied. ADR-030's "no new
+policy action" was for W1. The Clones and Shadows pages stay descriptions until Clones and Phase H.
 
 ---
 

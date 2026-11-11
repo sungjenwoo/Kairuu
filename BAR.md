@@ -7,6 +7,12 @@ unknown action is denied. The bar is its own program, so if it crashes, Guardian
 Built per *Staged Implementation Plan v1.8* (section 4a, ADR-029) and the *App Master Plan v2.0*. How to try it: "The gate
 test", below.
 
+**Open the workspace (W2).** Type or say `open the workspace` in the bar: it opens the Kairu workspace, starting it if it
+isn't running, the same as `kairu workspace` (WORKSPACE.md). It starts Kairu's own window and nothing else.
+
+**Ember Glow (W2).** While Kairu works on an order, a thin red line of light with small embers drifting up shows under the
+box; while it listens to you, it is blue; when there is no work, it is gone. The mic button is blue while on.
+
 ## Start it
 
 ```
@@ -63,6 +69,9 @@ It says `Safe Mode` and refuses in Safe Mode, and `Guardian is not running` if G
 | `files.find` | Low, read-only | "find report", "find pdfs from today", "list my files" | Names in your work folder only; it never opens a file |
 | `files.move` | Medium | "move a.txt to notes", "move *.pdf into pdfs" | Into a folder inside your work folder (made if missing); overwrites nothing; can be undone |
 | `files.delete` | High | "delete a.txt", "delete the folder notes" | `yes` and your PIN; one file or folder to the Recycle Bin, never for good; "undo" brings it back |
+| `files.write` | Medium | "make a file called notes.txt saying buy milk" | W2: a NEW text file (.txt .md .csv .json .html .css .xml .log .yaml) in your work folder; overwrites nothing; "undo" puts it in the Recycle Bin if you haven't changed it; its words stay out of the audit log (a hash only). `\n` in the words is a new line |
+| `files.open` | Medium | "open notes.txt", "open the file report.pdf", "open the folder Reports" | W2: with its own app, through Explorer, inside your work folder only. Documents, pictures, sound, video, text and .zip only: a program, script or shortcut (.exe, .bat, .cmd, .ps1, .vbs, .js, .msi, .lnk, .url, .hta, a macro document, a name with no kind) is refused, so opening never runs code |
+| `files.show` | Low | "show notes.txt in its folder", "open the folder of notes.txt" | W2: Explorer with it selected; any kind, since nothing is opened |
 | `web.open` | Medium | "open github.com", "open youtube" | Only http and https, in Kairu's own browser profile; Kairu doesn't read the page |
 | `web.search` | Medium | "google the weather in Hyderabad", "search ... on Google" | A Google search in Kairu's browser, after the privacy filter |
 | `web.search_private` | High | (a search the filter calls personal) | `yes` and your PIN first; a secret is never searched |
@@ -86,7 +95,8 @@ the plan before anything runs. You type `yes` to run it. If one step is High, th
 whole plan, before any step runs; a plan with two High steps is refused whole (give them one at a time). Guardian still decides
 every step. What a plan can never do, whatever the AI writes:
 
-- **invent a skill:** only `files.find`, `files.move`, `files.rename`, `files.delete`, `web.open`, `web.search`, the apps skills,
+- **invent a skill:** only `files.find`, `files.move`, `files.rename`, `files.delete`, `files.write`, `files.open`, `files.show`
+  (W2), `web.open`, `web.search`, the apps skills,
   volume, brightness, status, lock and `task.wait`. Anything else, a skill refused at load, a wrong detail or more than 8 steps
   makes the whole plan void, and nothing runs. Power, Wi-Fi, undo and the brain are never in a plan;
 - **raise or lower a tier:** a step has no tier; Guardian decides it by `policy.yaml`, as for a typed order;
@@ -117,7 +127,7 @@ Guardian passes it to the file skills as a supplied argument, like `data_dir`, s
 you change it, by editing `config.yaml` and restarting Guardian; no Kairu action can. It does not reuse the folders Guardian's
 monitors watch, because monitors never act.
 
-**Refused before Guardian is asked.** For `files.delete` and `files.move` (and their steps in a plan), the task core checks
+**Refused before Guardian is asked.** For `files.delete`, `files.move`, `files.write`, `files.open` and `files.show` (and their steps in a plan), the task core checks
 every name with this same fence before it asks Guardian anything, so a name outside the work folder is refused at once, with
 no card and no PIN. That check only ever refuses; the skill's own fence, inside Guardian's action, still checks every name
 again, so a request that skips the core is refused there. `files.rename` keeps Sprint Day 1's way: it is Medium (never a PIN),

@@ -1417,7 +1417,6 @@ def _bar(args, cfg) -> int:
 def _workspace(args, cfg) -> int:
     """`kairu workspace`: start the workspace program (or, if it runs, open one more window); quit; status."""
     from pathlib import Path
-    from kairu import client
     from kairu.workspace import app
     config_file = args.config or kairu_config.config_path()
     data_dir = Path(cfg.data_dir)
@@ -1431,29 +1430,11 @@ def _workspace(args, cfg) -> int:
     if args.workspace_command == "status":
         print(f"The workspace is running on 127.0.0.1:{state['port']}." if running else "The workspace is not running.")
         return 0
-    if running:
-        app.call(state, "/api/open", {})
-        print("The workspace is already running: one more window is opening.")
-        return 0
-    python, environment = client.guardian_python()
-    argv = [python, "-m", "kairu.workspace.app", "--config", str(Path(config_file).resolve()), "--open"]
-    with open(data_dir / app.LOG_FILE, "ab") as log:
-        process = client._spawn(argv, log, environment)
-    deadline = time.monotonic() + 6
-    while time.monotonic() < deadline and process.poll() is None:
-        state = app.read_state(data_dir)
-        if state and state.get("pid") == process.pid:
-            print("The workspace is open. `kairu workspace` again opens one more window; `kairu workspace quit` ends it.")
-            return 0
-        time.sleep(0.1)
-    if process.returncode == app.ALREADY_RUNNING:
-        print("The workspace is already running, but didn't answer; try `kairu workspace quit`, then `kairu workspace`.")
-        return 1
-    if process.returncode is not None:
-        print(f"The workspace did not start; {data_dir / app.LOG_FILE} says why.")
-        return 1
-    print("The workspace is starting; its window opens in a moment.")
-    return 0
+    started, said = app.open_or_start(cfg, config_file)
+    if said == "The workspace is open.":
+        said += " `kairu workspace` again opens one more window; `kairu workspace quit` ends it."
+    print(said)
+    return 0 if started else 1
 
 
 def _voice(args, cfg) -> int:
