@@ -53,6 +53,7 @@ CI runs the Guardian checks on every pull request (`.github/workflows/guardian.y
 | **v1.9** | **The Kairu App workspace (W1)** (section 4b): a home window inspired by Claude's app, projects and missions on the left, live steps and approvals on the right, built next | ADR-030 (owner, 11 Nov 2026, "start building the whole Kairu app") |
 | **v1.9** | **Clone and Shadow are two things**: a Clone is a permanent teammate on another PC that splits a project with Main Kairu; a Shadow is a temporary helper on a friend's PC that comes back (section 4c) | ADR-030 |
 | **v1.9** | **The owner's new feature list** (section 4d), for later phases | ADR-030 |
+| **v1.9** | **Glass box receipt, teach-back and call the master** join Phase H; Shadow squad comes later (section 4c) | ADR-033 (owner, 11 Nov 2026) |
 | **v1.9** | **A Shadow comes home smarter**: it brings back what it learned, explains it to Main Kairu, and the owner approves each lesson (section 4c) | ADR-032 (owner, 11 Nov 2026) |
 | **v1.9** | **A Clone shares your workspace; a Shadow has its own empty one; a Shadow keeps working with your PC off (A)** (section 4c) | ADR-031 (owner, 11 Nov 2026) |
 | **v1.8** | **4-day sprint** (section 4a): Day 1 PC0 + PC1, Day 2 light voice on the current RAM, Day 3 first phone app, Day 4 files, web and the end-to-end test | ADR-029 (owner, 3 Nov 2026) |
@@ -193,10 +194,18 @@ asks the owner, and keeps a lesson only after the owner's yes; from then on ever
 - A lesson never grants a permission or weakens a Guardian rule, and it can be removed later (System Architecture
   v1.1, section 13.3, RecallOps).
 
-Proposed with it, waiting for the owner's choice: **glass box receipt** (the friend watches live, and both get a signed
-list of what was touched and proof that nothing was copied out), **teach-back** (a short spoken walkthrough for the
-friend before leaving), **call the master** (risky requests go to the owner by Kairu Call), and, later, **Shadow squad**
-(one Shadow per teammate, coordinated by Main Kairu).
+**Also in Phase H (owner, 11 Nov 2026, ADR-033):**
+
+| Feature | What it does |
+| --- | --- |
+| **Glass box receipt** | The friend can watch every step live. At the end the friend and the owner each get a signed receipt: the files the Shadow read and changed, what it changed, the lessons it took, and that nothing else was copied out |
+| **Teach-back** | Before leaving, the Shadow gives the friend a short spoken walkthrough of what it built and how to carry on, in the Tenmin style (short, warm, one question back) |
+| **Call the master** | A risky request from the friend (High, or anything the Shadow isn't sure of) is not guessed: the Shadow calls the owner with Kairu Call and waits for the owner's answer. The friend can also reach the owner this way |
+
+**Later, not in Phase H:** **Shadow squad**, one Shadow per teammate's laptop, each with its own workspace, coordinated by
+Main Kairu.
+
+**For the Buildathon pitch:** lead with "Comes home smarter".
 
 ## 4d. The owner's new feature list (11 Nov 2026, for later phases)
 

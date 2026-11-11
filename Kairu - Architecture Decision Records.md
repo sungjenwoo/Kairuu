@@ -1,6 +1,6 @@
 # Kairu — Architecture Decision Records
 
-Register updated Nov 11, 2026 (ADR-030 to ADR-032 accepted) · @saitej
+Register updated Nov 11, 2026 (ADR-030 to ADR-033 accepted) · @saitej
 
 This is the central record of Kairu's design decisions. An accepted ADR overrides the other
 documents until they are updated (order of authority: *Staged Implementation Plan v1.9*, section 1).
@@ -47,6 +47,7 @@ superseded by a new one.
 | ADR-030 | The Kairu App workspace (W1) next; Clone and Shadow are two things; the owner's new feature list | **Accepted** 11 Nov 2026 |
 | ADR-031 | A Clone shares the owner's workspace; a Shadow has its own empty one; a Shadow keeps working with the owner's PC off (A) | **Accepted** 11 Nov 2026 |
 | ADR-032 | A Shadow comes home smarter: it brings back general know-how only, explains it to Main Kairu, and the owner approves each lesson | **Accepted** 11 Nov 2026 |
+| ADR-033 | Phase H also gets the glass box receipt, teach-back and call the master; Shadow squad later | **Accepted** 11 Nov 2026 |
 
 The full wording of ADR-000 to ADR-011 (19 Oct 2026) is in the appendix. ADR-012's full wording is
 in the live register in Claude Docs; its decision was: The Agency personas as development-time
@@ -428,8 +429,26 @@ this").** As in *Staged Implementation Plan v1.9*, section 4c:
 
 **Why.** Every Shadow mission makes the owner's Kairu stronger without taking anything from anyone.
 
-**Consequences.** Part of Phase H, with ADR-020 and ADR-031. Glass box receipt, teach-back, call the master and Shadow squad
-are proposed in the plan and wait for the owner's choice.
+**Consequences.** Part of Phase H, with ADR-020 and ADR-031. The other Shadow features are ADR-033.
+
+## ADR-033 — More for Shadows: glass box receipt, teach-back, call the master
+
+**Decision (owner, 11 Nov 2026: "add in plan", to Claude's recommendation).** Phase H also builds, as in *Staged
+Implementation Plan v1.9*, section 4c:
+
+1. **Glass box receipt.** The friend can watch every step live; at the end the friend and the owner each get a signed
+   receipt of the files read and changed, what changed, the lessons taken (ADR-032), and that nothing else was copied out.
+2. **Teach-back.** Before leaving, a short spoken walkthrough for the friend of what was built and how to carry on, in the
+   Tenmin style.
+3. **Call the master.** A High request from the friend, or anything the Shadow isn't sure of, goes to the owner by Kairu Call
+   (free only, ADR-017) and waits for the owner's answer; the Shadow never guesses. The friend can reach the owner this way
+   too. High still needs the owner's approval, never the friend's (ADR-020).
+
+**Shadow squad** (one Shadow per teammate, coordinated by Main Kairu) is recorded for after Phase H. The Buildathon pitch
+leads with "Comes home smarter" (ADR-032).
+
+**Why.** Trust for the friend (the receipt), learning for the friend (teach-back), and the owner's judgment on anything
+risky (call the master).
 
 ---
 
