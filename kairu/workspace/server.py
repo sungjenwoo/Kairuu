@@ -465,27 +465,30 @@ class Handler(BaseHTTPRequestHandler):
     def _error(self, status: int, text: str) -> None:
         self._json(status, {"error": text})
 
-    def _body(self) -> dict | None:
-        if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
-            return None
+    def _take_body(self) -> bytes | None:
+        """The request's body, read first of all: a reply sent before the body is read can reach the caller as a broken
+        connection on Windows (WinError 10053, the owner's check run, 11 Nov 2026). A body over LONGEST_BODY (up to DRAIN_MOST)
+        is read and dropped, never looked at; one longer than that, or with no sensible length, ends the connection."""
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
-            return None
-        if not 0 <= length <= LONGEST_BODY:
-            # Too long: refused. Up to DRAIN_MOST of it is read and thrown away first, so the caller reads the refusal (on
-            # Windows a reply sent before the body is read can reach the caller as a broken connection); anything longer
-            # ends the connection. Nothing of it is kept or looked at.
-            self.close_connection = True
-            if 0 < length <= DRAIN_MOST:
-                while length > 0:
-                    chunk = self.rfile.read(min(length, 64 * 1024))
-                    if not chunk:
-                        break
-                    length -= len(chunk)
+            length = -1
+        if 0 <= length <= LONGEST_BODY:
+            return self.rfile.read(length) if length else b""
+        self.close_connection = True
+        if 0 < length <= DRAIN_MOST:
+            while length > 0:
+                chunk = self.rfile.read(min(length, 64 * 1024))
+                if not chunk:
+                    break
+                length -= len(chunk)
+        return None
+
+    def _body(self, raw: bytes | None) -> dict | None:
+        if raw is None or self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
             return None
         try:
-            data = json.loads(self.rfile.read(length) or b"{}")
+            data = json.loads(raw or b"{}")
         except (ValueError, UnicodeDecodeError):
             return None
         return data if isinstance(data, dict) else None
@@ -535,11 +538,12 @@ class Handler(BaseHTTPRequestHandler):
         return self._error(HTTPStatus.NOT_FOUND, "not here")
 
     def do_POST(self) -> None:
+        raw = self._take_body()  # before any answer, even a refusal
         if not self._host_ok():
             return self._error(HTTPStatus.FORBIDDEN, "not this server's address")
         if not self._key_ok():
             return self._error(HTTPStatus.UNAUTHORIZED, "this window's key is missing or old: open it again with `kairu workspace`")
-        body = self._body()
+        body = self._body(raw)
         if body is None:
             return self._error(HTTPStatus.BAD_REQUEST, "send JSON")
         path, workspace = self.path.split("?")[0], self.server.workspace
