@@ -3,7 +3,7 @@
 Windows: a named pipe that only your account can open, created by the bar as its first and only instance (kairu/winpipe.py).
 Linux: voice.sock in the data folder, a socket file only you can open.
 
-The bar (or the workspace) holds the line while its mic is on (W2, ADR-034: one mic for both); Guardian starts the
+The bar (or the workspace) holds the line while its mic is on (W2, ADR-036: one mic for both); Guardian starts the
 listener, which connects to it. The first message is the
 listener's hello with the session token the bar gave Guardian for it (a private detail, so the audit log keeps its hash).
 The bar answers only a listener with the token of the mic you just switched on; any other is refused before it opens the

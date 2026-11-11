@@ -52,6 +52,8 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     "link.send": Executor("kairu.link.send:main", _takes(device=str, type=str, text=str), ("data_dir", "relay")),
     "device.pair": Executor("kairu.link.pairing:pair", NONE, ("data_dir", "relay"), single=True),
     "device.remove": Executor("kairu.link.devices:remove", _takes(device=str), ("data_dir",)),
+    "device.approver": Executor("kairu.link.approver:enroll", _takes(device=str, key=str), ("data_dir",)),
+    "task.order": Executor("kairu.tasks.remote:main", _takes(order=str, device=str), ("data_dir",), single=True),
     "mission_mode.on": Executor("kairu.mission:run", NONE,
                                 ("data_dir", "max_hours", "cpu_percent", "cpu_minutes", "max_celsius"), single=True),
     # Kairu's brain and Mission Cards (Phase B, BRAIN.md): the brain's settings come from Guardian's config.yaml
@@ -94,7 +96,7 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     "files.find": Executor("kairu.tasks.actions:find_files", _takes(job=str, what=str, when=str), ("data_dir", "work_folder")),
     "files.move": Executor("kairu.tasks.actions:move_files", _takes(job=str, name=str, to=str), ("data_dir", "work_folder")),
     "files.delete": Executor("kairu.tasks.actions:delete", _takes(job=str, name=str), ("data_dir", "work_folder")),
-    # Make, open and show a file (W2, ADR-034): the work folder comes from Guardian's config.yaml, never from a request
+    # Make, open and show a file (W2, ADR-036): the work folder comes from Guardian's config.yaml, never from a request
     "files.write": Executor("kairu.tasks.actions:write_file", _takes(job=str, name=str, text=str), ("data_dir", "work_folder")),
     "files.open": Executor("kairu.tasks.actions:open_file", _takes(job=str, name=str), ("data_dir", "work_folder")),
     "files.show": Executor("kairu.tasks.actions:show_file", _takes(job=str, name=str), ("data_dir", "work_folder")),

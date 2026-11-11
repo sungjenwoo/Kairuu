@@ -184,6 +184,38 @@ class Guardian:
         audit.record(self.store, "approval", action.name, "granted", request=request_id, **logged_details(action))
         return Approval(token, action.name, expires)
 
+    def waiting_action(self, request_id: str) -> tuple[Action, float] | None:
+        """The action a needs_approval request is waiting with, and until when; None if none waits (for a phone's card)."""
+        with self._lock:
+            waiting = self._waiting.get(request_id or "")
+        return waiting if waiting and waiting[1] > time.time() else None
+
+    def approve_verified(self, request_id: str, how: str) -> Approval:
+        """Approve a needs_approval request whose approval the Guardian program has already verified another way: a
+        paired phone's fingerprint signature over exactly this request (kairu/link/approver.py, ADR-035). Raises Refused.
+
+        Only the Guardian program calls this, after the check; no request on Guardian's channel can reach it. The decision
+        is made again first, so Safe Mode or a Critical tier still refuse. Each request can be approved once.
+        """
+        with self._lock:
+            waiting = self._waiting.pop(request_id or "", None)
+        action = waiting[0] if waiting else None
+        try:
+            if waiting is None or time.time() > waiting[1]:
+                raise Refused("there is no such request waiting for approval, or it expired; ask again")
+            again = self._decide(action)
+            if again.verdict is not Verdict.NEEDS_APPROVAL:
+                raise Refused(again.reason)
+        except Refused as refusal:
+            audit.record(self.store, "approval", action and action.name, "refused", request=request_id, how=how,
+                         reason=str(refusal))
+            raise
+        token, expires = secrets.token_hex(16), time.time() + APPROVAL_SECONDS
+        with self._lock:
+            self._approved[token] = (fingerprint(action), expires)
+        audit.record(self.store, "approval", action.name, "granted", request=request_id, how=how, **logged_details(action))
+        return Approval(token, action.name, expires)
+
     def authorize(self, action: Action | str, approval: Approval | None = None) -> Decision:
         """The final check right before an action runs. A High-tier action needs, and spends, its approval."""
         action = Action(action) if isinstance(action, str) else action

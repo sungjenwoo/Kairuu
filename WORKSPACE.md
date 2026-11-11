@@ -1,4 +1,4 @@
-# The Kairu workspace (W1 and W2, Plan v2.0 sections 4b and 4b-2, ADR-030 and ADR-034)
+# The Kairu workspace (W1 and W2, Plan v2.0 sections 4b and 4b-2, ADR-030 and ADR-036)
 
 One home window for everything Kairu does, inspired by Claude's own app. All your projects and missions are on the left,
 the mission you have open is in the middle, and the steps that run and Guardian's approval card are beside it. The bar

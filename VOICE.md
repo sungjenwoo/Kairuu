@@ -94,7 +94,7 @@ can: Guardian may be asked to run `voice.listen` by anything, but the listener f
 token, and the bar makes a token only when you switch the mic on. A listener with any other token is refused before it opens
 the microphone (a test proves it hears nothing).
 
-**One mic for the bar and the workspace (W2, ADR-034).** The workspace has the same mic (its mic button, or Ctrl+M while its
+**One mic for the bar and the workspace (W2, ADR-036).** The workspace has the same mic (its mic button, or Ctrl+M while its
 window is in front; WORKSPACE.md). The voice link is claimed when you switch a mic on and let go when it goes off, so whichever
 of the two switched on first has it; the other says "The mic is on in another Kairu window (the bar or the workspace). Switch
 it off there first." Every rule here holds in both.

@@ -208,7 +208,7 @@ class Bar:
         self.start_thread(self._work, order)
 
     def handle(self, order: str) -> str:
-        """An order, typed or said: "open the workspace" opens Kairu's own window (W2, ADR-034); anything else goes to the
+        """An order, typed or said: "open the workspace" opens Kairu's own window (W2, ADR-036); anything else goes to the
         task core, so Guardian decides it."""
         from kairu.workspace import app as workspace
         if workspace.OPEN_WORKSPACE.fullmatch(" ".join(order.split())):

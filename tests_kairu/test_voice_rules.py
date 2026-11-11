@@ -66,7 +66,7 @@ def test_only_the_mic_buttons_command_and_the_keys_handler_can_switch_the_mic_on
 
 
 def test_in_the_workspace_only_the_pages_mic_button_and_ctrl_m_switch_the_mic_on():
-    """W2 (ADR-034): mic_button() and listen_key() are called in Workspace.mic_pressed only, which only the /api/mic request
+    """W2 (ADR-036): mic_button() and listen_key() are called in Workspace.mic_pressed only, which only the /api/mic request
     calls; the page sends /api/mic from micPressed only, and calls micPressed only from the mic's click and Ctrl+M."""
     server = KAIRU_CODE[ROOT / "kairu" / "workspace" / "server.py"]
     tree = ast.parse(server)

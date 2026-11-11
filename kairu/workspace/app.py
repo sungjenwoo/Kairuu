@@ -72,7 +72,7 @@ OPEN_WORKSPACE = re.compile(r"(?:(?:hey )?kairu[,.!]? )?(?:please )?(?:open|show
 
 
 def open_or_start(cfg, config_file=None) -> tuple[bool, str]:
-    """`kairu workspace`, and "open the workspace" in the bar (W2, ADR-034): one more window if it runs, else start it.
+    """`kairu workspace`, and "open the workspace" in the bar (W2, ADR-036): one more window if it runs, else start it.
 
     It starts Kairu's own window and nothing else: the same program, the same way, as `kairu workspace`."""
     from kairu import client, config as kairu_config

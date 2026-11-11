@@ -1,4 +1,4 @@
-"""Ember Glow in the Kairu bar (W2, ADR-034): the owner's design of 10 Nov, as far as Tkinter can draw it.
+"""Ember Glow in the Kairu bar (W2, ADR-036): the owner's design of 10 Nov, as far as Tkinter can draw it.
 
 A thin strip under the box you type in: a soft line of light with small embers drifting up from it. Blue while Kairu listens
 (the mic is starting, or you are talking to it), red while it works on an order, and gone when there is no work. Tkinter has

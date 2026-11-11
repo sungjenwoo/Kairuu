@@ -846,7 +846,7 @@ textarea.field { min-height: 90px; resize: vertical; }
     list.append(pc);
     for (const d of data.devices) { const item = el("div", "item"); item.append(el("span", "", d.name), el("span", "when", d.seen ? "seen " + ago(d.seen) : "paired " + ago(d.paired))); list.append(item); }
     view.append(list);
-    if (!data.devices.length) view.append(el("p", "muted", "No phone paired yet. Pair one with kairu link pair (LINK.md)."));
+    if (!data.devices.length) view.append(el("p", "muted", "No phone paired yet. Pair one with kairu device pair (LINK.md)."));
   }
 
   function renderSettings() {

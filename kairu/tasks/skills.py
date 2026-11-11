@@ -72,7 +72,7 @@ SKILLS = (
         rf"(?:delete|remove|trash|recycle|bin) {Q}{FILE}{Q}",
         rf"(?:delete|remove|trash|recycle) {THE}folder {Q}(?P<name>[^\"“”]+?){Q}",
         rf"(?:delete|remove|trash|recycle) {THE}{Q}(?P<name>[^ \"“”]+){Q} folder")),
-    # W2 (ADR-034): make, open and show a file in your work folder (before web.open: "open notes.txt" is a file, not a site)
+    # W2 (ADR-036): make, open and show a file in your work folder (before web.open: "open notes.txt" is a file, not a site)
     Skill("files.write", "kairu.tasks.actions:write_file", _phrases(
         (rf"(?:make|create|write|save) (?:me )?(?:a |an |the )?(?:new )?(?:text |note |notes )?file (?:called |named )?{Q}{FILE}{Q}"
          rf"(?: (?:saying|that says|with the text|with the words|containing|with) {Q}(?P<text>.+?){Q})?", {"text": ""}))),

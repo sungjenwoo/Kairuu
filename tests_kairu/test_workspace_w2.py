@@ -1,4 +1,4 @@
-"""W2, finishing the workspace (Plan v2.0 section 4b-2, ADR-034): the file skills, the Files panel, voice in the workspace,
+"""W2, finishing the workspace (Plan v2.0 section 4b-2, ADR-036): the file skills, the Files panel, voice in the workspace,
 one mic for the bar and the workspace, "open the workspace", and Ember Glow.
 
 The skills run on the pretend PC (KAIRU_TEST_PC) and the pretend Recycle Bin; the voice uses stand-ins, never a microphone.

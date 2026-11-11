@@ -17,7 +17,7 @@ program could also type into the bar. That is why the PIN stays Guardian's, and 
 
 What you type in a mission is kept in data/workspace.db on this PC (kairu/workspace/store.py), never in the audit log.
 
-The voice (W2, ADR-034; VOICE.md's rules, kairu/bar/voice.py's code). With voice.enabled the workspace has the bar's mic
+The voice (W2, ADR-036; VOICE.md's rules, kairu/bar/voice.py's code). With voice.enabled the workspace has the bar's mic
 switch too, off at every start. Only your own click on the page's mic button or your own Ctrl+M in the window switches it on:
 the page sends /api/mic from those two places only, and mic_pressed() is the one caller here (a test reads both). Each
 order you say goes into the mission open in the window (or a new one) through the same task core, so Guardian decides every

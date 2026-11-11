@@ -103,6 +103,14 @@ class GuardianClient:
     def resume(self, confirmation: str, pin: str) -> None:
         self._ok({"op": "resume", "confirmation": confirmation, "pin": pin})
 
+    def link_card(self, request_id: str, device: str, plan: str | None = None) -> int:
+        """D3: show a paired phone the card for one waiting step; its fingerprint answers it. The card's number."""
+        return int(self._ok({"op": "link_card", "request_id": request_id, "device": device, "plan": plan})["number"])
+
+    def link_card_result(self, number: int) -> dict:
+        """D3: {"state": waiting | approved | refused | gone, "approval": token when approved (given once)}."""
+        return self._ok({"op": "link_card_result", "number": number})
+
     def link_waiting(self) -> list[dict]:
         """The High requests from your phone waiting for "yes" and your PIN here. Raises Refused."""
         waiting = self._ok({"op": "link_waiting"}).get("waiting")

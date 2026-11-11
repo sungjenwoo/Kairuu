@@ -2,7 +2,7 @@
 
 Nov 11, 2026 · @saitej
 
-> **This is Kairu's governing build plan.** v2.0 adds **W2, finishing the workspace (ADR-034)**, section 4b-2: the files a
+> **This is Kairu's governing build plan.** v2.0 adds **W2, finishing the workspace (ADR-036)**, section 4b-2: the files a
 > mission made or changed in the right panel (with three file skills: make a text file, open a file, show it in its
 > folder), voice inside the workspace, "Kairu, open the workspace" from the bar, and the owner's Ember Glow look. Everything
 > else is as in v1.9, which stays in the repository, marked superseded.
@@ -45,9 +45,10 @@ Claude Code builds only phases and parts that this plan lists, and never merges 
 | Sprint Day 1 — the Kairu bar, task core, PC skills (PC0 + PC1) | **Verified** (gate test passed, merged 6 Nov) | PR #14, PR #15; `BAR.md` |
 | Sprint Day 2 — light voice (offline Whisper base.en, "Kairu" and Ctrl+Alt+V, Tenmin answers, Piper) | **Verified** (merged 10 Nov) | PR #16; `VOICE.md` |
 | Sprint Day 4 — files, Kairu's own browser, free-form plans | **Verified** (merged 10 Nov) | PR #17, PR #18; `BAR.md` |
-| W1 — the Kairu App workspace (projects on the left, missions, live steps, Guardian's card) | **Built**, CI green; waits for the owner's gate test | PR #19; `WORKSPACE.md`; ADR-030 |
-| W2 — finishing the workspace (files panel and file skills, voice in the workspace, open the workspace, Ember Glow) | **Built**, on top of W1; waits for the owner's gate test | PR #21; `WORKSPACE.md`; ADR-034 |
-| Sprint Day 3 — first phone app | **Not built**: set aside by the owner; it returns with Phase D | — |
+| W1 — the Kairu App workspace (projects on the left, missions, live steps, Guardian's card) | **Merged** 11 Nov | PR #19; `WORKSPACE.md`; ADR-030 |
+| W2 — finishing the workspace (files panel and file skills, voice in the workspace, open the workspace, Ember Glow) | **Built**, on top of W1; waits for the owner's gate test | PR #21; `WORKSPACE.md`; ADR-036 |
+| Phase D, D0–D3 — the phone app: built on GitHub, installed with ADB, QR pairing and chat, fingerprint approvals and STOP, orders to the PC's task core | **Merged** 11 Nov (D0–D2 gate-tested on the Mivi phone) | PR #20; `PHONE.md`; ADR-034, ADR-035 |
+| Sprint Day 3 — first phone app | **Replaced** by Phase D above | — |
 | Research & speak prototype (voice in/out, web research) | **Prototype, paused** — worked, but slow on the current RAM; not part of `main`; Kairu does not import it | `research_voice/` notes |
 | Everything else in section 4 | **Planned** | — |
 
@@ -57,7 +58,8 @@ CI runs the Guardian checks on every pull request (`.github/workflows/guardian.y
 
 | Version | Change | Why |
 | --- | --- | --- |
-| **v2.0** | **W2, finishing the workspace** (section 4b-2): files panel with three file skills (`files.write` gets its code; `files.open` and `files.show` are new), voice in the workspace, "Kairu, open the workspace", the Ember Glow look; the voice link is claimed only while a mic is on, so the bar and the workspace share one mic | ADR-034 (owner, 11 Nov 2026: "let's finish the workspace … choose the best and start building") |
+| **v2.0** | **W2, finishing the workspace** (section 4b-2): files panel with three file skills (`files.write` gets its code; `files.open` and `files.show` are new), voice in the workspace, "Kairu, open the workspace", the Ember Glow look; the voice link is claimed only while a mic is on, so the bar and the workspace share one mic | ADR-036 (owner, 11 Nov 2026: "let's finish the workspace … choose the best and start building") |
+| **v1.9** | **The phone app (Phase D) is built next, tonight, D0–D4** (section 4e) | ADR-034 (owner, 11 Nov 2026) |
 | **v1.9** | **The Kairu App workspace (W1)** (section 4b): a home window inspired by Claude's app, projects and missions on the left, live steps and approvals on the right, built next | ADR-030 (owner, 11 Nov 2026, "start building the whole Kairu app") |
 | **v1.9** | **Clone and Shadow are two things**: a Clone is a permanent teammate on another PC that splits a project with Main Kairu; a Shadow is a temporary helper on a friend's PC that comes back (section 4c) | ADR-030 |
 | **v1.9** | **The owner's new feature list** (section 4d), for later phases | ADR-030 |
@@ -120,9 +122,10 @@ the phone's own brain, phone voice wake word, SMS and WhatsApp, J3, face check, 
 Unchanged in the sprint: Guardian decides every action; High needs "yes" + PIN at the PC; Critical is always
 blocked; secrets and voice stay on the PC; free only; Ctrl+Alt+K and "Kairu, stop" end everything in under 1 s.
 
-### Order from now (ADR-028; the sprint of section 4a came first; W1 and W2 are next, ADR-030 and ADR-034)
+### Order from now (ADR-028; the sprint of section 4a came first; W1 and W2 are next, ADR-030 and ADR-036)
 
-**Next: W1 and W2 — the Kairu App workspace** (sections 4b and 4b-2). Then Clones (section 4c) and the rest of this list.
+**Next: W1 and W2 — the Kairu App workspace** (sections 4b and 4b-2), and **the phone app night sprint** (section 4e,
+ADR-034). Then Clones and Shadows (section 4c) and the rest of this list.
 
 1. **A** — done (plan lock, PR #6).
 2. **C** — Gate & Link: done (PR #7).
@@ -174,7 +177,7 @@ nothing. Every existing test still passes.
 voice inside the workspace, the Clones and Shadows pages working. All but the last are W2 (section 4b-2); the Clones and
 Shadows pages start working with Clones and with Phase H.
 
-## 4b-2. Finishing the workspace — W2 (ADR-034)
+## 4b-2. Finishing the workspace — W2 (ADR-036)
 
 The owner's words (11 Nov 2026): "Let's finish the workspace", and, asked which parts: "choose the best … and start
 building". W2 is built on W1 and merged after it.
@@ -243,6 +246,24 @@ asks the owner, and keeps a lesson only after the owner's yes; from then on ever
 Main Kairu.
 
 **For the Buildathon pitch:** lead with "Comes home smarter".
+
+## 4e. The phone app tonight (owner, 11 Nov 2026, ADR-034)
+
+The owner's words: once the workspace is done, build the phone app continuously, no breaks, until 2 am. Phase D (App
+Master Plan v2.0, Part 3, D0–D9) moves ahead of Clones and Shadows and runs as a night sprint, stage by stage:
+
+| Stage | Tonight? | Why |
+| --- | --- | --- |
+| D0 Setup | Yes | The app builds on GitHub, installs with ADB, opens |
+| D1 Link & pairing | Yes | QR pairing, text chat with Kairu |
+| D2 Approvals & STOP | Yes | Phone approval for High, STOP both ways |
+| D3 Remote PC control | Yes | Phone orders run through the PC task core, live steps on the phone |
+| D4 Missions & research | If time allows | Research from the phone, queue while the PC is off |
+| D5–D9 | No | A 0.6 GB model download, real scam SMS tests, and D9's 24-hour battery test can't finish in one night |
+
+Each stage is still: build on a branch, the owner's gate test on the Mivi phone, then merge. A stage is not called done
+before its gate test. Every rule of Phase D stays as written (Guardian decides everything; the phone sends requests, never
+orders; High needs the owner's approval; Critical has no button).
 
 ## 4d. The owner's new feature list (11 Nov 2026, for later phases)
 

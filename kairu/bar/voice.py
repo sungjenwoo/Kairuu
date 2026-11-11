@@ -95,7 +95,7 @@ class VoiceControl:
                 try:
                     Path(self.cfg.data_dir).mkdir(parents=True, exist_ok=True)
                     self.server = link.Server(self.cfg.data_dir)
-                except link.LinkTaken:  # W2 (ADR-034): one mic for the bar and the workspace; the other one has it
+                except link.LinkTaken:  # W2 (ADR-036): one mic for the bar and the workspace; the other one has it
                     problem = MIC_ELSEWHERE
                 except (link.LinkError, OSError) as error:
                     problem = f"The mic can't be used: {error}."

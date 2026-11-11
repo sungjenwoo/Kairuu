@@ -303,7 +303,7 @@ def delete(data_dir: str, job: str, name: str, work_folder: str) -> None:
     return _guarded(data_dir, job, work)
 
 
-# --- make, open and show a file in your work folder (W2, ADR-034) ------------------------------------------------
+# --- make, open and show a file in your work folder (W2, ADR-036) ------------------------------------------------
 
 WRITABLE = frozenset(".txt .md .csv .json .html .htm .css .xml .log .yaml .yml".split())
 # files.open opens only these kinds, by the name's ending: documents, pictures, sound, video, text and archives. Anything else,
