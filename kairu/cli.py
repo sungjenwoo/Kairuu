@@ -193,6 +193,8 @@ def _parser() -> argparse.ArgumentParser:
     bar = commands.add_parser("bar", help="the Kairu bar: typed orders in a small floating bar")
     bar.add_argument("bar_command", nargs="?", default="start", choices=("start", "quit", "install", "uninstall"))
     bar.add_argument("--hidden", action="store_true", help="start it without showing it; Ctrl+Alt+Space shows it")
+    workspace = commands.add_parser("workspace", help="the Kairu workspace: projects and missions in one window (WORKSPACE.md)")
+    workspace.add_argument("workspace_command", nargs="?", default="start", choices=("start", "quit", "status"))
     voice = commands.add_parser("voice", help="Kairu's light voice: the offline speech model").add_subparsers(
         dest="voice_command", required=True)
     from kairu.config import VOICE_MODELS
@@ -1412,6 +1414,48 @@ def _bar(args, cfg) -> int:
     return 0
 
 
+def _workspace(args, cfg) -> int:
+    """`kairu workspace`: start the workspace program (or, if it runs, open one more window); quit; status."""
+    from pathlib import Path
+    from kairu import client
+    from kairu.workspace import app
+    config_file = args.config or kairu_config.config_path()
+    data_dir = Path(cfg.data_dir)
+    data_dir.mkdir(parents=True, exist_ok=True)
+    state = app.read_state(data_dir)
+    running = state is not None and app.call(state, "/api/ping") is not None
+    if args.workspace_command == "quit":
+        (data_dir / app.QUIT_FILE).write_text("", encoding="utf-8")
+        print("The workspace ends within a second or two, if it runs. Guardian and running actions carry on.")
+        return 0
+    if args.workspace_command == "status":
+        print(f"The workspace is running on 127.0.0.1:{state['port']}." if running else "The workspace is not running.")
+        return 0
+    if running:
+        app.call(state, "/api/open", {})
+        print("The workspace is already running: one more window is opening.")
+        return 0
+    python, environment = client.guardian_python()
+    argv = [python, "-m", "kairu.workspace.app", "--config", str(Path(config_file).resolve()), "--open"]
+    with open(data_dir / app.LOG_FILE, "ab") as log:
+        process = client._spawn(argv, log, environment)
+    deadline = time.monotonic() + 6
+    while time.monotonic() < deadline and process.poll() is None:
+        state = app.read_state(data_dir)
+        if state and state.get("pid") == process.pid:
+            print("The workspace is open. `kairu workspace` again opens one more window; `kairu workspace quit` ends it.")
+            return 0
+        time.sleep(0.1)
+    if process.returncode == app.ALREADY_RUNNING:
+        print("The workspace is already running, but didn't answer; try `kairu workspace quit`, then `kairu workspace`.")
+        return 1
+    if process.returncode is not None:
+        print(f"The workspace did not start; {data_dir / app.LOG_FILE} says why.")
+        return 1
+    print("The workspace is starting; its window opens in a moment.")
+    return 0
+
+
 def _voice(args, cfg) -> int:
     """`kairu voice setup` (you run it; never a Kairu action) and `kairu voice status`."""
     from kairu.voice import models
@@ -1712,4 +1756,4 @@ def _mission_continue(cfg, card) -> int:
 COMMANDS = {"guardian": _guardian, "status": _status, "resume": _resume, "pin": _pin, "request": _request,
             "audit": _audit, "demo": _demo, "hotkey": _hotkey, "alerts": _alerts, "protect": _protect,
             "deadline": _deadline, "device": _device, "link": _link, "mission-mode": _mission_mode,
-            "ask": _ask, "usage": _usage, "provider": _provider, "mission": _mission, "bar": _bar, "voice": _voice}
+            "ask": _ask, "usage": _usage, "provider": _provider, "mission": _mission, "bar": _bar, "voice": _voice, "workspace": _workspace}

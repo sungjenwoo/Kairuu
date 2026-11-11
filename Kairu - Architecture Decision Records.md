@@ -1,9 +1,9 @@
 # Kairu — Architecture Decision Records
 
-Register updated Nov 3, 2026 (ADR-029 accepted) · @saitej
+Register updated Nov 11, 2026 (ADR-030 to ADR-033 accepted) · @saitej
 
 This is the central record of Kairu's design decisions. An accepted ADR overrides the other
-documents until they are updated (order of authority: *Staged Implementation Plan v1.8*, section 1).
+documents until they are updated (order of authority: *Staged Implementation Plan v1.9*, section 1).
 New decisions get the next number; an ADR is never edited to mean something else — it is
 superseded by a new one.
 
@@ -44,6 +44,10 @@ superseded by a new one.
 | ADR-027 | Phase B as built: the providers (Cloudflare replaces Cerebras), the policy's `private` key, the "ask" message, approvals for personal data, how missions go on | **Accepted** 2 Nov 2026 (proposed 29 Oct) |
 | ADR-028 | Kairu App Master Plan v2.0: Phase P (PC Control) next, voice after the RAM upgrade, the phone app after both; decisions K-1 to K-8 | **Accepted** 3 Nov 2026 |
 | ADR-029 | The 4-day sprint (4–7 Nov): PC0 + PC1, light voice before the RAM upgrade, a first phone app, files and web | **Accepted** 3 Nov 2026 |
+| ADR-030 | The Kairu App workspace (W1) next; Clone and Shadow are two things; the owner's new feature list | **Accepted** 11 Nov 2026 |
+| ADR-031 | A Clone shares the owner's workspace; a Shadow has its own empty one; a Shadow keeps working with the owner's PC off (A) | **Accepted** 11 Nov 2026 |
+| ADR-032 | A Shadow comes home smarter: it brings back general know-how only, explains it to Main Kairu, and the owner approves each lesson | **Accepted** 11 Nov 2026 |
+| ADR-033 | Phase H also gets the glass box receipt, teach-back and call the master; Shadow squad later | **Accepted** 11 Nov 2026 |
 
 The full wording of ADR-000 to ADR-011 (19 Oct 2026) is in the appendix. ADR-012's full wording is
 in the live register in Claude Docs; its decision was: The Agency personas as development-time
@@ -359,6 +363,92 @@ Day 4 files, web, simple free-form orders and the end-to-end test.
 4. **Nothing in Guardian changes.** What the sprint leaves out returns to its phase in v1.7's order afterwards.
 
 **Why.** The owner wants to use Kairu on the PC and the phone, doing what they say, within the week's usage.
+
+## ADR-030 — The Kairu App workspace; Clone and Shadow
+
+**Decision (owner, 11 Nov 2026: "start building the whole Kairu app … at the left side we can see all the projects, like
+Claude").** As in *Staged Implementation Plan v1.9*, sections 4b to 4d:
+
+1. **W1, the Kairu App workspace, is built next**: one home window, inspired by Claude's app, with projects and missions on
+   the left, the open mission in the middle, and live steps and Guardian's approval card on the right. It is its own
+   program, like the bar, and holds no authority: every order goes through the task core, so Guardian decides every step.
+2. **Standard library only.** A web server on 127.0.0.1 only, a new random key for every start that every request must carry,
+   and the page opened as an app window in the installed Chrome or Edge with a profile folder of its own. This replaces
+   the App Master Plan's idea of a separate desktop toolkit (no Tauri, Electron or pywebview: no new dependency, low RAM).
+3. **The `yes` and PIN boxes are filled only by the owner's typing**, as in the bar; the page's code never fills them or
+   presses their buttons, and a test reads the code to check. A card nobody answers ends as a refusal.
+4. **Workspace data stays on the PC**: projects, missions and messages in `data/workspace.db`, readable by the owner only on
+   Linux, never in the audit log, never sent. Nothing in it is a permission.
+5. **A Clone is a permanent teammate** on another of the owner's PCs: it and Main Kairu split one project, equally or not,
+   and talk to each other to finish it. **A Shadow is a temporary helper** on a friend's PC that comes back when the work
+   is done or at once when called (ADR-020 still governs Shadows). Whether a Shadow may keep working with the owner's PC
+   off is open (A or B, Plan v1.9 section 4c).
+6. **The owner's new feature list** (Plan v1.9 section 4d) is recorded for later phases; each gets its own plan and tiers.
+   On calls Kairu says "I'm Kairu", says it is the owner's assistant and an AI when asked, and never pretends to be the
+   owner (ADR-023: impersonating the owner is Critical).
+
+**Why.** The owner wants one place to see and run all of Kairu's work, like Claude's app, before Clones and Shadows.
+
+**Consequences.** *Staged Implementation Plan v1.9* replaces v1.8 (kept, marked superseded). No Guardian rule changes and
+no new policy action: the workspace uses the bar's skills through the task core.
+
+## ADR-031 — Workspaces for Clones and Shadows; a Shadow keeps working with the PC off
+
+**Decision (owner, 11 Nov 2026: "that sounds good", to Claude's recommendation).** As in *Staged Implementation Plan
+v1.9*, section 4c:
+
+1. **A Clone uses the owner's own workspace**, synced over Kairu Link, with Main Kairu keeping the main copy. In a shared
+   mission each step shows which Kairu does it. High approvals still come only to the owner, never from one Kairu to another.
+2. **A Shadow has a workspace of its own that starts empty** and holds only the friend's project. It never holds the owner's
+   projects, missions, messages or memory; the owner's workspace never receives the friend's code. The owner sees one card
+   (where it is, its progress, **Come back now**) and, at the end, its report.
+3. **Option A: a Shadow keeps working when the owner's PC is off.** It takes its own small brain (free cloud AI only) and a
+   temporary key that ends when it comes back or is called back. On return its workspace is wiped and its key revoked.
+
+**Why.** A Clone is the owner on another PC, so two workspaces would make two Kairus that don't know each other's work. A
+Shadow sits on someone else's laptop, so it must carry nothing of the owner's; that emptiness is also what makes option A
+safe.
+
+**Consequences.** ADR-020's "no AI or keys on the friend's laptop" is replaced by point 3 for Shadows; the rest of ADR-020
+(one shared folder, the friend's Stop, always visible, nothing left behind, only a report comes back, Critical rules on the
+friend's laptop) stays. Nothing is built yet: Clones come after W1, Shadows in Phase H, each with its own plan.
+
+## ADR-032 — A Shadow comes home smarter
+
+**Decision (owner, 11 Nov 2026: "no need of asking Rahul; when it comes back to Kairu it explains what it learned. Set
+this").** As in *Staged Implementation Plan v1.9*, section 4c:
+
+1. A Shadow brings back **what it learned, never what it saw**: general know-how only (how an error was fixed, which setup
+   worked, a faster way). Anything with the friend's code, file names, names, accounts or personal data is removed before
+   it leaves the friend's laptop and checked again by Main Kairu on arrival.
+2. On return it **explains to Main Kairu** what it learned and why it helped. Main Kairu keeps a lesson only after the
+   owner's yes; then every Kairu of the owner's, Clones too, knows it.
+3. **The friend is not asked.** The lessons taken are listed on the Shadow's report of what it did, which the friend sees.
+4. A lesson never grants a permission or weakens a Guardian rule, and can be removed (RecallOps, System Architecture v1.1
+   section 13.3).
+
+**Why.** Every Shadow mission makes the owner's Kairu stronger without taking anything from anyone.
+
+**Consequences.** Part of Phase H, with ADR-020 and ADR-031. The other Shadow features are ADR-033.
+
+## ADR-033 — More for Shadows: glass box receipt, teach-back, call the master
+
+**Decision (owner, 11 Nov 2026: "add in plan", to Claude's recommendation).** Phase H also builds, as in *Staged
+Implementation Plan v1.9*, section 4c:
+
+1. **Glass box receipt.** The friend can watch every step live; at the end the friend and the owner each get a signed
+   receipt of the files read and changed, what changed, the lessons taken (ADR-032), and that nothing else was copied out.
+2. **Teach-back.** Before leaving, a short spoken walkthrough for the friend of what was built and how to carry on, in the
+   Tenmin style.
+3. **Call the master.** A High request from the friend, or anything the Shadow isn't sure of, goes to the owner by Kairu Call
+   (free only, ADR-017) and waits for the owner's answer; the Shadow never guesses. The friend can reach the owner this way
+   too. High still needs the owner's approval, never the friend's (ADR-020).
+
+**Shadow squad** (one Shadow per teammate, coordinated by Main Kairu) is recorded for after Phase H. The Buildathon pitch
+leads with "Comes home smarter" (ADR-032).
+
+**Why.** Trust for the friend (the receipt), learning for the friend (teach-back), and the owner's judgment on anything
+risky (call the master).
 
 ---
 
