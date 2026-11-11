@@ -38,3 +38,8 @@ def test_the_pcs_envelope_in_the_vectors_opens_for_the_phone():
     message = open_envelope(V["pc_envelope"], phone, lambda device: pc_device if device == V["pc_id"] else None,
                             lambda *args: True, now=V["pc_envelope_now_ms"] / 1000)
     assert (message.type, message.body) == ("report", "Hi from your PC")
+
+
+def test_the_fingerprint_statement_in_the_vectors_is_still_the_pcs():
+    from kairu.link import approver
+    assert approver.statement(V["phone_id"], 7, "f" * 64, 1762850600).decode() == V["approve_statement"]

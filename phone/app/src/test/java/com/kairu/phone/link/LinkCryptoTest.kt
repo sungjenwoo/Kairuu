@@ -124,4 +124,14 @@ class LinkCryptoTest {
             }
         }
     }
+
+    @Test fun theFingerprintStatementIsTheOneThePcChecks() {
+        assertEquals(v.getString("approve_statement"), String(Approver.statement(phone.id, 7, "f".repeat(64), 1_762_850_600L), Charsets.US_ASCII))
+    }
+
+    @Test fun androidsX509KeyFormIsReadAsTheRawKey() {
+        val prefix = byteArrayOf(0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00)
+        assertArrayEquals(phone.signPublic, Approver.rawPublic(prefix + phone.signPublic))
+        assertArrayEquals(phone.signPublic, Approver.rawPublic(phone.signPublic))
+    }
 }

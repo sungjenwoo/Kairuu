@@ -63,6 +63,9 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // D2: approving a High request with the fingerprint (BiometricPrompt needs a FragmentActivity)
+    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.fragment:fragment-ktx:1.8.5")
     // Kairu Link's Ed25519, X25519 and Poly1305 (the same algorithms as the PC's libsodium; PHONE.md)
     implementation("org.bouncycastle:bcprov-jdk18on:1.79")
     // Scanning the pairing QR code that `kairu device pair` shows

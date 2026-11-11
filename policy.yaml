@@ -240,6 +240,9 @@ actions:
   protect.connect_email:
     tier: High
     description: Give Kairu read-only access to your Gmail (you sign in on Google's own page; Kairu never sees your password)
+  device.approver:
+    tier: High
+    description: Let this phone approve its own High requests with its fingerprint (PHONE.md, D2); only your PIN here turns it on
   device.pair:
     tier: High
     description: Pair a new device (your phone) with this PC, with a QR code and a 6-digit code valid 10 minutes

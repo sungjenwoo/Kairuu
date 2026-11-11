@@ -2,7 +2,6 @@ package com.kairu.phone
 
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -32,6 +31,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -67,6 +70,13 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import com.kairu.phone.link.Approver
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import com.google.zxing.client.android.Intents
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
@@ -87,7 +97,7 @@ object KairuColors {
     val Tile = Color(0xFF0B0B0B)
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private lateinit var session: Session
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -268,8 +278,28 @@ fun ChatScreen(session: Session) {
     var text by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
+    var askStop by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val activity = LocalContext.current as FragmentActivity
+
+    if (askStop) {
+        AlertDialog(
+            onDismissRequest = { askStop = false },
+            title = { Text("Stop everything on your PC?") },
+            text = { Text("Every running action halts within a second and your PC goes to Safe Mode. You resume at the PC with kairu resume.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    askStop = false
+                    scope.launch { problem = session.stop() }
+                }) { Text("Stop", color = KairuColors.Red) }
+            },
+            dismissButton = { TextButton(onClick = { askStop = false }) { Text("Cancel") } },
+            containerColor = KairuColors.Surface,
+            titleContentColor = KairuColors.Text,
+            textContentColor = KairuColors.Muted,
+        )
+    }
 
     LaunchedEffect(Unit) { session.listen(this) }
     LaunchedEffect(session.lines.size, session.waiting.value) {
@@ -317,10 +347,21 @@ fun ChatScreen(session: Session) {
                     )
                 }
             }
+            Button(
+                onClick = { askStop = true },
+                colors = ButtonDefaults.buttonColors(containerColor = KairuColors.Red, contentColor = Color.White),
+            ) { Text("Stop", fontWeight = FontWeight.Medium) }
             Box {
                 TextButton(onClick = { menu = true }) { Text("•••", color = KairuColors.Muted) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Ask how my PC is (status)") }, onClick = { menu = false; send("status") })
+                    DropdownMenuItem(
+                        text = { Text(if (Approver.exists) "Set up fingerprint approval again" else "Turn on fingerprint approval") },
+                        onClick = {
+                            menu = false
+                            scope.launch { problem = session.enrollFingerprint() }
+                        },
+                    )
                     DropdownMenuItem(
                         text = { Text("Test: send my last message again") },
                         onClick = {
@@ -332,6 +373,7 @@ fun ChatScreen(session: Session) {
                         text = { Text("Unpair this phone") },
                         onClick = {
                             menu = false
+                            Approver.forget()
                             session.unpair()
                         },
                     )
@@ -348,7 +390,25 @@ fun ChatScreen(session: Session) {
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(session.lines) { line -> ChatBubble(line.who, line.text) }
+            items(session.lines) { line ->
+                if (line.who == "card") {
+                    ApprovalRequest.parse(line.text)?.let { card ->
+                        ApprovalCard(card, done = card.number in session.answered) { approve ->
+                            scope.launch {
+                                if (!approve) {
+                                    problem = session.answerCard(card, null)
+                                } else {
+                                    val signed = signWithFingerprint(activity, card, session.statementFor(card))
+                                    val signature = signed.getOrNull()
+                                    problem = if (signature != null) session.answerCard(card, signature) else signed.exceptionOrNull()?.message
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    ChatBubble(line.who, line.text)
+                }
+            }
             if (session.waiting.value) item { ChatBubble("note", "Kairu is thinking…") }
         }
 
@@ -425,3 +485,77 @@ fun ChatBubble(who: String, text: String) {
         )
     }
 }
+
+/** Guardian's question for one High request: approve with the fingerprint, or refuse. Critical never asks. */
+@Composable
+fun ApprovalCard(card: ApprovalRequest, done: Boolean, onAnswer: (Boolean) -> Unit) {
+    val left = ((card.expires * 1000 - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0x24E0A43A)),
+        border = BorderStroke(1.dp, KairuColors.Amber),
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text("Guardian asks for your approval", color = KairuColors.Text, fontWeight = FontWeight.Medium, fontSize = 15.sp)
+            Spacer(modifier = Modifier.height(6.dp))
+            Text("${card.action}: ${card.description}", color = KairuColors.Text, fontSize = 14.sp)
+            card.details.forEach { (key, value) -> Text("$key: $value", color = KairuColors.Muted, fontSize = 13.sp) }
+            Text("High tier · this approves it once · ${if (left > 0) "${left / 60}:${"%02d".format(left % 60)} left" else "ended"}",
+                color = KairuColors.Muted, fontSize = 12.sp)
+            Spacer(modifier = Modifier.height(10.dp))
+            if (done) {
+                Text("Answered.", color = KairuColors.Muted, fontSize = 13.sp)
+            } else if (left > 0) {
+                Row {
+                    Button(
+                        onClick = { onAnswer(true) },
+                        colors = ButtonDefaults.buttonColors(containerColor = KairuColors.Text, contentColor = KairuColors.Background),
+                    ) { Text("Approve with fingerprint") }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    OutlinedButton(onClick = { onAnswer(false) }) { Text("Refuse", color = KairuColors.Text) }
+                }
+            }
+        }
+    }
+}
+
+/** Your fingerprint unlocks the Keystore key for one signature over exactly this request. */
+suspend fun signWithFingerprint(activity: FragmentActivity, card: ApprovalRequest, statement: ByteArray): Result<String> =
+    suspendCancellableCoroutine { waiting ->
+        val signature = try {
+            Approver.signer()
+        } catch (error: KeyPermanentlyInvalidatedException) {
+            waiting.resume(Result.failure(Exception("A fingerprint was added or removed on this phone, so its key ended. Turn fingerprint approval on again (••• menu).")))
+            return@suspendCancellableCoroutine
+        } catch (error: Exception) {
+            waiting.resume(Result.failure(Exception("Fingerprint approval isn't on for this phone. Turn it on in the ••• menu, or approve at the PC.")))
+            return@suspendCancellableCoroutine
+        }
+        val prompt = BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                val outcome = try {
+                    val unlocked = result.cryptoObject!!.signature!!
+                    unlocked.update(statement)
+                    Result.success(java.util.Base64.getEncoder().encodeToString(unlocked.sign()))
+                } catch (error: Exception) {
+                    Result.failure(Exception("The fingerprint key couldn't sign (${error.javaClass.simpleName})."))
+                }
+                if (waiting.isActive) waiting.resume(outcome)
+            }
+
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                if (waiting.isActive) waiting.resume(Result.failure(Exception("Not approved: $errString")))
+            }
+        })
+        prompt.authenticate(
+            BiometricPrompt.PromptInfo.Builder()
+                .setTitle("Approve on your PC")
+                .setSubtitle(card.action)
+                .setDescription(card.description)
+                .setNegativeButtonText("Cancel")
+                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+                .build(),
+            BiometricPrompt.CryptoObject(signature),
+        )
+    }

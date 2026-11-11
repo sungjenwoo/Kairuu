@@ -14,6 +14,7 @@ import base64
 import os
 import sqlite3
 import sys
+import time
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -46,6 +47,11 @@ CREATE TABLE IF NOT EXISTS relayed (   -- Gate message ids already handled, so a
 CREATE TABLE IF NOT EXISTS state (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS approvers (   -- Phase D2: a phone's fingerprint key (kairu/link/approver.py)
+    device TEXT PRIMARY KEY,
+    key    TEXT NOT NULL,                 -- Ed25519 public key, base64
+    added  REAL NOT NULL
 );
 """
 
@@ -125,9 +131,25 @@ class LinkStore:
         with self.transaction() as db:
             gone = db.execute("DELETE FROM devices WHERE id = ?", (device_id,)).rowcount
             db.execute("DELETE FROM nonces WHERE device = ?", (device_id,))
+            db.execute("DELETE FROM approvers WHERE device = ?", (device_id,))
             if gone:
                 _bump(db)
         return bool(gone)
+
+    def set_approver(self, device_id: str, key: str) -> bool:
+        """Keep a paired phone's fingerprint key (device.approver). False if the device is not paired."""
+        with self.transaction() as db:
+            if not db.execute("SELECT 1 FROM devices WHERE id = ?", (device_id,)).fetchone():
+                return False
+            db.execute("INSERT OR REPLACE INTO approvers (device, key, added) VALUES (?, ?, ?)", (device_id, key, time.time()))
+            _bump(db)
+        return True
+
+    def approver(self, device_id: str) -> str | None:
+        with self.connect() as db:
+            row = db.execute("SELECT a.key FROM approvers a JOIN devices d ON d.id = a.device WHERE a.device = ?",
+                             (device_id,)).fetchone()
+        return row[0] if row else None
 
     def touch(self, device_id: str, when: float) -> None:
         with self.connect() as db:
@@ -188,6 +210,11 @@ def paired(data_dir) -> list[Device]:
 
 def find(data_dir, device_id: str) -> Device | None:
     return LinkStore(data_dir).device(device_id) if exists(data_dir) else None
+
+
+def approver(data_dir, device_id: str) -> str | None:
+    """A paired phone's fingerprint key (base64), or None if fingerprint approval is not on for it."""
+    return LinkStore(data_dir).approver(device_id) if exists(data_dir) else None
 
 
 def version(data_dir) -> int:
