@@ -53,6 +53,7 @@ CI runs the Guardian checks on every pull request (`.github/workflows/guardian.y
 | **v1.9** | **The Kairu App workspace (W1)** (section 4b): a home window inspired by Claude's app, projects and missions on the left, live steps and approvals on the right, built next | ADR-030 (owner, 11 Nov 2026, "start building the whole Kairu app") |
 | **v1.9** | **Clone and Shadow are two things**: a Clone is a permanent teammate on another PC that splits a project with Main Kairu; a Shadow is a temporary helper on a friend's PC that comes back (section 4c) | ADR-030 |
 | **v1.9** | **The owner's new feature list** (section 4d), for later phases | ADR-030 |
+| **v1.9** | **A Shadow comes home smarter**: it brings back what it learned, explains it to Main Kairu, and the owner approves each lesson (section 4c) | ADR-032 (owner, 11 Nov 2026) |
 | **v1.9** | **A Clone shares your workspace; a Shadow has its own empty one; a Shadow keeps working with your PC off (A)** (section 4c) | ADR-031 (owner, 11 Nov 2026) |
 | **v1.8** | **4-day sprint** (section 4a): Day 1 PC0 + PC1, Day 2 light voice on the current RAM, Day 3 first phone app, Day 4 files, web and the end-to-end test | ADR-029 (owner, 3 Nov 2026) |
 | **v1.7** | **Phase P — PC Control** is added and built next: R1 live web research, then PC0–PC7 (the Kairu bar, apps, files, system, browser, any-app control, terminal and installs, "do whatever I say", hardening) | ADR-028 (owner, 3 Nov 2026): the owner wants Kairu to do whatever they say on the PC first, then by voice, then from the phone |
@@ -180,6 +181,22 @@ brain (free cloud AI only) with a temporary key that ends when it comes back or 
 workspace is what makes this safe: it carries nothing of the owner's. On return its workspace is wiped and its key
 revoked; only the report comes back. This changes ADR-020's "no AI or keys on the friend's laptop"; everything else in
 ADR-020 stays.
+
+**A Shadow comes home smarter (owner, 11 Nov 2026, ADR-032).** A Shadow brings back what it learned, never what it
+saw. While it helps the friend it notes general know-how: how an error was fixed, which setup worked, a faster way to
+do something. When it returns, it explains to Main Kairu, in plain words, what it learned and why it helped. Main Kairu
+asks the owner, and keeps a lesson only after the owner's yes; from then on every Kairu of the owner's (Clones too) knows it.
+
+- A lesson is general know-how only. Anything with the friend's code, file names, names, accounts or personal data is
+  removed automatically before the Shadow leaves the friend's laptop, and checked again by Main Kairu on arrival.
+- The friend is not asked. The lessons taken appear on the Shadow's report of what it did, which the friend sees.
+- A lesson never grants a permission or weakens a Guardian rule, and it can be removed later (System Architecture
+  v1.1, section 13.3, RecallOps).
+
+Proposed with it, waiting for the owner's choice: **glass box receipt** (the friend watches live, and both get a signed
+list of what was touched and proof that nothing was copied out), **teach-back** (a short spoken walkthrough for the
+friend before leaving), **call the master** (risky requests go to the owner by Kairu Call), and, later, **Shadow squad**
+(one Shadow per teammate, coordinated by Main Kairu).
 
 ## 4d. The owner's new feature list (11 Nov 2026, for later phases)
 

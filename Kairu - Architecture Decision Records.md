@@ -1,6 +1,6 @@
 # Kairu — Architecture Decision Records
 
-Register updated Nov 11, 2026 (ADR-030 and ADR-031 accepted) · @saitej
+Register updated Nov 11, 2026 (ADR-030 to ADR-032 accepted) · @saitej
 
 This is the central record of Kairu's design decisions. An accepted ADR overrides the other
 documents until they are updated (order of authority: *Staged Implementation Plan v1.9*, section 1).
@@ -46,6 +46,7 @@ superseded by a new one.
 | ADR-029 | The 4-day sprint (4–7 Nov): PC0 + PC1, light voice before the RAM upgrade, a first phone app, files and web | **Accepted** 3 Nov 2026 |
 | ADR-030 | The Kairu App workspace (W1) next; Clone and Shadow are two things; the owner's new feature list | **Accepted** 11 Nov 2026 |
 | ADR-031 | A Clone shares the owner's workspace; a Shadow has its own empty one; a Shadow keeps working with the owner's PC off (A) | **Accepted** 11 Nov 2026 |
+| ADR-032 | A Shadow comes home smarter: it brings back general know-how only, explains it to Main Kairu, and the owner approves each lesson | **Accepted** 11 Nov 2026 |
 
 The full wording of ADR-000 to ADR-011 (19 Oct 2026) is in the appendix. ADR-012's full wording is
 in the live register in Claude Docs; its decision was: The Agency personas as development-time
@@ -410,6 +411,25 @@ safe.
 **Consequences.** ADR-020's "no AI or keys on the friend's laptop" is replaced by point 3 for Shadows; the rest of ADR-020
 (one shared folder, the friend's Stop, always visible, nothing left behind, only a report comes back, Critical rules on the
 friend's laptop) stays. Nothing is built yet: Clones come after W1, Shadows in Phase H, each with its own plan.
+
+## ADR-032 — A Shadow comes home smarter
+
+**Decision (owner, 11 Nov 2026: "no need of asking Rahul; when it comes back to Kairu it explains what it learned. Set
+this").** As in *Staged Implementation Plan v1.9*, section 4c:
+
+1. A Shadow brings back **what it learned, never what it saw**: general know-how only (how an error was fixed, which setup
+   worked, a faster way). Anything with the friend's code, file names, names, accounts or personal data is removed before
+   it leaves the friend's laptop and checked again by Main Kairu on arrival.
+2. On return it **explains to Main Kairu** what it learned and why it helped. Main Kairu keeps a lesson only after the
+   owner's yes; then every Kairu of the owner's, Clones too, knows it.
+3. **The friend is not asked.** The lessons taken are listed on the Shadow's report of what it did, which the friend sees.
+4. A lesson never grants a permission or weakens a Guardian rule, and can be removed (RecallOps, System Architecture v1.1
+   section 13.3).
+
+**Why.** Every Shadow mission makes the owner's Kairu stronger without taking anything from anyone.
+
+**Consequences.** Part of Phase H, with ADR-020 and ADR-031. Glass box receipt, teach-back, call the master and Shadow squad
+are proposed in the plan and wait for the owner's choice.
 
 ---
 
