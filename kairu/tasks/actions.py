@@ -109,6 +109,8 @@ def undo(data_dir: str, job: str, work_folder: str) -> None:
             return _undo_move(folder, entry.detail)
         if entry.kind == "delete":
             return _undo_delete(folder, entry.detail)
+        if entry.kind == "write":
+            return _undo_write(folder, entry.detail)
         raise Refusal("That change can't be undone.")
     return _guarded(data_dir, job, work)
 
@@ -166,6 +168,24 @@ def _undo_delete(folder, detail: dict) -> str:
     except recycle.CannotRestore as problem:
         raise Refusal(f"Windows can't restore {name}: {problem}.") from None
     return f"Undone: {name} is back from the Recycle Bin."
+
+
+def _undo_write(folder, detail: dict) -> str:
+    """A file files.write made goes to the Recycle Bin, if it is still exactly what Kairu wrote; never deleted for good."""
+    name = detail["name"]
+    try:
+        made = fence.inside(folder, name)
+    except fence.OutsideFolder as problem:
+        raise Refusal(f"Refused to undo making {name}: {problem}.") from None
+    if not made.is_file() or made.is_symlink():
+        raise Refusal(f"I can't undo making {name}: it has gone.")
+    if hashlib.sha256(made.read_bytes()).hexdigest() != detail["sha256"]:
+        raise Refusal(f"I didn't undo making {name}: it has changed since, so it stays.")
+    try:
+        recycle.backend().recycle(made)
+    except recycle.CannotRecycle as problem:
+        raise Refusal(f"I didn't undo making {name}: {problem}.") from None
+    return f"Undone: {name} is in the Recycle Bin."
 
 
 def _count(number: int, what: str) -> str:
@@ -280,6 +300,87 @@ def delete(data_dir: str, job: str, name: str, work_folder: str) -> None:
             return (f"The {what} {relative} is in the Recycle Bin, but Windows didn't say where, so \"undo\" can't bring it back; "
                     "Explorer's Recycle Bin can.")
         return f"The {what} {relative} is in the Recycle Bin. \"undo\" brings it back."
+    return _guarded(data_dir, job, work)
+
+
+# --- make, open and show a file in your work folder (W2, ADR-036) ------------------------------------------------
+
+WRITABLE = frozenset(".txt .md .csv .json .html .htm .css .xml .log .yaml .yml".split())
+# files.open opens only these kinds, by the name's ending: documents, pictures, sound, video, text and archives. Anything else,
+# above all a program, script or shortcut (.exe .bat .cmd .ps1 .vbs .js .msi .lnk .url .hta …), is refused, so opening a file
+# never runs code. A folder opens in Explorer.
+OPENABLE = WRITABLE | frozenset((
+    ".pdf .doc .docx .xls .xlsx .ppt .pptx .odt .ods .odp .rtf .epub "
+    ".png .jpg .jpeg .gif .bmp .webp .heic .tif .tiff .ico .svg "
+    ".mp3 .wav .m4a .flac .ogg .aac .mp4 .mkv .avi .mov .webm .wmv "
+    ".zip").split())
+LONGEST_WRITE = 20_000
+
+
+def _named(folder, name: str, verb: str) -> Path:
+    if fence.is_pattern(name):
+        raise Refusal(f"Refused: Kairu {verb} one file at a time, never a pattern.")
+    try:
+        return fence.inside(folder, name)
+    except fence.OutsideFolder as problem:
+        raise Refusal(f"Refused: {problem}.") from None
+
+
+def _relative_name(folder, path: Path) -> str:
+    return str(path.relative_to(folder)).replace("\\", "/")
+
+
+def write_file(data_dir: str, job: str, name: str, text: str, work_folder: str) -> None:
+    """A NEW text file in your work folder, with these words. It never overwrites; "undo" puts it in the Recycle Bin."""
+    def work(_) -> str:
+        folder = fence.work_folder(work_folder)
+        place = _named(folder, name, "makes")
+        if place.suffix.lower() not in WRITABLE:
+            raise Refusal(f"Refused: Kairu makes text files only ({', '.join(sorted(WRITABLE))}).")
+        if len(text) > LONGEST_WRITE:
+            raise Refusal(f"Refused: at most {LONGEST_WRITE} characters in one file.")
+        if not place.parent.is_dir():
+            raise Refusal(f"Not made: there is no folder {_relative_name(folder, place.parent)} in your work folder.")
+        words = text.replace("\\n", "\n")
+        data = (words + ("\n" if words and not words.endswith("\n") else "")).encode("utf-8")
+        try:
+            with open(place, "xb") as file:  # x: never over a file that is there
+                file.write(data)
+        except FileExistsError:
+            raise Refusal(f"Not made: {_relative_name(folder, place)} is already there, and Kairu overwrites nothing.") from None
+        except OSError as error:
+            raise Refusal(f"Not made: Windows refused it ({type(error).__name__}).") from None
+        made = _relative_name(folder, place)
+        TaskStore(data_dir).remember("write", {"name": made, "sha256": hashlib.sha256(data).hexdigest()})
+        return f"Made {made}" + (f" ({len(words)} characters)." if words else " (empty).")
+    return _guarded(data_dir, job, work)
+
+
+def open_file(data_dir: str, job: str, name: str, work_folder: str) -> None:
+    """A file of your work folder with its own app, or a folder in Explorer. Never a program, script or shortcut."""
+    def work(system) -> str:
+        folder = fence.work_folder(work_folder)
+        place = _named(folder, name, "opens")
+        if not place.is_dir() and place.suffix.lower() not in OPENABLE:  # by its kind first, whether it is there or not
+            raise Refusal(f"Refused: Kairu never opens programs, scripts or shortcuts, and opens only documents, pictures, "
+                          f"sound, video and text ({name}).")
+        if not os.path.lexists(place):
+            raise Refusal(f"Not opened: there is no '{name}' in your work folder.")
+        shown = _relative_name(folder, place)
+        system.open_file(str(place))
+        return f"Opened {shown}."
+    return _guarded(data_dir, job, work)
+
+
+def show_file(data_dir: str, job: str, name: str, work_folder: str) -> None:
+    """Explorer, with this file or folder of your work folder selected. It reads and changes nothing."""
+    def work(system) -> str:
+        folder = fence.work_folder(work_folder)
+        place = _named(folder, name, "shows")
+        if not os.path.lexists(place):
+            raise Refusal(f"Not shown: there is no '{name}' in your work folder.")
+        system.show_file(str(place))
+        return f"{_relative_name(folder, place)} is shown in its folder."
     return _guarded(data_dir, job, work)
 
 

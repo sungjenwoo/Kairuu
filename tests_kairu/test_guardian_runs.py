@@ -85,7 +85,9 @@ def test_pressing_ctrl_alt_k_halts_kairu_demo_running_inside_guardian_within_1_s
     finally:
         demo.kill()
     assert demo.returncode == 0 and "Halted" in output, output
-    halted = [details for action, decision, details in rows(program) if decision == "halted"]
+    halts = lambda: [details for action, decision, details in rows(program) if decision == "halted"]
+    wait_for(lambda: halts())  # the row is written just after the action ends, as in the `kairu stop` test above
+    halted = halts()
     assert len(halted) == 1 and halted[0]["seconds_since_stop"] < LIMIT
     assert hotkey.NAME in program.client.status()["safe_reason"]
     print(f"\n  Ctrl+Alt+K -> `kairu demo` inside Guardian halted {halted[0]['seconds_since_stop']:.3f} s after the stop was written")
@@ -102,7 +104,7 @@ def test_after_a_stop_guardian_runs_nothing_until_you_resume(program_with_pin):
 
 def test_guardian_runs_only_its_own_code_with_only_the_details_it_takes(program, tmp_path):
     guardian = program.client
-    for name in ("chat.reply", "files.write", "message.send", "credentials.reveal", "system.destroy", "files.shred"):  # files.delete has code since Day 4
+    for name in ("chat.reply", "files.read", "message.send", "credentials.reveal", "system.destroy", "files.shred"):  # files.delete has code since Day 4, files.write since W2
         with pytest.raises(Refused, match="no code"):
             guardian.run(name)
     bait = tmp_path / "bait.txt"  # demo.count's heartbeat would rewrite it; Guardian must not let a request ask for that

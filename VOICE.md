@@ -68,7 +68,7 @@ kairu bar
 
 | You | Kairu |
 | --- | --- |
-| Click **Mic** in the bar, or press **Ctrl+Alt+V** | The mic comes on ("Mic on", green), and Kairu says "Go ahead, I'm listening." |
+| Click **Mic** in the bar, or press **Ctrl+Alt+V** | The mic comes on ("Mic on", blue since W2), and Kairu says "Go ahead, I'm listening." |
 | "Kairu" | Wakes up: the bar opens and says "Go ahead, I'm listening." |
 | "Kairu, open Chrome and set volume to 30" | Both steps, in order, each through Guardian. A short line in the bar, **and no speech**: finished tasks stay quiet |
 | Keep talking | Each order runs as soon as you pause (about 0.6 s), while you say the next |
@@ -93,6 +93,11 @@ code that calls it, and a test reads the code to check. No spoken order, Kairu a
 can: Guardian may be asked to run `voice.listen` by anything, but the listener first says hello to the bar with a session
 token, and the bar makes a token only when you switch the mic on. A listener with any other token is refused before it opens
 the microphone (a test proves it hears nothing).
+
+**One mic for the bar and the workspace (W2, ADR-036).** The workspace has the same mic (its mic button, or Ctrl+M while its
+window is in front; WORKSPACE.md). The voice link is claimed when you switch a mic on and let go when it goes off, so whichever
+of the two switched on first has it; the other says "The mic is on in another Kairu window (the bar or the workspace). Switch
+it off there first." Every rule here holds in both.
 
 **If Windows' microphone privacy setting blocks the mic,** the bar says so plainly ("Windows' privacy setting blocks the
 microphone for desktop apps (Settings > Privacy & security > Microphone > ...)"). Kairu only reads the setting, never changes

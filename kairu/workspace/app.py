@@ -15,6 +15,7 @@ with its path and arguments as a list: no shell, nothing typed. With no Chrome o
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -43,8 +44,11 @@ def browser() -> str | None:
 def window_arguments(data_dir, url: str) -> list[str]:
     profile = Path(data_dir).resolve() / PROFILE
     profile.mkdir(parents=True, exist_ok=True)
+    # The page keeps asking the server while the window is minimized or covered, so the mic goes off only when the last
+    # window has really closed (W2): Chrome would otherwise slow a hidden page's timers to once a minute.
     return [f"--app={url}", f"--user-data-dir={profile}", f"--window-size={WINDOW_SIZE}", "--no-first-run",
-            "--no-default-browser-check", "--disable-sync"]
+            "--no-default-browser-check", "--disable-sync", "--disable-background-timer-throttling",
+            "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows"]
 
 
 def open_window(data_dir, url: str) -> str:
@@ -61,6 +65,39 @@ def open_window(data_dir, url: str) -> str:
     subprocess.Popen([found, *window_arguments(data_dir, url)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, close_fds=True, **flags)
     return found
+
+
+OPEN_WORKSPACE = re.compile(r"(?:(?:hey )?kairu[,.!]? )?(?:please )?(?:open|show|start|launch|bring up)(?: up)? (?:the |my )?(?:kairu )?"
+                            r"(?:workspace|work space|kairu app)(?: window)?(?: please)?[.!]?", re.IGNORECASE)
+
+
+def open_or_start(cfg, config_file=None) -> tuple[bool, str]:
+    """`kairu workspace`, and "open the workspace" in the bar (W2, ADR-036): one more window if it runs, else start it.
+
+    It starts Kairu's own window and nothing else: the same program, the same way, as `kairu workspace`."""
+    from kairu import client, config as kairu_config
+    data_dir = Path(cfg.data_dir)
+    data_dir.mkdir(parents=True, exist_ok=True)
+    state = read_state(data_dir)
+    if state is not None and call(state, "/api/ping") is not None:
+        call(state, "/api/open", {})
+        return True, "The workspace is already running: one more window is opening."
+    python, environment = client.guardian_python()
+    config_file = Path(config_file or kairu_config.config_path()).resolve()
+    argv = [python, "-m", "kairu.workspace.app", "--config", str(config_file), "--open"]
+    with open(data_dir / LOG_FILE, "ab") as log:
+        process = client._spawn(argv, log, environment)
+    deadline = time.monotonic() + 6
+    while time.monotonic() < deadline and process.poll() is None:
+        state = read_state(data_dir)
+        if state and state.get("pid") == process.pid:
+            return True, "The workspace is open."
+        time.sleep(0.1)
+    if process.returncode == ALREADY_RUNNING:
+        return False, "The workspace is already running, but didn't answer; try `kairu workspace quit`, then `kairu workspace`."
+    if process.returncode is not None:
+        return False, f"The workspace did not start; {data_dir / LOG_FILE} says why."
+    return True, "The workspace is starting; its window opens in a moment."
 
 
 def write_state(data_dir, port: int, key: str) -> Path:
@@ -138,6 +175,7 @@ def main(argv: list[str] | None = None) -> int:
     if one.held is None:
         return ALREADY_RUNNING
     workspace = Workspace(cfg)
+    workspace.start_voice()
     server = Server(workspace, args.port)
     workspace.open_window = lambda: open_window(data_dir, server.url())
     write_state(data_dir, server.port, server.key)
@@ -152,6 +190,7 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        workspace.close_voice()
         server.shutdown()
         server.server_close()
         workspace.wait(2)

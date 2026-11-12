@@ -52,7 +52,7 @@ def test_only_the_mic_buttons_command_and_the_keys_handler_can_switch_the_mic_on
     """mic_button() and listen_key() are called in one place each: the button's own command and Ctrl+Alt+V's own handler."""
     callers = {path.relative_to(ROOT).as_posix(): len(re.findall(r"\.(?:mic_button|listen_key)\(", text))
                for path, text in KAIRU_CODE.items() if re.search(r"\.(?:mic_button|listen_key)\(", text)}
-    assert callers == {"kairu/bar/app.py": 2}
+    assert callers == {"kairu/bar/app.py": 2, "kairu/workspace/server.py": 2}  # the bar, and the workspace (W2)
     app = KAIRU_CODE[ROOT / "kairu" / "bar" / "app.py"]
     tree = ast.parse(app)
     owners = {node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)
@@ -63,6 +63,25 @@ def test_only_the_mic_buttons_command_and_the_keys_handler_can_switch_the_mic_on
     assert re.findall(r"\blisten_key_pressed\b", app).count("listen_key_pressed") == 2  # its definition, and the hotkey
     assert "ShowHideKey(bar.listen_key_pressed, cfg.voice_key, LISTEN_ID)" in app
     assert "_switch_on(" in code_of("bar/voice.py") and code_of("bar/voice.py").count("self._switch_on()") == 2
+
+
+def test_in_the_workspace_only_the_pages_mic_button_and_ctrl_m_switch_the_mic_on():
+    """W2 (ADR-036): mic_button() and listen_key() are called in Workspace.mic_pressed only, which only the /api/mic request
+    calls; the page sends /api/mic from micPressed only, and calls micPressed only from the mic's click and Ctrl+M."""
+    server = KAIRU_CODE[ROOT / "kairu" / "workspace" / "server.py"]
+    tree = ast.parse(server)
+    owners = {node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)
+              and re.search(r"\.(?:mic_button|listen_key)\(", ast.get_source_segment(server, node))}
+    assert owners == {"mic_pressed"}
+    assert len(re.findall(r"\.mic_pressed\(", server)) == 1 and 'path == "/api/mic"' in server
+    page = (ROOT / "kairu" / "workspace" / "page.html").read_text(encoding="utf-8")
+    assert page.count('"/api/mic"') == 1 and page.index('"/api/mic"') > page.index("async function micPressed(")
+    calls = re.findall(r"micPressed\(([^)]*)\)", page)
+    assert sorted(calls) == ['"button"', '"key"', "how"]  # the click, Ctrl+M, and its own definition
+    assert '$("mic").addEventListener("click", () => micPressed("button"))' in page
+    assert re.search(r'event\.ctrlKey && !event\.altKey && !event\.shiftKey && event\.key\.toLowerCase\(\) === "m"[^\n]*micPressed\("key"\)', page)
+    workspace_code = server + KAIRU_CODE[ROOT / "kairu" / "workspace" / "app.py"]
+    assert "start_voice()" in workspace_code and "mic_button()" in server  # the voice is made off; switching it on is yours
 
 
 def test_nothing_in_the_voice_can_fill_or_press_the_card_or_the_mic_button():

@@ -55,7 +55,12 @@ BROWSERS = re.compile(r"(?:google )?chrome|(?:microsoft )?edge|(?:the |my )?(?:w
 # The names the core checks with the work folder's fence before it asks Guardian anything, so a name outside it is refused at
 # once, with no PIN card. The skill's own fence, inside Guardian's action, still checks every name again. files.rename keeps
 # Sprint Day 1's way (refused by the skill, recorded by Guardian as "refused"): it is Medium, so it never asks for a PIN.
-FENCED = {"files.delete": ("name",), "files.move": ("name", "to")}
+FENCED = {"files.delete": ("name",), "files.move": ("name", "to"), "files.write": ("name",), "files.open": ("name",),
+          "files.show": ("name",)}
+# The names a step works on, for a window that shows a mission's files (the workspace, W2): from the step's own details, never
+# from the disk. (action: (detail, what happened to it when the step is done))
+FILES_OF = {"files.write": (("name", "made"),), "files.open": (("name", "opened"),), "files.show": (("name", "shown"),),
+            "files.rename": (("new", "renamed"),), "files.move": (("to", "moved into"),), "files.delete": (("name", "recycled"),)}
 SEARCH_THEN = re.compile(r"(?:search|look up|google)(?: for)? (?P<query>.+)", re.IGNORECASE)
 
 
@@ -189,7 +194,8 @@ class TaskCore:
     def _run_steps(self, steps: tuple[Step, ...], ready: dict | None = None) -> str:
         """ready: {step number: (job id, approval)} for steps already decided, as in a plan whose card you answered."""
         said = []
-        self._tell({"kind": "steps", "steps": [{"action": step.action, "label": label(step)} for step in steps]})
+        self._tell({"kind": "steps", "steps": [{"action": step.action, "label": label(step), "files": files_of(step)}
+                                                for step in steps]})
         for number, step in enumerate(steps):
             left = len(steps) - number
             if number and self._stopped():
@@ -390,6 +396,16 @@ def label(step: Step) -> str:
         extra = step.details.get("setting", "")
         return f"{LABELS[step.action]} {extra}".strip()
     return planner.describe(step.action, step.details)
+
+
+def files_of(step: Step) -> list[dict]:
+    """[{"name", "how"}]: the file or folder names this step works on, as you gave them (relative to the work folder)."""
+    found = []
+    for key, how in FILES_OF.get(step.action, ()):
+        name = str(step.details.get(key, "")).strip().strip("/\\")
+        if name and name not in (".", "..") and not fence.is_pattern(name):
+            found.append({"name": name[:200], "how": how})
+    return found
 
 
 def _searched_privately(step: Step) -> Step:

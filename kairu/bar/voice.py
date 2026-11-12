@@ -22,6 +22,7 @@ import re
 import secrets
 import threading
 import time
+from pathlib import Path
 
 from kairu import channel
 from kairu.brain import tenmin
@@ -37,6 +38,7 @@ SPEAK_SECONDS = 20
 QUIET_BEFORE_SPEAKING = 0.6  # you have been silent this long
 ECHO_TAIL = 0.4  # the mic stays paused this long after Kairu has spoken, for the last sound in the room
 NOT_CAUGHT = "Sorry, I didn't catch that. Could you say it again?"
+MIC_ELSEWHERE = "The mic is on in another Kairu window (the bar or the workspace). Switch it off there first."
 QUESTION = re.compile(r"(?:what|who|whom|whose|when|where|why|how|which|is|are|was|were|am|can|could|would|will|should|shall|do|"
                       r"does|did|has|have|had|tell|search|find|look|explain|define|give|show|say|translate|calculate|check)\b")
 NOT_AN_ANSWER = re.compile(r"(?:Not sent|Guardian refused|Guardian is not running|Your question|I couldn't answer|Safe Mode|"
@@ -61,7 +63,7 @@ class VoiceControl:
         self._lock = threading.Lock()
         self._orders: queue.SimpleQueue = queue.SimpleQueue()
         self._closed = threading.Event()
-        self.server = link.Server(cfg.data_dir)
+        self.server: link.Server | None = None  # the voice link: claimed when the mic switches on, let go when it is off
         self._threads = [threading.Thread(target=self._serve, name="kairu-voice-link", daemon=True),
                          threading.Thread(target=self._work, name="kairu-voice-orders", daemon=True)]
         for thread in self._threads:
@@ -86,8 +88,20 @@ class VoiceControl:
 
     def _switch_on(self) -> None:
         with self._lock:
-            if self.state != "off":
+            if self.state != "off" or self._closed.is_set():
                 return
+            if self.server is None:
+                problem = ""
+                try:
+                    Path(self.cfg.data_dir).mkdir(parents=True, exist_ok=True)
+                    self.server = link.Server(self.cfg.data_dir)
+                except link.LinkTaken:  # W2 (ADR-036): one mic for the bar and the workspace; the other one has it
+                    problem = MIC_ELSEWHERE
+                except (link.LinkError, OSError) as error:
+                    problem = f"The mic can't be used: {error}."
+                if problem:
+                    self.ui.say(problem)
+                    return
             self.state, self._token, self._want_session, self._end = "starting", secrets.token_hex(16), True, False
         self.ui.mic_shown(True)
         self.ui.show()
@@ -151,7 +165,17 @@ class VoiceControl:
 
     def _serve(self) -> None:
         while not self._closed.is_set():
-            line = self.server.accept()
+            with self._lock:
+                server = self.server
+                if server is not None and self.state == "off":  # the mic is off: the line is let go, for the other window
+                    self.server = None
+                    server.stop()
+                    server.close()
+                    continue
+            if server is None:
+                self._closed.wait(0.1)
+                continue
+            line = server.accept(poll=0.2)
             if line is None:
                 continue
             try:
@@ -304,8 +328,12 @@ class VoiceControl:
     def close(self) -> None:
         """The mic off, and every thread of the voice ended (they hold the task core, which holds the bar's card)."""
         self.mic_off("Mic off.")
-        self._closed.set()
-        self.server.stop()
+        with self._lock:
+            self._closed.set()
+            server, self.server = self.server, None
+        if server is not None:
+            server.stop()
         for thread in self._threads:
             thread.join(5)
-        self.server.close()
+        if server is not None:
+            server.close()

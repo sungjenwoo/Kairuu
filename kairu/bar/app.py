@@ -40,6 +40,8 @@ WIDTH, HEIGHT = 560, 48
 TOP = 8
 CARD_SECONDS = 110  # a little less than Guardian's own limit on an approval
 BACKGROUND, FIELD, TEXT, QUIET, RED, GREEN = "#1f2023", "#2b2d31", "#f2f3f5", "#a9adb4", "#d9363e", "#2e8b57"
+LISTENING, ON_LISTENING = "#4fc3ff", "#0b0b0c"  # Ember Glow (W2): the mic and the strip are blue while Kairu listens
+GLOW_MS = 150
 HIDDEN_FROM_THE_CARD = ("job", "ask", "source")
 QUIT_FILE, LOG_FILE, ALREADY_RUNNING = "bar.quit", "bar.log", 3
 KEY_LOOK_MS = 1500
@@ -48,9 +50,9 @@ WINDOW_TRIES = 3
 
 
 class Bar:
-    def __init__(self, cfg, core=None, client=None, show: bool = False):
+    def __init__(self, cfg, core=None, client=None, show: bool = False, config_file=None):
         import tkinter as tk
-        self.tk, self.cfg = tk, cfg
+        self.tk, self.cfg, self.config_file = tk, cfg, config_file
         self.client = client or GuardianClient(cfg)
         self.core = core or TaskCore(cfg, self.client, approver=self.ask_approval, confirmer=self.ask_confirmation,
                                      plan_approver=self.ask_plan_approval)
@@ -83,6 +85,8 @@ class Bar:
             self.heard_line = tk.Label(root, text="", bg=BACKGROUND, fg=TEXT, font=small, anchor="w", justify="left", wraplength=WIDTH - 14)
         self.reply_line = tk.Label(root, text="", bg=BACKGROUND, fg=QUIET, font=small, anchor="w", justify="left", wraplength=WIDTH - 14)
         self.reply_line.pack(fill="x", padx=7, pady=(0, 2))
+        from kairu.bar.ember import EmberStrip
+        self.ember = EmberStrip(root, BACKGROUND, WIDTH)
         self.card = self._build_card(font, small)
         self._answer = None
         self._fit()
@@ -93,8 +97,19 @@ class Bar:
             self.show()
         root.after(30, self._drain)
         root.after(1000, self._look_for_quit)
+        root.after(GLOW_MS, self._glow)
 
     # --- the window --------------------------------------------------------------------------------
+
+    def _glow(self) -> None:
+        """Ember Glow (W2): blue while Kairu listens, red while it works, gone when there is no work. It only shows."""
+        from kairu.bar.ember import mode_of
+        try:
+            if self.ember.show(mode_of(self.busy, self.voice), before=self.heard_line if self.heard_line and self.heard_line.winfo_ismapped() else self.reply_line):
+                self._fit()
+            self.root.after(GLOW_MS, self._glow)
+        except self.tk.TclError:
+            pass
 
     def _fit(self) -> None:
         self.root.update_idletasks()
@@ -192,9 +207,17 @@ class Bar:
         self._let_actions_come_to_the_front()
         self.start_thread(self._work, order)
 
+    def handle(self, order: str) -> str:
+        """An order, typed or said: "open the workspace" opens Kairu's own window (W2, ADR-036); anything else goes to the
+        task core, so Guardian decides it."""
+        from kairu.workspace import app as workspace
+        if workspace.OPEN_WORKSPACE.fullmatch(" ".join(order.split())):
+            return workspace.open_or_start(self.cfg, self.config_file)[1]
+        return self.core.handle(order)
+
     def _work(self, order: str) -> None:
         try:
-            reply = self.core.handle(order)
+            reply = self.handle(order)
         except Exception as error:  # the bar keeps working; what is running belongs to Guardian
             print(f"kairu bar: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
             reply = "Something went wrong in the bar; bar.log says what."
@@ -351,7 +374,7 @@ class Bar:
         from kairu.bar.voice import VoiceControl
         from kairu.voice.link import LinkError
         try:
-            self.voice = VoiceControl(self.cfg, self.client, self.core, _Screen(self))
+            self.voice = VoiceControl(self.cfg, self.client, _Orders(self), _Screen(self))
         except LinkError as error:
             self.mic_button.configure(state="disabled")
             self.say(f"The mic can't be used: {error}.")
@@ -372,8 +395,8 @@ class Bar:
     def _mic_look(self, on: bool) -> None:
         if not self.mic_button:
             return
-        self.mic_button.configure(text="Mic on" if on else "Mic", bg=GREEN if on else FIELD, fg="white" if on else QUIET,
-                                  activebackground=GREEN if on else FIELD)
+        self.mic_button.configure(text="Mic on" if on else "Mic", bg=LISTENING if on else FIELD, fg=ON_LISTENING if on else QUIET,
+                                  activebackground=LISTENING if on else FIELD)
         if on:
             self.heard_line.pack(fill="x", padx=7, pady=(0, 0), before=self.reply_line)
         else:
@@ -423,6 +446,18 @@ class Bar:
 
     def run(self) -> None:
         self.root.mainloop()
+
+
+class _Orders:
+    """The task core as the voice sees it: its skills, and the bar's handle() (so "open the workspace" works said too)."""
+
+    def __init__(self, bar: Bar):
+        import weakref
+        self._bar, self.skills = weakref.ref(bar), getattr(bar.core, "skills", ())
+
+    def handle(self, order: str) -> str:
+        bar = self._bar()
+        return bar.handle(order) if bar is not None else ""
 
 
 class _Screen:
@@ -507,7 +542,7 @@ def main(argv: list[str] | None = None) -> int:
     import tkinter
     for tries_left in range(WINDOW_TRIES - 1, -1, -1):
         try:
-            bar = Bar(cfg, show=args.show)
+            bar = Bar(cfg, show=args.show, config_file=args.config)
             break
         except tkinter.TclError as error:  # Tcl sometimes can't read its own files for a moment on Windows
             if not tries_left:

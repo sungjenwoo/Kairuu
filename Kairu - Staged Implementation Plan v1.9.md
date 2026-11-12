@@ -2,6 +2,9 @@
 
 Nov 11, 2026 · @saitej
 
+> **Superseded on 11 Nov 2026 by *Kairu - Staged Implementation Plan v2.0* (ADR-036).** Kept for its
+> history; v2.0 governs. The text below is unchanged.
+
 > **This is Kairu's governing build plan.** v1.9 adds the owner's **Kairu App workspace (W1, ADR-030)**, section 4b:
 > one home window for everything Kairu does, inspired by Claude's own app, with all projects on the left. It also records
 > what a **Clone** and a **Shadow** are (they are different), and the owner's list of new features for later phases.

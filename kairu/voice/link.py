@@ -3,7 +3,8 @@
 Windows: a named pipe that only your account can open, created by the bar as its first and only instance (kairu/winpipe.py).
 Linux: voice.sock in the data folder, a socket file only you can open.
 
-The bar holds the line for its whole life; Guardian starts the listener, which connects to it. The first message is the
+The bar (or the workspace) holds the line while its mic is on (W2, ADR-036: one mic for both); Guardian starts the
+listener, which connects to it. The first message is the
 listener's hello with the session token the bar gave Guardian for it (a private detail, so the audit log keeps its hash).
 The bar answers only a listener with the token of the mic you just switched on; any other is refused before it opens the
 microphone. So a voice.listen that anything else asked for (your phone, a mission, a test) hears nothing.
@@ -29,6 +30,10 @@ SECONDS = 5.0  # a side that says nothing for this long is gone
 
 class LinkError(Exception):
     pass
+
+
+class LinkTaken(LinkError):
+    """Another program (the bar or the workspace, W2) holds the line: its mic is on."""
 
 
 def address(data_dir) -> str:
@@ -88,7 +93,7 @@ class Server:
             try:
                 self._pipe = winpipe.create_server(self.address)
             except PermissionError as error:
-                raise LinkError(f"another program holds the voice link ({error})") from None
+                raise LinkTaken(f"another program holds the voice link ({error})") from None
         else:
             self._sock = _claim(Path(self.address))
 
@@ -175,7 +180,7 @@ def _claim(path: Path):
         except (ConnectionRefusedError, FileNotFoundError):
             path.unlink(missing_ok=True)  # left behind by a bar that did not end cleanly
         else:
-            raise LinkError("another program holds the voice link")
+            raise LinkTaken("another program holds the voice link")
         finally:
             probe.close()
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

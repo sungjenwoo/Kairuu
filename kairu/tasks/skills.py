@@ -28,6 +28,8 @@ IN_THE_FOLDER = r"(?: in (?:the |my )?(?:work folder|kairu-files))?"
 SITE = "|".join(re.escape(name) for name in sorted(web.SITES, key=len, reverse=True))
 URL = rf"(?P<url>{SITE}|{web.DOMAIN.pattern}|[a-z][a-z0-9+.-]+:\S*)"
 SEARCH_FOR = r"(?P<query>.+?)"
+NAMED = r"(?P<name>[^\"“”*?]+?)"  # one file or folder in the work folder, never a pattern
+OPEN_KINDS = "txt|md|csv|json|pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf|png|jpe?g|gif|bmp|webp|mp3|wav|m4a|mp4|mkv|mov"  # "open notes.txt"
 
 
 @dataclass(frozen=True)
@@ -70,6 +72,16 @@ SKILLS = (
         rf"(?:delete|remove|trash|recycle|bin) {Q}{FILE}{Q}",
         rf"(?:delete|remove|trash|recycle) {THE}folder {Q}(?P<name>[^\"“”]+?){Q}",
         rf"(?:delete|remove|trash|recycle) {THE}{Q}(?P<name>[^ \"“”]+){Q} folder")),
+    # W2 (ADR-036): make, open and show a file in your work folder (before web.open: "open notes.txt" is a file, not a site)
+    Skill("files.write", "kairu.tasks.actions:write_file", _phrases(
+        (rf"(?:make|create|write|save) (?:me )?(?:a |an |the )?(?:new )?(?:text |note |notes )?file (?:called |named )?{Q}{FILE}{Q}"
+         rf"(?: (?:saying|that says|with the text|with the words|containing|with) {Q}(?P<text>.+?){Q})?", {"text": ""}))),
+    Skill("files.show", "kairu.tasks.actions:show_file", _phrases(
+        rf"(?:show|reveal) (?:me )?{THE}(?:file |folder )?{Q}{NAMED}{Q} in (?:its |the |a )?(?:folder|explorer|file explorer)",
+        rf"open {THE}folder (?:of|for|with) {Q}{NAMED}{Q}")),
+    Skill("files.open", "kairu.tasks.actions:open_file", _phrases(
+        rf"open (?:up )?{THE}(?:file|folder|document|doc) {Q}{NAMED}{Q}",
+        rf"open (?:up )?{Q}(?P<name>[^\\/:*?\"<>|“”]+?\.(?:{OPEN_KINDS})){Q}")),
     Skill("files.find", "kairu.tasks.actions:find_files", _phrases(
         (rf"(?:find|look for|where (?:is|are)) (?:me )?(?:all )?(?:the |my )?(?:files? (?:called|named) )?{Q}{FIND_WHAT}{Q}(?: files?)?{WHEN}{IN_THE_FOLDER}", {"when": ""}),
         (r"(?:list|show)(?: me)? (?:the |my |all )?(?:my )?files(?: in (?:the |my )?(?:work folder|kairu-files))?", {"what": "", "when": ""}),

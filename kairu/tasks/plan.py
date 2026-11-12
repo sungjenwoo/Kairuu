@@ -18,15 +18,16 @@ import re
 
 MOST_STEPS = 8
 LONGEST_DETAIL = 200
-PLANNABLE = ("files.find", "files.move", "files.rename", "files.delete", "web.open", "web.search", "apps.open", "apps.close",
-             "apps.arrange", "apps.list_open", "system.volume", "system.brightness", "system.status", "system.lock", "task.wait")
+PLANNABLE = ("files.find", "files.move", "files.rename", "files.delete", "files.write", "files.open", "files.show", "web.open",
+             "web.search", "apps.open", "apps.close", "apps.arrange", "apps.list_open", "system.volume", "system.brightness", "system.status", "system.lock", "task.wait")
 DETAILS = {  # each skill's details, as its executor in kairu/executors.py takes them (a test checks they agree)
     "files.find": ("what", "when"), "files.move": ("name", "to"), "files.rename": ("old", "new"), "files.delete": ("name",),
+    "files.write": ("name", "text"), "files.open": ("name",), "files.show": ("name",),
     "web.open": ("url",), "web.search": ("query",), "apps.open": ("name",), "apps.close": ("name",), "apps.arrange": ("name", "how"),
     "apps.list_open": (), "system.volume": ("setting",), "system.brightness": ("setting",), "system.status": (), "system.lock": (),
     "task.wait": ("seconds",),
 }
-OPTIONAL = {"files.find": {"when": "", "what": ""}}
+OPTIONAL = {"files.find": {"when": "", "what": ""}, "files.write": {"text": ""}}
 WHAT = {
     "files.find": ("list files in the work folder by name (never opening them)",
                    'what: words in the name, a kind such as "pdfs" or "images", or a pattern such as "*.pdf"; '
@@ -35,6 +36,10 @@ WHAT = {
                    'name: a file name, or a pattern such as "*.pdf"; to: the folder\'s name'),
     "files.rename": ("rename one file in the work folder", "old: its name now; new: its new name"),
     "files.delete": ("move ONE file or folder to the Recycle Bin (the owner must approve it)", "name: its name; no patterns"),
+    "files.write": ("make a NEW text file in the work folder; overwrites nothing",
+                    'name: its name with .txt, .md, .csv, .json or .html; text: its words, one line (may be "")'),
+    "files.open": ("open one file in the work folder with its own app (documents, pictures, sound, video, text)", "name: its name"),
+    "files.show": ("show one file or folder of the work folder in Explorer", "name: its name"),
     "web.open": ("open a web page in the browser", 'url: an http or https address, or a site such as "youtube"'),
     "web.search": ("search Google in the browser", "query: the words"),
     "apps.open": ("open an installed app by its name", 'name: such as "Notepad"'),
@@ -129,6 +134,9 @@ def describe(action: str, details: dict) -> str:
         "files.move": lambda: f"move {d['name']} into {d['to']}",
         "files.rename": lambda: f"rename {d['old']} to {d['new']}",
         "files.delete": lambda: f"put {d['name']} in the Recycle Bin",
+        "files.write": lambda: f"make {d['name']}",
+        "files.open": lambda: f"open {d['name']}",
+        "files.show": lambda: f"show {d['name']} in its folder",
         "web.open": lambda: f"open {d['url']} in Kairu's browser",
         "web.search": lambda: f"search Google for {d['query']}",
         "apps.open": lambda: f"open {d['name']}",
