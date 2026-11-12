@@ -1,6 +1,6 @@
 # Kairu — Architecture Decision Records
 
-Register updated Nov 11, 2026 (ADR-030 to ADR-036; ADR-035 accepted with the merge of D2) · @saitej
+Register updated Nov 11, 2026 (ADR-030 to ADR-037; ADR-035 accepted with the merge of D2) · @saitej
 
 This is the central record of Kairu's design decisions. An accepted ADR overrides the other
 documents until they are updated (order of authority: *Staged Implementation Plan v1.9*, section 1).
@@ -50,6 +50,7 @@ superseded by a new one.
 | ADR-033 | Phase H also gets the glass box receipt, teach-back and call the master; Shadow squad later | **Accepted** 11 Nov 2026 |
 | ADR-034 | The phone app (Phase D) next, as a night sprint: D0–D4 tonight, D5–D9 after | **Accepted** 11 Nov 2026 |
 | ADR-035 | D2 as built: how a phone's fingerprint approves its own High request; STOP from the phone | **Accepted** 11 Nov 2026 (the owner merged D2, PR #20) |
+| ADR-037 | D4: a mission from the phone that is an order runs through the task core when Guardian next runs (within 12 hours); plain missions stay requests only | **Accepted** 12 Nov 2026 |
 | ADR-036 | W2 finishes the workspace: files panel and three file skills, voice in the workspace, one shared mic, open the workspace from the bar, Ember Glow | **Accepted** 11 Nov 2026 |
 
 The full wording of ADR-000 to ADR-011 (19 Oct 2026) is in the appendix. ADR-012's full wording is
@@ -523,6 +524,18 @@ like the owner's design. These are the parts of the plan's "later in the app" th
 **Consequences.** Two new policy actions (`files.open` Medium, `files.show` Low) and code for `files.write`; no tier of an
 existing action changes, Critical stays blocked, and an action not in `policy.yaml` is still denied. ADR-030's "no new
 policy action" was for W1. The Clones and Shadows pages stay descriptions until Clones and Phase H.
+
+## ADR-037 — D4: missions from the phone
+
+**Decision (owner, 12 Nov 2026: "start completing D4", after being told it changes how missions are handled).** A mission
+from the paired phone whose body is an order for the task core (`{"action": "task.order", "details": {"order": ...}}`) is
+handed by the receiver to Guardian, which runs it as the phone's D3 order: each step decided by Guardian, a High step waiting
+10 minutes for the phone's fingerprint or "yes" and the PIN at the PC. Like every queued Link message it may wait in the
+Gate up to 12 hours, so a mission sent while the PC is off runs when Guardian next runs.
+
+**Unchanged.** A plain-text mission, or one carrying any other action, is still kept as a request only, and its words stay in
+the receiver (test_link_relay.py and test_link_program.py are unchanged). A command still never runs late (5 minutes). The
+order's words never reach the audit log (task.order is private: a hash). No new policy action; Critical stays blocked.
 
 ---
 

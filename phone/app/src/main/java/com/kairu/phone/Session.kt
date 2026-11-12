@@ -21,7 +21,8 @@ import kotlinx.coroutines.withContext
  * what, if anything, happens. Everything it receives is text to show; the phone acts on none of it.
  */
 class Session(context: Context) {
-    val store = Store(context.applicationContext)
+    private val app = context.applicationContext
+    val store = Store(app)
     val paired = mutableStateOf(store.paired)
     val lines = mutableStateListOf<ChatLine>().apply { addAll(store.chat()) }
     val gate = mutableStateOf("Connecting")  // Connecting, Listening, or why it can't
@@ -90,22 +91,31 @@ class Session(context: Context) {
 
     // --- talking to Kairu -------------------------------------------------------------------------------
 
-    /** Send what the owner typed: "status" asks how the PC is; anything else is an order (or a question) for the PC. */
-    suspend fun send(text: String): String? {
+    /** Send what the owner typed: "status" asks how the PC is; anything else is an order (or a question) for the PC.
+     *  D4: a mission is the same order sent as a "mission", which waits in the Gate (up to 12 hours) while the PC is off
+     *  and runs through the PC's task core when Guardian next runs; each step is still decided by Guardian. */
+    suspend fun send(text: String, mission: Boolean = false): String? {
         val words = text.trim()
         if (words.isEmpty()) return "Type something first."
         val pc = store.pc() ?: return "This phone isn't paired."
-        val isStatus = words.equals("status", ignoreCase = true)
+        val isStatus = !mission && words.equals("status", ignoreCase = true)
+        if (!mission) local(words)?.let { said ->  // D5, level 0: a few answers from the phone itself, PC off or not
+            add(ChatLine("you", words, now()))
+            add(ChatLine("kairu", said, now()))
+            return null
+        }
         return withContext(Dispatchers.IO) {
             try {
                 // D3: anything but "status" is an order for the PC's task core, which also answers questions
                 val body = org.json.JSONObject().put("action", "task.order").put("details", org.json.JSONObject().put("order", words)).toString()
-                val envelope = Link.seal(store.identity(), pc, if (isStatus) "status" else "command", if (isStatus) "" else body, now())
+                val kind = if (isStatus) "status" else if (mission) "mission" else "command"
+                val envelope = Link.seal(store.identity(), pc, kind, if (isStatus) "" else body, now())
                 Relay(store.relay).publish(store.topic, envelope)
                 store.lastSent = envelope
                 withContext(Dispatchers.Main) {
-                    add(ChatLine("you", words, now()))
-                    waiting.value = true
+                    add(ChatLine("you", if (mission) "Mission: $words" else words, now()))
+                    if (mission) add(ChatLine("note", "Mission sent. It waits up to 12 hours for your PC and runs when Kairu is on. A High step still needs your approval.", now()))
+                    else waiting.value = true
                 }
                 null
             } catch (error: LinkError) {
@@ -114,6 +124,14 @@ class Session(context: Context) {
                 "Not sent: ${error.message}."
             }
         }
+    }
+
+    /** The phone's own fixed rules (brain/Rules.kt): the clock and the battery, read here; null when it's for the PC. */
+    private fun local(words: String): String? {
+        val battery = app.getSystemService(android.os.BatteryManager::class.java)
+        val percent = battery?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 }
+        return com.kairu.phone.brain.Rules.answer(words, com.kairu.phone.brain.Rules.Facts(
+            java.time.ZonedDateTime.now(), percent, battery?.isCharging, gate.value, paired.value))
     }
 
     /** A command for the PC: a request only. {"action", "details"}, as kairu/link/receive.py reads it. Null, or why not. */

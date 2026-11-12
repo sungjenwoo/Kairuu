@@ -48,6 +48,7 @@ Claude Code builds only phases and parts that this plan lists, and never merges 
 | W1 — the Kairu App workspace (projects on the left, missions, live steps, Guardian's card) | **Merged** 11 Nov | PR #19; `WORKSPACE.md`; ADR-030 |
 | W2 — finishing the workspace (files panel and file skills, voice in the workspace, open the workspace, Ember Glow) | **Built**, on top of W1; waits for the owner's gate test | PR #21; `WORKSPACE.md`; ADR-036 |
 | Phase D, D0–D3 — the phone app: built on GitHub, installed with ADB, QR pairing and chat, fingerprint approvals and STOP, orders to the PC's task core | **Merged** 11 Nov (D0–D2 gate-tested on the Mivi phone) | PR #20; `PHONE.md`; ADR-034, ADR-035 |
+| Phase D4 — missions from the phone: an order that waits in the Gate while the PC is off and runs when Guardian is back | **Built**; waits for the owner's gate test | `PHONE.md`; ADR-037 |
 | Sprint Day 3 — first phone app | **Replaced** by Phase D above | — |
 | Research & speak prototype (voice in/out, web research) | **Prototype, paused** — worked, but slow on the current RAM; not part of `main`; Kairu does not import it | `research_voice/` notes |
 | Everything else in section 4 | **Planned** | — |

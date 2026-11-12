@@ -391,7 +391,14 @@ class Service:
             problem = self.phone_ask(device, question, digest)
             if problem:
                 self.tell(device, "report", problem)
-        else:  # a mission, doubt, report or call request is kept as a request only; its words stay with the receiver
+        elif type == "mission" and action is not None:  # D4: a mission that is an order, which may have waited in the Gate
+            if action != ORDER:
+                raise Refused(self.refuse("link: a mission can only be an order for the task core", "link")["reason"])
+            self.tell(device, "report", "Your mission reached the PC: Kairu runs it now, each step decided by Guardian.")
+            said = self.phone_command(device, ORDER, details or {}, digest)
+            if said:
+                self.tell(device, "report", said)
+        else:  # a plain mission, doubt, report or call request is kept as a request only; its words stay with the receiver
             self.tell(device, "report", f"Received your {type.replace('_', ' ')}. Kairu keeps it as a request only: "
                                         "nothing was started (missions run from Phase I).")
         return {"verdict": "ok"}

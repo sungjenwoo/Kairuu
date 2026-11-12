@@ -104,6 +104,37 @@ volume 20"), then the answer comes back. A High step shows its card on the phone
 `kairu link approve N` and your PIN at the PC). A warning that needs "yes" (like turning Wi-Fi off) isn't answered from the
 phone, so that step isn't done. Questions work too: the task core asks the brain, as the bar does.
 
+## D4: missions that wait for your PC
+
+Under the box, pick **Now** (runs at once; the PC must be on) or **Mission (waits for PC)**. A mission is the same order,
+sent as a Link `mission`: it waits in the Gate up to 12 hours while the PC is off, asleep or out of Wi-Fi, and when Guardian
+next runs it says "Your mission reached the PC" and runs it through the task core, each step decided by Guardian as in D3.
+A High step still shows its card (your fingerprint, or `kairu link approve N` with the PIN at the PC) and waits 10 minutes;
+nobody there means it isn't done. A mission older than 12 hours is never run. Only an order can ride on a mission: a
+plain-text mission (an old phone, or the test client) is still only kept as a request, and its words stay in the receiver.
+The order's words go to the task core only, and Guardian's audit log keeps a hash. Research questions work in either mode:
+the task core asks the brain (and live research when `research.enabled` is on), as the bar does.
+
+## D5, first part: the phone answers a few things itself
+
+With **Now** picked, the phone answers these itself, with the PC off and no internet: the time ("what time is it?"), the
+date, the battery ("battery", "how much battery is left?"), "what can you do?" and "is my PC connected?". It only reads
+its own clock and battery and answers in words; it asks for no new permission and acts on nothing. Everything else goes to
+the PC as before. Still to come in D5: free cloud AI with the privacy filter on the phone, and the small offline model
+(about 0.6 GB, downloaded on Wi-Fi).
+
+**Gate test (this part):** put the phone in airplane mode and ask "what time is it?", "battery" and "what can you do?": three
+answers at once. "open Notepad" in airplane mode: "Not sent…" (it needs the Gate).
+
+## Gate test D4 (from the App Master Plan: a mission waits while the PC is off and runs when it's on)
+
+1. Update the app (`kairu phone install`). Under the box: **Now** and **Mission (waits for PC)**.
+2. On the PC: `kairu guardian quit`. On the phone pick **Mission**, send "open Notepad and set volume to 20": "Mission sent…".
+3. Wait a minute, then on the PC `kairu guardian run`: within a few seconds the phone says "Your mission reached the PC",
+   Notepad opens, the volume is 20, and the phone says so.
+4. Pick **Now**, send "who won yesterday's T20 match?" (with `research.enabled: true`): an answer comes back.
+5. Mission: "restart": the card appears on the phone. **Refuse**: nothing restarts.
+
 ## Gate test D3 (from the App Master Plan: three tasks done from the phone; High ones ask for the fingerprint)
 
 1. On the phone: "open Notepad and set volume to 20": Notepad opens, the volume is 20, and the phone says so.
