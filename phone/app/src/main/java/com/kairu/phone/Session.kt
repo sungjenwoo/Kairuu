@@ -34,6 +34,41 @@ class Session(context: Context) {
     private fun add(line: ChatLine) {
         store.addChat(line)
         lines.add(line)
+        if (speakNext && line.who == "kairu") {  // D6: after a spoken order, the answer is spoken (Android's own voice)
+            speakNext = false
+            speak(line.text)
+        }
+    }
+
+    // --- D6: speaking the answer to a spoken order ----------------------------------------------------------
+
+    private var speakNext = false
+    private var voice: android.speech.tts.TextToSpeech? = null
+    private var ready = false
+    private var pending: String? = null
+
+    /** The next answer from Kairu (on the phone or from the PC) is spoken aloud, once. */
+    fun speakNextAnswer() {
+        speakNext = true
+        if (voice == null) voice = android.speech.tts.TextToSpeech(app) { status ->
+            ready = status == android.speech.tts.TextToSpeech.SUCCESS
+            if (ready) {
+                voice?.language = java.util.Locale("en", "IN")
+                pending?.let { speak(it) }
+            }
+            pending = null
+        }
+    }
+
+    private fun speak(text: String) {
+        val short = text.take(300)  // Tenmin: the answer first, and short
+        if (!ready) { pending = short; return }
+        voice?.speak(short, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "kairu")
+    }
+
+    fun close() {
+        voice?.shutdown()
+        voice = null
     }
 
     // --- pairing ----------------------------------------------------------------------------------------

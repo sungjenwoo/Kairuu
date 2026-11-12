@@ -148,6 +148,24 @@ new number with the fingerprint, calls by voice.
 **Gate test (this part):** each line of the table once: the right app opens with the work ready, and nothing is sent or
 called until you press the button. `open Notepad` still goes to the PC.
 
+## D6, first part: talk to Kairu on the phone
+
+Tap **🎤** next to the box and speak. Android's own speech screen listens, **offline only** (the app asks Android for its
+offline recognizer, so no sound leaves the phone), and what it heard is sent exactly like typed words: phone skills and the
+phone's own answers stay on the phone, everything else goes to the PC with **Now** or **Mission** as picked. After a spoken
+order (with **Now**), Kairu speaks its next answer with Android's voice, short. The app asks for **no microphone permission**:
+Android's speech screen holds the mic, and only while it's open, after your tap. A spoken "yes" or PIN is only words, never an
+approval: approvals are the card's buttons and your fingerprint, or the PIN typed at the PC. Nothing is recorded or kept.
+
+**One-time setting** if it says "Didn't catch that" every time: Settings → Google → Voice (or "Speech") → Offline speech
+recognition → download **English (India)**.
+
+Still to come in D6: the floating bar, live words while you talk, "Kairu" to wake it, "thank you" to end.
+
+**Gate test (this part):** tap 🎤, say "set a timer for 1 minute": the clock app starts a timer and Kairu says so aloud. Tap
+🎤, say "how much RAM is free?": the PC answers, and the phone speaks it. In airplane mode, tap 🎤 and say "what time is it?":
+it still works (offline).
+
 ## Gate test D4 (from the App Master Plan: a mission waits while the PC is off and runs when it's on)
 
 1. Update the app (`kairu phone install`). Under the box: **Now** and **Mission (waits for PC)**.

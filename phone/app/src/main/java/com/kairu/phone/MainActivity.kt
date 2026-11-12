@@ -112,6 +112,11 @@ class MainActivity : FragmentActivity() {
             }
         }
     }
+
+    override fun onDestroy() {
+        session.close()  // D6: let Android's voice go
+        super.onDestroy()
+    }
 }
 
 @Composable
@@ -308,6 +313,20 @@ fun ChatScreen(session: Session) {
         if (count > 0) listState.animateScrollToItem(count - 1)
     }
 
+    // D6: Android's own speech recognizer, offline only (EXTRA_PREFER_OFFLINE), so no sound leaves the phone; it runs in
+    // Android's speech screen, so this app needs no microphone permission. What it heard is sent like typed words, and
+    // Kairu speaks its next answer. A spoken "yes" or PIN is only words: approvals are the card's buttons and fingerprint.
+    val listen = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { result ->
+        val heard = result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (result.resultCode == android.app.Activity.RESULT_OK && !heard.isNullOrBlank()) {
+            if (!mission) session.speakNextAnswer()  // a mission's answer may come hours later: shown, not spoken
+            problem = null
+            scope.launch { session.send(heard, mission)?.let { problem = it } }
+        } else if (result.resultCode == android.app.Activity.RESULT_OK || result.data != null) {
+            problem = "Didn't catch that. If it keeps happening, turn on offline speech: Settings → Google → Voice → Offline speech recognition → English (India)."
+        }
+    }
+
     fun send(words: String, asMission: Boolean = false) {
         problem = null
         scope.launch {
@@ -463,7 +482,25 @@ fun ChatScreen(session: Session) {
                 maxLines = 4,
                 colors = fieldColors(),
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            OutlinedButton(
+                onClick = {
+                    problem = null
+                    try {
+                        listen.launch(android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+                            .putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, if (mission) "A mission for Kairu" else "Talk to Kairu"))
+                    } catch (error: android.content.ActivityNotFoundException) {
+                        problem = "This phone has no speech recognition to use."
+                    }
+                },
+                shape = CircleShape,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                modifier = Modifier.size(48.dp),
+            ) { Text("🎤", fontSize = 18.sp) }
+            Spacer(modifier = Modifier.width(6.dp))
             Button(
                 onClick = { send(text, mission) },
                 shape = CircleShape,
