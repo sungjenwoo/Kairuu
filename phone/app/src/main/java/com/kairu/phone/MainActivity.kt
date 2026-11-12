@@ -314,30 +314,59 @@ fun ChatScreen(session: Session) {
         if (count > 0) listState.animateScrollToItem(count - 1)
     }
 
-    // D6: Android's own speech recognizer, offline only (EXTRA_PREFER_OFFLINE), so no sound leaves the phone; it runs in
-    // Android's speech screen, so this app needs no microphone permission. What it heard is sent like typed words, and
-    // Kairu speaks its next answer. A spoken "yes" or PIN is only words: approvals are the card's buttons and fingerprint.
-    val listen = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { result ->
-        val heard = result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (result.resultCode == android.app.Activity.RESULT_OK && !heard.isNullOrBlank() &&
-            com.kairu.phone.brain.PhoneSkill.endsTalk(heard)) {
+    // D6: Kairu listens with the phone's own on-device speech engine (voice/Ear.kt): offline, so no sound leaves the phone,
+    // with the words shown live. It asks once for the Microphone and opens it only after the owner's tap (or, in a spoken
+    // conversation, after Kairu's spoken answer), for one sentence. Phones without that engine use Android's speech screen.
+    // What was heard is sent like typed words; a spoken "yes" or PIN is only words, never an approval.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val ear = remember { com.kairu.phone.voice.Ear(context.applicationContext) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { ear.stop() } }
+    var live by remember { mutableStateOf<String?>(null) }  // the words so far while Kairu listens; null when it isn't
+
+    fun heard(words: String) {
+        if (com.kairu.phone.brain.PhoneSkill.endsTalk(words)) {
             talking = false  // "thank you": the conversation ends, and the mic stays closed
             session.speakNextAnswer()
             session.sayBye()
-        } else if (result.resultCode == android.app.Activity.RESULT_OK && !heard.isNullOrBlank()) {
-            if (!mission) session.speakNextAnswer()  // a mission's answer may come hours later: shown, not spoken
-            problem = null
-            scope.launch { session.send(heard, mission)?.let { problem = it } }
-        } else if (talking && result.resultCode != android.app.Activity.RESULT_OK) {
-            talking = false  // silence, or the owner closed the speech screen: the conversation ends quietly
-        } else if (result.resultCode == android.app.Activity.RESULT_OK || result.data != null) {
-            talking = false
-            problem = "Didn't catch that. If it keeps happening, turn on offline speech: Settings → Google → Voice → Offline speech recognition → English (India)."
+            return
         }
+        if (!mission) session.speakNextAnswer()  // a mission's answer may come hours later: shown, not spoken
+        problem = null
+        scope.launch { session.send(words, mission)?.let { problem = it } }
+    }
+
+    fun nothing() {
+        if (talking) talking = false  // silence ends a conversation quietly
+        else problem = "Didn't hear anything. Tap 🎤 and speak."
+    }
+
+    fun listenHere() {
+        live = ""
+        ear.listen(
+            onWords = { live = it },
+            onHeard = { live = null; heard(it) },
+            onNothing = { live = null; nothing() },
+            onProblem = { live = null; talking = false; problem = it },
+        )
+    }
+
+    val askMic = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) listenHere() else { talking = false; problem = "Without the Microphone permission Kairu can't hear you." }
+    }
+
+    // Android's speech screen: only for phones without an on-device engine
+    val listen = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { result ->
+        val words = result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (result.resultCode == android.app.Activity.RESULT_OK && !words.isNullOrBlank()) heard(words) else nothing()
     }
 
     fun startListening() {
         problem = null
+        if (com.kairu.phone.voice.Ear.onDevice(context)) {
+            if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) listenHere()
+            else askMic.launch(android.Manifest.permission.RECORD_AUDIO)
+            return
+        }
         try {
             listen.launch(android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -490,6 +519,10 @@ fun ChatScreen(session: Session) {
             }
         }
         problem?.let { Text(it, color = KairuColors.Red, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 18.dp)) }
+        live?.let {  // D6: the words, live, while Kairu listens
+            Text("🎙 " + it.ifEmpty { if (talking) "Listening… (say \"thank you\" to end)" else "Listening…" },
+                color = KairuColors.Accent, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp))
+        }
         // D4: "Now" runs at once (the PC must be on); "Mission" waits for the PC, up to 12 hours
         Row(modifier = Modifier.padding(start = 16.dp, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(false to "Now", true to "Mission (waits for PC)").forEach { (isMission, label) ->
@@ -523,13 +556,19 @@ fun ChatScreen(session: Session) {
             Spacer(modifier = Modifier.width(6.dp))
             OutlinedButton(
                 onClick = {
-                    talking = !mission  // a conversation with Now; a mission is one spoken order
-                    startListening()
+                    if (live != null) {  // listening: the same button stops it, and the mic is let go
+                        ear.stop()
+                        live = null
+                        talking = false
+                    } else {
+                        talking = !mission  // a conversation with Now; a mission is one spoken order
+                        startListening()
+                    }
                 },
                 shape = CircleShape,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
                 modifier = Modifier.size(48.dp),
-            ) { Text("🎤", fontSize = 18.sp) }
+            ) { Text(if (live != null) "■" else "🎤", fontSize = 18.sp) }
             Spacer(modifier = Modifier.width(6.dp))
             Button(
                 onClick = { send(text, mission) },

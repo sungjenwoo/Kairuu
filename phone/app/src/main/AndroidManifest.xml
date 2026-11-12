@@ -11,6 +11,9 @@
     <!-- D7: "call Mom", "text Rahul …": a contact's number by name. Android asks the owner the first time a name is used;
          the app only reads names and numbers, never changes a contact, and nothing leaves the phone. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- D6: Kairu hears the owner with the phone's own on-device speech engine (offline). Android asks the first time 🎤 is
+         tapped; the mic opens only after a tap, for one sentence, and nothing is recorded or leaves the phone. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- D7: the apps "open X" may open on the phone, and the apps that take a call, a message or an alarm (Android 11+ only
          lets an app see the apps it names here). -->

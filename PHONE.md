@@ -153,18 +153,20 @@ called until you press the button. `open Notepad` still goes to the PC.
 
 ## D6, first part: talk to Kairu on the phone
 
-Tap **🎤** next to the box and speak. Android's own speech screen listens, **offline only** (the app asks Android for its
-offline recognizer, so no sound leaves the phone), and what it heard is sent exactly like typed words: phone skills and the
+Tap **🎤** next to the box and speak; your words show live above the box (🎙), and **■** stops it. Kairu listens with the
+phone's own **on-device** speech engine (the offline English (India) pack in Google Voice Typing), so no sound leaves the
+phone. It asks once for **Microphone**; the mic opens only after your tap (or, in a conversation, after Kairu's spoken answer),
+for one sentence, and is let go as soon as that sentence is heard. Nothing is recorded or kept. (A phone without an
+on-device engine uses Android's speech screen instead.) What it heard is sent exactly like typed words: phone skills and the
 phone's own answers stay on the phone, everything else goes to the PC with **Now** or **Mission** as picked. After a spoken
 order (with **Now**), Kairu speaks its answer with Android's voice, short, and then **listens again**, so you can keep
-talking; **"thank you"** ends it ("You're welcome"), and so do silence and closing the speech screen. The app asks for **no microphone permission**:
-Android's speech screen holds the mic, and only while it's open, after your tap. A spoken "yes" or PIN is only words, never an
-approval: approvals are the card's buttons and your fingerprint, or the PIN typed at the PC. Nothing is recorded or kept.
+talking; **"thank you"** ends it ("You're welcome"), and so do silence and ■. A spoken "yes" or PIN is only words, never an
+approval: approvals are the card's buttons and your fingerprint, or the PIN typed at the PC.
 
 **One-time setting** if it says "Didn't catch that" every time: Settings → Google → Voice (or "Speech") → Offline speech
 recognition → download **English (India)**.
 
-Still to come in D6: the floating bar, live words while you talk, and "Kairu" to wake it (they need an always-on model).
+Still to come in D6: the floating bar and "Kairu" to wake it (they need an always-on model).
 
 **Gate test (this part):** tap 🎤, say "set a timer for 1 minute": the clock app starts a timer and Kairu says so aloud. Tap
 🎤, say "how much RAM is free?": the PC answers, and the phone speaks it. In airplane mode, tap 🎤 and say "what time is it?":
