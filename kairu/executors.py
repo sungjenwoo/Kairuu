@@ -107,6 +107,16 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     "task.plan": Executor("kairu.tasks.actions:record_plan",
                           _takes(job=str, plan=str, approved=str, request=str, source=str), ("data_dir",)),
     "brain.plan": Executor("kairu.brain.ask:plan", _takes(order=str, ask=str, source=str), ("data_dir", "brain")),
+    # Shadows and skill packs (Phase H, SHADOW.md): the relay and the data folder come from Guardian's config.yaml. A Shadow's
+    # words are data: none of these takes a request from one, and a pack is run only through pack.run
+    "shadow.create": Executor("kairu.shadow.manager:create", _takes(friend=str, mission=str, pack=str, hours=float, repo=str),
+                              ("data_dir", "relay"), single=True),
+    "shadow.sync": Executor("kairu.shadow.manager:sync", NONE, ("data_dir", "relay"), single=True),
+    "shadow.recall": Executor("kairu.shadow.manager:recall", _takes(shadow=float, give_up=bool), ("data_dir", "relay")),
+    "shadow.lesson": Executor("kairu.shadow.manager:lesson", _takes(lesson=float, keep=bool), ("data_dir",)),
+    "shadow.install": Executor("kairu.shadow.manager:install", _takes(shadow=float, folder=str), ("data_dir",), single=True),
+    "pack.run": Executor("kairu.shadow.manager:run_pack", _takes(name=str, text=str, job=str), ("data_dir",)),
+    "pack.remove": Executor("kairu.shadow.manager:remove_pack", _takes(name=str), ("data_dir",)),
 })
 
 _KINDS = {str: "text", float: "a number", bool: "true or false"}

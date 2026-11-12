@@ -93,6 +93,21 @@ actions:
     tier: Low
     description: Unpair a device, so every message from it is refused
 
+  # Low: Shadows (Phase H, SHADOW.md). A Shadow on a friend's laptop holds no authority: what it says is data, never a
+  # request. These only read its reports, call it back, or take something away.
+  shadow.sync:
+    tier: Low
+    description: Read what your Shadows said through the Gate (progress, or the report of one that came home)
+  shadow.recall:
+    tier: Low
+    description: Tell a Shadow to come back now; with give_up, stop waiting for it and revoke its key on this PC
+  shadow.lesson:
+    tier: Low
+    description: Keep or drop one lesson a Shadow brought home (a lesson is words for you; it never changes a rule)
+  pack.remove:
+    tier: Low
+    description: Remove an installed skill pack from this PC
+
   # Low: Kairu's brain (Phase B, BRAIN.md). The brain only thinks and answers; it never runs an action.
   brain.ask:
     tier: Low
@@ -256,6 +271,17 @@ actions:
   device.approver:
     tier: High
     description: Let this phone approve its own High requests with its fingerprint (PHONE.md, D2); only your PIN here turns it on
+  shadow.create:
+    tier: High
+    private: true
+    description: Make a Shadow for a friend - a temporary helper on their laptop with one empty folder and a key of its own, joined with an invite and a 6-digit code valid 15 minutes; it carries nothing of yours and can only report back
+  shadow.install:
+    tier: High
+    description: Install the use case (skill pack) a Shadow brought home - exactly the files it signed for, after their tests pass again on this PC; it is your friend's code, so read its pull request first
+  pack.run:
+    tier: High
+    private: true
+    description: Run an installed skill pack with your words, in a program of its own (code a friend wrote, which you installed with your PIN)
   device.pair:
     tier: High
     description: Pair a new device (your phone) with this PC, with a QR code and a 6-digit code valid 10 minutes

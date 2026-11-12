@@ -1,0 +1,193 @@
+# Kairu Shadows (Phase H, Shadow v0)
+
+A **Shadow** is a temporary helper you send to a friend's laptop. Your friend builds one use case for Kairu inside it;
+when it is finished the Shadow comes home carrying that use case, and you install it into Kairu.
+
+```
+you: kairu shadow create        friend: join, build in the Shadow's folder        you: kairu shadow install
+      |                                   |                                              ^
+      v                                   v                                              |
+  invite + 6-digit code  ---->  Shadow on the friend's laptop  --->  home: a branch on GitHub + a report through the Gate
+```
+
+Built per ADR-020, ADR-031, ADR-032, ADR-033 and ADR-038 (the owner's Shadow v0 flow, 12 Nov 2026).
+
+**What a Shadow is allowed, all of it:**
+
+- On the friend's laptop: **one folder of its own** (`Kairu-shadow` in their user folder), which starts empty, and a
+  **temporary key of its own**. It reads and writes nothing else there. It carries nothing of yours: no memory, no files,
+  no keys.
+- Towards your PC: it can **only report** (progress, then one return report). It is never a paired device, so nothing it
+  sends is ever read as a request: it cannot ask Kairu to run, approve or install anything. Its words are data.
+- It **never installs anything by itself**. You do, after testing, with "yes" and your PIN.
+- Your friend has their own **Stop**, and the Shadow stays visible while it runs (a small Kairu Shadow window).
+- When it leaves, its key is deleted on the friend's laptop and forgotten on your PC: nothing more from it is read.
+
+## 1. Create (your PC)
+
+```
+kairu shadow create --for Shruthi --mission "Track my expenses: I say what I spent, it keeps a total" --pack expense-tracker
+```
+
+High: you see what it does, type `yes` and your PIN. Kairu then shows an **invite** (one long line) and a **6-digit code**,
+both valid 15 minutes; the code is never inside the invite, and 5 wrong codes cancel it. Send the invite by chat or email
+and tell the code another way, for example on a call.
+
+| Option | Meaning |
+| --- | --- |
+| `--pack NAME` | the use case's short name (small letters, digits, dashes); also its folder `packs/NAME` and the end of its branch |
+| `--hours N` | its time limit, default **3** (ADR-020), at most 168. Give a build mission more: `--hours 48` |
+| `--repo URL` | where it pushes; default: this project's own GitHub repository |
+
+## 2. Go (your friend's laptop)
+
+Once, with Python 3.12 and git installed, and a GitHub sign-in that may push to the Kairuu repository:
+
+```
+git clone https://github.com/sungjenwoo/Kairuu
+cd Kairuu
+py -3.12 -m pip install pynacl
+```
+
+Then, with what you sent:
+
+```
+py -3.12 -m kairu.shadow join "kairu-shadow:1:..." 123456
+```
+
+The Shadow makes its key, joins, and makes its workspace: `Kairu-shadow\workspace\`, with `MISSION.md` (what to build and
+what "done" means) and the empty pack folder. Its background part starts with a small **Kairu Shadow** window that shows
+the mission and the time left and has a red **STOP the Shadow** button; closing the window only minimizes it.
+
+Nothing else of Kairu runs there: no Guardian, no brain, none of your data. In v0 the Shadow has no AI of its own: your
+friend builds with their own tools (their own Claude, their editor), inside the pack folder.
+
+## 3. Build (your friend)
+
+A use case is a **skill pack**, one small folder:
+
+```
+expense-tracker/
+    pack.json        name, title, description, version, who made it
+    skill.py         def run(text: str) -> str      your words in, Kairu's answer out
+    README.md        what it does and how to use it
+    tests/test_*.py  unittest tests that `import skill`
+```
+
+Rules, checked the same way on both laptops: text files only, no links, small (60 files, 512 KB); Python's standard
+library and the pack's own files only, so installing a pack installs nothing else.
+
+| On the friend's laptop | |
+| --- | --- |
+| `py -3.12 -m kairu.shadow status` | the mission, the time left, what is still missing |
+| `py -3.12 -m kairu.shadow check` | the done check: the pack check and the pack's own tests |
+| `py -3.12 -m kairu.shadow home` | come home (only when the done check passes) |
+| `py -3.12 -m kairu.shadow stop` | the friend's Stop: the Shadow ends now and removes itself; nothing is pushed, the files stay |
+
+While it works, the Shadow sends your PC progress through the Gate: how many files, whether the tests pass, whether it
+is ready. Never file contents. On your PC:
+
+```
+kairu shadow list
+kairu shadow status 1
+kairu shadow recall 1          come back now
+```
+
+## 4. Done check
+
+`home` refuses until: the pack check passes, **every test passes**, the README is written, and no `KAIRU-SHADOW-TODO`
+marker is left. The Shadow does not come home with half a use case.
+
+## 5. Come home
+
+`py -3.12 -m kairu.shadow home`:
+
+1. pushes **only** `packs/NAME` to the repository as a new branch `shadow/ID-NAME` (with the friend's own git sign-in) and
+   opens the pull request if GitHub's `gh` is installed; otherwise it prints the link that opens it. The code travels by
+   GitHub, never through the Gate;
+2. sends your PC its **return report**, signed with its key: the pack's digest (one SHA-256 over all its files), the
+   number of tests that passed, the commit, what the code reaches for, and up to five lessons;
+3. writes the friend a **receipt** next to the folder (`Kairu-shadow-receipt-ID.txt`): exactly what left the laptop, and
+   that nothing else did;
+4. deletes its key and its state and removes its folder. Your PC forgets the key when it reads the report.
+
+It also comes home when you say `kairu shadow recall N`, when its time limit ends, or when the friend presses Stop. Then,
+if the work is not finished, nothing is pushed and the files stay with the friend: they are the friend's own.
+
+## 6. Install (your PC)
+
+```
+kairu shadow status 1          it is home; read the pull request it names
+kairu shadow install 1         "yes" and your PIN
+kairu pack list
+kairu pack run expense-tracker lunch 120 and bus 30
+```
+
+`kairu shadow install` shows who built it, how many tests passed and what its code reaches for (network, other programs,
+files, Windows itself), then asks for "yes" and your PIN. Only then does it fetch the branch, and it installs **only if**:
+
+- the files are **exactly** the ones the Shadow tested and signed for (the digest in its report). A branch someone changed
+  after the Shadow came home is refused;
+- the pack check passes again here;
+- its tests pass again here.
+
+The pack is kept in Kairu's data folder (`data/packs/NAME`), not in the project folder. `kairu pack run` runs its `run(text)`
+in a program of its own, and only while its files are still exactly the ones you installed. In v0 **each run needs "yes"
+and your PIN** (`pack.run` is High): a pack is code a friend wrote. Installing changes no Guardian rule and adds no policy
+action. Merging the pull request is separate and yours; installing does not need it.
+
+## Lessons (comes home smarter, ADR-032)
+
+The friend, or their AI, may note up to five general lessons in `LESSONS.md` in the workspace (lines starting with `- `).
+A line with anything that could be the friend's (a path, a file name, an address, a long number, their name) is dropped on
+their laptop before the Shadow leaves and checked again on your PC. The lessons taken are on the friend's receipt.
+
+```
+kairu shadow lessons
+kairu shadow keep 1            Kairu keeps a lesson only after your yes
+kairu shadow drop 2
+```
+
+A kept lesson is words for you. It never grants a permission or changes a rule. (Feeding kept lessons to the brain comes
+with the rest of Phase H.)
+
+## Tiers
+
+| Action | Tier | |
+| --- | --- | --- |
+| `shadow.create` | High | "yes" and your PIN; your words are kept in the audit log as a hash only |
+| `shadow.install` | High | "yes" and your PIN |
+| `pack.run` | High | "yes" and your PIN, every run (v0) |
+| `shadow.sync`, `shadow.recall`, `shadow.lesson`, `pack.remove` | Low | they only read reports, call a Shadow back, or take something away |
+
+## Honest limits of v0
+
+- **No AI inside the Shadow yet.** ADR-031's "small brain of its own" is not built: the friend brings their own tools. So
+  teach-back and call the master (ADR-033) are not built either.
+- **A window, not a tray icon,** shows the Shadow on the friend's laptop.
+- **The folder fence is the Shadow's own behaviour**: the Shadow program touches only its folder. It does not sandbox the
+  friend's own tools, which run as the friend, on the friend's laptop.
+- **A pack is code.** The pack check and "what it reaches for" are reading aids, not a sandbox. What protects you is: you
+  read the pull request, the digest pins exactly what was tested, and nothing runs without your PIN.
+- **One Shadow per friend's laptop at a time.** Up to 5 out at once.
+- The Shadows page in the workspace still only describes them; `kairu shadow ...` is how you use them for now.
+- A recall waits in the Gate up to 12 hours for a laptop that is off. `kairu shadow recall N --give-up` stops waiting and
+  revokes the key on your PC at once.
+
+## The gate test (about 15 minutes, two laptops, or two folders on one)
+
+To try it alone on your own PC, open a second terminal and set `$env:KAIRU_SHADOW_HOME = "$env:USERPROFILE\Shadow-test"`
+there; that terminal is "the friend".
+
+1. `py -3.12 tools\check_guardian.py`, then restart Guardian (`kairu guardian quit`, `kairu guardian run`).
+2. `kairu shadow create --for Shruthi --mission "Add up the expenses I say" --pack expense-total` (`yes`, PIN).
+3. Friend: `py -3.12 -m kairu.shadow join "INVITE" CODE`. Your terminal says the Shadow is on Shruthi's laptop.
+4. Friend: `py -3.12 -m kairu.shadow home` right away: refused, with the list of what is missing.
+5. Friend: write `skill.py`, the test and the README in the pack folder; `py -3.12 -m kairu.shadow check` passes.
+6. You: `kairu shadow status 1` shows the progress within a few minutes.
+7. Friend: `py -3.12 -m kairu.shadow home`: a branch `shadow/...` on GitHub, a receipt, and the `Kairu-shadow` folder gone.
+8. You: `kairu shadow status 1` says returned. `kairu shadow install 1` with a wrong PIN: refused, nothing installed.
+   Again with the right PIN: installed.
+9. `kairu pack run expense-total lunch 120 and bus 30` (`yes`, PIN): `The total is 150.`
+10. A second Shadow, then `kairu shadow recall 2`: within a minute the friend's Shadow is gone and their files are still there.
+11. A third, and the friend presses **STOP the Shadow** in the window: it ends at once, nothing is pushed.

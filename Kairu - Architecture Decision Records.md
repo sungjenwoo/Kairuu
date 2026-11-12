@@ -52,6 +52,7 @@ superseded by a new one.
 | ADR-035 | D2 as built: how a phone's fingerprint approves its own High request; STOP from the phone | **Accepted** 11 Nov 2026 (the owner merged D2, PR #20) |
 | ADR-037 | D4: a mission from the phone that is an order runs through the task core when Guardian next runs (within 12 hours); plain missions stay requests only | **Accepted** 12 Nov 2026 |
 | ADR-036 | W2 finishes the workspace: files panel and three file skills, voice in the workspace, one shared mic, open the workspace from the bar, Ember Glow | **Accepted** 11 Nov 2026 |
+| ADR-038 | Shadow v0: a Shadow goes to a friend's laptop, the friend builds a use case (a skill pack) in it, it comes home by a GitHub branch and a signed report, and the owner installs it with the PIN | **Accepted** 12 Nov 2026 (the flow); the v0 choices marked "for the owner" are accepted when the owner merges the Shadow v0 pull request |
 
 The full wording of ADR-000 to ADR-011 (19 Oct 2026) is in the appendix. ADR-012's full wording is
 in the live register in Claude Docs; its decision was: The Agency personas as development-time
@@ -536,6 +537,48 @@ Gate up to 12 hours, so a mission sent while the PC is off runs when Guardian ne
 **Unchanged.** A plain-text mission, or one carrying any other action, is still kept as a request only, and its words stay in
 the receiver (test_link_relay.py and test_link_program.py are unchanged). A command still never runs late (5 minutes). The
 order's words never reach the audit log (task.order is private: a hash). No new policy action; Critical stays blocked.
+
+## ADR-038 — Shadow v0: a Shadow that comes home with a use case
+
+**Decision (owner, 12 Nov 2026: "that's good", to the six-step flow, then "START BUILDING THE SHADOW": "You create a Shadow →
+it goes to your friend's laptop and runs in the background → your friend builds a use case inside it → when it's finished,
+the Shadow comes home to your laptop carrying that use case → you install it into Kairu").** Phase H starts with this
+builder flow, ahead of Repo Mode and Guide Mode (ADR-020's order), as in SHADOW.md:
+
+1. **Create** (`kairu shadow create`, High): an invite and a 6-digit code valid 15 minutes, and a mission card (what to
+   build, what done means).
+2. **Go**: the friend joins with the invite and the code. The Shadow has one empty folder and a temporary key of its own,
+   stays visible, and the friend has a Stop.
+3. **Build**: the friend, with their own tools, builds the use case in the Shadow's folder as a **skill pack**
+   (`pack.json`, `skill.py` with `run(text)`, tests, README). Progress goes to the owner's PC as counts only.
+4. **Done check**: it does not come home as finished until the pack check and every test pass and the README is written.
+5. **Come home**: the pack goes to the repository as a branch and a pull request (by GitHub, not the Gate); a signed return
+   report goes through the Gate; the Shadow deletes its key and removes itself.
+6. **Install** (`kairu shadow install`, High): the owner tests, then "yes" and the PIN. A Shadow never installs anything.
+
+**How this fits the earlier decisions.** ADR-020's "Kairu brings back only a report, never the friend's code" was about
+helping with a friend's own project. Here the friend builds a part *for Kairu* and sends it on purpose, by their own push;
+the Shadow still copies nothing else from the laptop and says so on the friend's receipt (ADR-033). ADR-031 (own empty
+workspace, nothing of the owner's, a temporary key that ends on return) and ADR-032 (lessons: general know-how, checked on
+both sides, kept only after the owner's yes) hold as written.
+
+**Safety, as built.** A Shadow is never a paired device and no message from one reaches Guardian as a request; its words are
+cut to fixed fields. An install takes only files with the digest the Shadow signed, re-checked and re-tested on the PC, into
+the data folder; it changes no Guardian rule and adds no policy action. Critical stays blocked everywhere.
+
+**For the owner (chosen for v0, change any by saying so):**
+
+- `pack.run` is **High**: every run of an installed pack needs "yes" and the PIN. Safest first; a pack could later get a
+  lower tier of its own through `policy.yaml`, which only the owner edits.
+- The time limit stays ADR-020's **3 hours** by default; `--hours` gives a build mission more (at most 168).
+- A pack is the **standard library only**, text files, at most 60 files and 512 KB.
+- Not in v0, still Phase H: the Shadow's own small brain (ADR-031), teach-back and call the master (ADR-033), a tray icon
+  (v0 shows a small window), the workspace's Shadows page, Repo Mode and Guide Mode, kept lessons reaching the brain.
+
+**Consequences.** New: `kairu/shadow/`, SHADOW.md, seven policy actions (`shadow.create`, `shadow.install`, `pack.run` High;
+`shadow.sync`, `shadow.recall`, `shadow.lesson`, `pack.remove` Low). No new dependency: the Shadow uses PyNaCl, as the Link
+does. The plan document is not re-issued in this change: Plan v2.0's Phase H row and section 4c read with this ADR until the
+owner asks for a v2.1.
 
 ---
 
