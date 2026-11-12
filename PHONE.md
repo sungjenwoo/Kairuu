@@ -126,6 +126,28 @@ the PC as before. Still to come in D5: free cloud AI with the privacy filter on 
 **Gate test (this part):** put the phone in airplane mode and ask "what time is it?", "battery" and "what can you do?": three
 answers at once. "open Notepad" in airplane mode: "Not sent…" (it needs the Gate).
 
+## D7, first part: skills on the phone itself
+
+With **Now** picked, these happen on the phone, not the PC. Each one only opens an app with the work ready: Kairu never
+sends a message or makes a call by itself, **you** press Send or Call. So the app asks for no SMS, call or contacts
+permission; the only new one is the clock's alarm permission, which Android grants at install with no prompt.
+
+| Say or type | What happens |
+| --- | --- |
+| `open WhatsApp`, `open Instagram`, `open the camera`, `open Maps`, `open Play Store` | it opens on the phone |
+| `open YouTube on my phone` (also Chrome, Gmail, Spotify, Settings) | the PC has these too, so only "on my phone" opens them here; `open YouTube` goes to the PC |
+| `call 98765 43210` | the dialer opens with the number; you press Call |
+| `text 9876543210 I'll be late` | Messages opens with the text; you press Send |
+| `WhatsApp: I'll be late` | WhatsApp opens with the text; you pick the chat and press Send |
+| `set an alarm for 6:30 am`, `remind me at 5 pm to call Mom`, `remind me to drink water at 9:15 pm` | the clock app sets the alarm |
+| `remind me in 10 minutes to check the rice`, `set a timer for 90 seconds` | the clock app starts a timer |
+
+"call Mom" (by name) says it comes later: it needs the contacts permission. Still to come in D7: reading SMS, sending to a
+new number with the fingerprint, calls by voice.
+
+**Gate test (this part):** each line of the table once: the right app opens with the work ready, and nothing is sent or
+called until you press the button. `open Notepad` still goes to the PC.
+
 ## Gate test D4 (from the App Master Plan: a mission waits while the PC is off and runs when it's on)
 
 1. Update the app (`kairu phone install`). Under the box: **Now** and **Mission (waits for PC)**.

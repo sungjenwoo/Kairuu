@@ -36,9 +36,10 @@ object Rules {
                 else -> "Your phone's battery is at ${facts.batteryPercent}%" +
                     (if (facts.charging == true) ", charging." else ".")
             }
-            HELP.matches(words) -> "I'm Kairu, Saitej's assistant. Here on the phone I tell you the time, the date and the " +
-                "battery myself. Everything else goes to Kairu on your PC: orders like \"open Notepad\", questions, and " +
-                "missions that wait for the PC. Stop halts everything on the PC."
+            HELP.matches(words) -> "I'm Kairu, Saitej's assistant. On the phone I tell you the time, the date and the " +
+                "battery, open WhatsApp, the camera or Maps, get a call, text or WhatsApp message ready for you to send, and " +
+                "set alarms, reminders and timers. Everything else goes to Kairu on your PC: orders like \"open Notepad\", " +
+                "questions, and missions that wait for the PC. Stop halts everything on the PC."
             LINK.matches(words) -> when {
                 !facts.paired -> "This phone isn't paired with a PC yet."
                 facts.gate == "Listening" -> "The phone is connected to the Gate. Send \"status\" to hear from the PC itself."

@@ -104,6 +104,11 @@ class Session(context: Context) {
             add(ChatLine("kairu", said, now()))
             return null
         }
+        if (!mission) com.kairu.phone.brain.PhoneSkill.parse(words)?.let { skill ->  // D7: a skill on the phone itself
+            add(ChatLine("you", words, now()))
+            add(ChatLine("kairu", onPhone(skill), now()))
+            return null
+        }
         return withContext(Dispatchers.IO) {
             try {
                 // D3: anything but "status" is an order for the PC's task core, which also answers questions
@@ -123,6 +128,49 @@ class Session(context: Context) {
             } catch (error: RelayError) {
                 "Not sent: ${error.message}."
             }
+        }
+    }
+
+    /** D7: start the app that does it, with the work ready; the owner presses Send or Call. What to tell the owner. */
+    private fun onPhone(skill: com.kairu.phone.brain.PhoneSkill): String {
+        val (intent, said) = when (skill) {
+            is com.kairu.phone.brain.PhoneSkill.Say -> return skill.text
+            is com.kairu.phone.brain.PhoneSkill.OpenApp -> (app.packageManager.getLaunchIntentForPackage(skill.pkg)
+                ?: return "${skill.label} isn't on this phone.") to "Opened ${skill.label}."
+            is com.kairu.phone.brain.PhoneSkill.Camera ->
+                android.content.Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA) to "Opened the camera."
+            is com.kairu.phone.brain.PhoneSkill.Settings ->
+                android.content.Intent(android.provider.Settings.ACTION_SETTINGS) to "Opened Settings."
+            is com.kairu.phone.brain.PhoneSkill.Dial ->
+                android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:${skill.number}")) to
+                    "The number is ready in your dialer. Press Call if it's right."
+            is com.kairu.phone.brain.PhoneSkill.Sms ->
+                android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:${skill.number}"))
+                    .putExtra("sms_body", skill.text) to "Your message is ready in Messages. Press Send if it's right."
+            is com.kairu.phone.brain.PhoneSkill.WhatsApp ->
+                android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(android.content.Intent.EXTRA_TEXT, skill.text).setPackage("com.whatsapp") to
+                    "Your text is ready in WhatsApp. Pick the chat, then press Send."
+            is com.kairu.phone.brain.PhoneSkill.Alarm ->
+                android.content.Intent(android.provider.AlarmClock.ACTION_SET_ALARM)
+                    .putExtra(android.provider.AlarmClock.EXTRA_HOUR, skill.hour)
+                    .putExtra(android.provider.AlarmClock.EXTRA_MINUTES, skill.minute)
+                    .putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, skill.label) to
+                    "Alarm set for ${"%d:%02d".format(skill.hour, skill.minute)}${if (skill.label != "Kairu") ": ${skill.label}" else ""}."
+            is com.kairu.phone.brain.PhoneSkill.Timer ->
+                android.content.Intent(android.provider.AlarmClock.ACTION_SET_TIMER)
+                    .putExtra(android.provider.AlarmClock.EXTRA_LENGTH, skill.seconds)
+                    .putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, skill.label) to
+                    "Timer set for ${if (skill.seconds % 60 == 0) "${skill.seconds / 60} min" else "${skill.seconds} s"}" +
+                    (if (skill.label != "Kairu") ": ${skill.label}." else ".")
+        }
+        return try {
+            app.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            said
+        } catch (error: android.content.ActivityNotFoundException) {
+            "No app on this phone can do that."
+        } catch (error: SecurityException) {
+            "Android didn't allow that."
         }
     }
 
