@@ -34,7 +34,7 @@ class Session(context: Context) {
     private fun add(line: ChatLine) {
         store.addChat(line)
         lines.add(line)
-        if (speakNext && line.who == "kairu") {  // D6: after a spoken order, the answer is spoken (Android's own voice)
+        if (speakNext && line.who == "kairu" && contactsAsk.value == null) {  // D6: after a spoken order, the answer is spoken
             speakNext = false
             speak(line.text)
         }
@@ -60,10 +60,24 @@ class Session(context: Context) {
         }
     }
 
+    /** D6: goes up by one each time a spoken answer has finished, so the chat screen can listen again (talk in a loop). */
+    val spoken = mutableStateOf(0)
+
     private fun speak(text: String) {
         val short = text.take(300)  // Tenmin: the answer first, and short
         if (!ready) { pending = short; return }
+        voice?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+            override fun onStart(id: String?) {}
+            override fun onDone(id: String?) { android.os.Handler(android.os.Looper.getMainLooper()).post { spoken.value += 1 } }
+            @Deprecated("Deprecated in Java") override fun onError(id: String?) {}
+        })
         voice?.speak(short, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "kairu")
+    }
+
+    /** "You're welcome", spoken, at the end of a spoken conversation; the mic is not opened again. */
+    fun sayBye() {
+        add(ChatLine("you", "thank you", now()))
+        add(ChatLine("kairu", "You're welcome.", now()))  // spoken by add(), as the answer to "thank you"
     }
 
     fun close() {
@@ -166,10 +180,73 @@ class Session(context: Context) {
         }
     }
 
+    /** D7: a skill that needs a contact's number waits here while Android asks for the Contacts permission. */
+    val contactsAsk = mutableStateOf<com.kairu.phone.brain.PhoneSkill?>(null)
+
+    /** After the owner answered Android's Contacts question: run the waiting skill, or say why not. */
+    fun contactsAnswered(granted: Boolean) {
+        val skill = contactsAsk.value ?: return
+        contactsAsk.value = null
+        add(ChatLine("kairu", if (granted) onPhone(skill) else "Without Contacts I can't find names. Say the number instead.", now()))
+    }
+
+    /** One contact's number by (part of) their name, from the phone's own contacts; or what to say instead. */
+    private fun numberOf(name: String): Pair<String?, String> {
+        val found = LinkedHashMap<String, String>()  // contact name -> first number
+        app.contentResolver.query(
+            android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            arrayOf(android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER),
+            "${android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?", arrayOf("%$name%"), null,
+        )?.use { rows ->
+            while (rows.moveToNext() && found.size <= 5) {
+                val who = rows.getString(0) ?: continue
+                val number = rows.getString(1) ?: continue
+                found.putIfAbsent(who, number)
+            }
+        }
+        val exact = found.keys.filter { it.equals(name, ignoreCase = true) }
+        return when {
+            found.isEmpty() -> null to "I couldn't find \"$name\" in your contacts."
+            exact.size == 1 -> found.getValue(exact[0]) to exact[0]
+            found.size == 1 -> found.values.first() to found.keys.first()
+            else -> null to "I found ${found.keys.take(5).joinToString(", ")}. Say the full name."
+        }
+    }
+
     /** D7: start the app that does it, with the work ready; the owner presses Send or Call. What to tell the owner. */
     private fun onPhone(skill: com.kairu.phone.brain.PhoneSkill): String {
+        val named = skill is com.kairu.phone.brain.PhoneSkill.CallName || skill is com.kairu.phone.brain.PhoneSkill.SmsName ||
+            skill is com.kairu.phone.brain.PhoneSkill.WhatsAppName
+        if (named && app.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            contactsAsk.value = skill  // the chat screen asks Android, then contactsAnswered() runs it
+            return "To find names I need to read your contacts. Allow it on the next screen (asked once)."
+        }
+        if (named) {
+            val name = when (skill) {
+                is com.kairu.phone.brain.PhoneSkill.CallName -> skill.name
+                is com.kairu.phone.brain.PhoneSkill.SmsName -> skill.name
+                is com.kairu.phone.brain.PhoneSkill.WhatsAppName -> skill.name
+                else -> ""
+            }
+            val (number, who) = numberOf(name)
+            number ?: return who
+            val ready = when (skill) {
+                is com.kairu.phone.brain.PhoneSkill.CallName -> com.kairu.phone.brain.PhoneSkill.Dial(number)
+                is com.kairu.phone.brain.PhoneSkill.SmsName -> com.kairu.phone.brain.PhoneSkill.Sms(number, skill.text)
+                is com.kairu.phone.brain.PhoneSkill.WhatsAppName ->
+                    com.kairu.phone.brain.PhoneSkill.WhatsAppTo(com.kairu.phone.brain.PhoneSkill.international(number), skill.text)
+                else -> return "?"
+            }
+            return "$who: " + onPhone(ready)
+        }
         val (intent, said) = when (skill) {
             is com.kairu.phone.brain.PhoneSkill.Say -> return skill.text
+            is com.kairu.phone.brain.PhoneSkill.CallName, is com.kairu.phone.brain.PhoneSkill.SmsName,
+            is com.kairu.phone.brain.PhoneSkill.WhatsAppName -> return "?"
+            is com.kairu.phone.brain.PhoneSkill.WhatsAppTo ->
+                android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse("https://wa.me/${skill.number}?text=${android.net.Uri.encode(skill.text)}"))
+                    .setPackage("com.whatsapp") to "Your text is ready in that WhatsApp chat. Press Send if it's right."
             is com.kairu.phone.brain.PhoneSkill.OpenApp -> (app.packageManager.getLaunchIntentForPackage(skill.pkg)
                 ?: return "${skill.label} isn't on this phone.") to "Opened ${skill.label}."
             is com.kairu.phone.brain.PhoneSkill.Camera ->

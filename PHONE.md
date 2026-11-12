@@ -130,20 +130,23 @@ answers at once. "open Notepad" in airplane mode: "Not sent…" (it needs the Ga
 
 With **Now** picked, these happen on the phone, not the PC. Each one only opens an app with the work ready: Kairu never
 sends a message or makes a call by itself, **you** press Send or Call. So the app asks for no SMS, call or contacts
-permission; the only new one is the clock's alarm permission, which Android grants at install with no prompt.
+or call permission. The clock's alarm permission is granted at install with no prompt. **Contacts** is asked once, the first
+time you use a name ("call Mom"): the app only reads names and numbers, on the phone.
 
 | Say or type | What happens |
 | --- | --- |
 | `open WhatsApp`, `open Instagram`, `open the camera`, `open Maps`, `open Play Store` | it opens on the phone |
 | `open YouTube on my phone` (also Chrome, Gmail, Spotify, Settings) | the PC has these too, so only "on my phone" opens them here; `open YouTube` goes to the PC |
-| `call 98765 43210` | the dialer opens with the number; you press Call |
+| `call 98765 43210`, `call Mom` | the dialer opens with the number; you press Call |
+| `text Rahul I'll be late`, `message Rahul Sharma saying Reached` | Messages opens to Rahul with the text; you press Send |
+| `WhatsApp Rahul saying Meet at 5` | WhatsApp opens Rahul's chat with the text; you press Send |
 | `text 9876543210 I'll be late` | Messages opens with the text; you press Send |
 | `WhatsApp: I'll be late` | WhatsApp opens with the text; you pick the chat and press Send |
 | `set an alarm for 6:30 am`, `remind me at 5 pm to call Mom`, `remind me to drink water at 9:15 pm` | the clock app sets the alarm |
 | `remind me in 10 minutes to check the rice`, `set a timer for 90 seconds` | the clock app starts a timer |
 
-"call Mom" (by name) says it comes later: it needs the contacts permission. Still to come in D7: reading SMS, sending to a
-new number with the fingerprint, calls by voice.
+Two people match a name ("Rahul")? Kairu lists them and asks for the full name. Not in D7 now: reading SMS (Android blocks it
+for apps installed outside the Play Store).
 
 **Gate test (this part):** each line of the table once: the right app opens with the work ready, and nothing is sent or
 called until you press the button. `open Notepad` still goes to the PC.
@@ -153,18 +156,20 @@ called until you press the button. `open Notepad` still goes to the PC.
 Tap **🎤** next to the box and speak. Android's own speech screen listens, **offline only** (the app asks Android for its
 offline recognizer, so no sound leaves the phone), and what it heard is sent exactly like typed words: phone skills and the
 phone's own answers stay on the phone, everything else goes to the PC with **Now** or **Mission** as picked. After a spoken
-order (with **Now**), Kairu speaks its next answer with Android's voice, short. The app asks for **no microphone permission**:
+order (with **Now**), Kairu speaks its answer with Android's voice, short, and then **listens again**, so you can keep
+talking; **"thank you"** ends it ("You're welcome"), and so do silence and closing the speech screen. The app asks for **no microphone permission**:
 Android's speech screen holds the mic, and only while it's open, after your tap. A spoken "yes" or PIN is only words, never an
 approval: approvals are the card's buttons and your fingerprint, or the PIN typed at the PC. Nothing is recorded or kept.
 
 **One-time setting** if it says "Didn't catch that" every time: Settings → Google → Voice (or "Speech") → Offline speech
 recognition → download **English (India)**.
 
-Still to come in D6: the floating bar, live words while you talk, "Kairu" to wake it, "thank you" to end.
+Still to come in D6: the floating bar, live words while you talk, and "Kairu" to wake it (they need an always-on model).
 
 **Gate test (this part):** tap 🎤, say "set a timer for 1 minute": the clock app starts a timer and Kairu says so aloud. Tap
 🎤, say "how much RAM is free?": the PC answers, and the phone speaks it. In airplane mode, tap 🎤 and say "what time is it?":
-it still works (offline).
+it still works (offline). Tap 🎤, say "open WhatsApp", then (when it listens again) "thank you": it says "You're welcome" and
+stops listening.
 
 ## Gate test D4 (from the App Master Plan: a mission waits while the PC is off and runs when it's on)
 

@@ -283,6 +283,7 @@ fun ChatScreen(session: Session) {
     var text by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     var mission by remember { mutableStateOf(false) }
+    var talking by remember { mutableStateOf(false) }  // D6: a spoken conversation is going on
     var menu by remember { mutableStateOf(false) }
     var askStop by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -318,13 +319,50 @@ fun ChatScreen(session: Session) {
     // Kairu speaks its next answer. A spoken "yes" or PIN is only words: approvals are the card's buttons and fingerprint.
     val listen = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { result ->
         val heard = result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (result.resultCode == android.app.Activity.RESULT_OK && !heard.isNullOrBlank()) {
+        if (result.resultCode == android.app.Activity.RESULT_OK && !heard.isNullOrBlank() &&
+            com.kairu.phone.brain.PhoneSkill.endsTalk(heard)) {
+            talking = false  // "thank you": the conversation ends, and the mic stays closed
+            session.speakNextAnswer()
+            session.sayBye()
+        } else if (result.resultCode == android.app.Activity.RESULT_OK && !heard.isNullOrBlank()) {
             if (!mission) session.speakNextAnswer()  // a mission's answer may come hours later: shown, not spoken
             problem = null
             scope.launch { session.send(heard, mission)?.let { problem = it } }
+        } else if (talking && result.resultCode != android.app.Activity.RESULT_OK) {
+            talking = false  // silence, or the owner closed the speech screen: the conversation ends quietly
         } else if (result.resultCode == android.app.Activity.RESULT_OK || result.data != null) {
+            talking = false
             problem = "Didn't catch that. If it keeps happening, turn on offline speech: Settings → Google → Voice → Offline speech recognition → English (India)."
         }
+    }
+
+    fun startListening() {
+        problem = null
+        try {
+            listen.launch(android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+                .putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT,
+                    if (mission) "A mission for Kairu" else if (talking) "Go on (say \"thank you\" to end)" else "Talk to Kairu"))
+        } catch (error: android.content.ActivityNotFoundException) {
+            talking = false
+            problem = "This phone has no speech recognition to use."
+        }
+    }
+
+    // D6: talk in a loop. The owner's tap starts it; after each spoken answer the speech screen opens again, until "thank
+    // you", silence or closing it. Only Android's speech screen ever holds the mic, and only while it shows.
+    LaunchedEffect(session.spoken.value) {
+        if (talking && session.spoken.value > 0) startListening()
+    }
+
+    // D7: a call, text or WhatsApp by name asks Android for the Contacts permission once, then runs
+    val askContacts = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+        session.contactsAnswered(granted)
+    }
+    LaunchedEffect(session.contactsAsk.value) {
+        if (session.contactsAsk.value != null) askContacts.launch(android.Manifest.permission.READ_CONTACTS)
     }
 
     fun send(words: String, asMission: Boolean = false) {
@@ -485,16 +523,8 @@ fun ChatScreen(session: Session) {
             Spacer(modifier = Modifier.width(6.dp))
             OutlinedButton(
                 onClick = {
-                    problem = null
-                    try {
-                        listen.launch(android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
-                            .putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, if (mission) "A mission for Kairu" else "Talk to Kairu"))
-                    } catch (error: android.content.ActivityNotFoundException) {
-                        problem = "This phone has no speech recognition to use."
-                    }
+                    talking = !mission  // a conversation with Now; a mission is one spoken order
+                    startListening()
                 },
                 shape = CircleShape,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),

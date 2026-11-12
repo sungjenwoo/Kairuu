@@ -15,6 +15,10 @@ sealed class PhoneSkill {
     data class Dial(val number: String) : PhoneSkill()
     data class Sms(val number: String, val text: String) : PhoneSkill()
     data class WhatsApp(val text: String) : PhoneSkill()
+    data class WhatsAppTo(val number: String, val text: String) : PhoneSkill()  // a chat with this number, text ready
+    data class CallName(val name: String) : PhoneSkill()  // a contact by name: found on the phone (READ_CONTACTS)
+    data class SmsName(val name: String, val text: String) : PhoneSkill()
+    data class WhatsAppName(val name: String, val text: String) : PhoneSkill()
     data class Alarm(val hour: Int, val minute: Int, val label: String) : PhoneSkill()
     data class Timer(val seconds: Int, val label: String) : PhoneSkill()
     data class Say(val text: String) : PhoneSkill()  // understood, but not something the phone can do yet
@@ -42,6 +46,10 @@ sealed class PhoneSkill {
         private val OPEN = Regex("""^(open|launch|start) (.+)$""")
         private val CALL = Regex("""^(call|dial) (.+)$""")
         private val SMS = Regex("""^(text|sms|message) $NUMBER(?:\s+(?:saying|that|:))?\s*:?\s+(.+)$""")
+        private val NAME = """([a-z][a-z.']*(?: [a-z][a-z.']*)?)"""
+        private val SMS_NAME = Regex("""^(?:text|sms|message) $NAME\s*(?:saying|that|:)\s+(.+)$""")
+        private val SMS_NAME_SHORT = Regex("""^(?:text|sms|message) ([a-z][a-z.']*) (.+)$""")
+        private val WHATSAPP_NAME = Regex("""^whatsapp $NAME\s*(?:saying|that|:)\s+(.+)$""")
         private val WHATSAPP = Regex("""^(?:send |message )?(?:on |a )?whatsapp(?: message)?\s*:?\s+(?:saying |that )?(.+)$""")
         private val TIME = """(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?"""
         private val ALARM = Regex("""^(?:set (?:an |the |a )?alarm|wake me up)(?: for| at)? $TIME$""")
@@ -69,11 +77,21 @@ sealed class PhoneSkill {
             SMS.matchEntire(words)?.let { found ->
                 return Sms(digits(found.groupValues[2]), tail(original, found.groupValues[3]))
             }
+            SMS_NAME.matchEntire(words)?.let { found -> return SmsName(found.groupValues[1], tail(original, found.groupValues[2])) }
+            SMS_NAME_SHORT.matchEntire(words)?.let { found ->
+                return SmsName(found.groupValues[1], tail(original, found.groupValues[2]))
+            }
+            WHATSAPP_NAME.matchEntire(words)?.let { found ->
+                return WhatsAppName(found.groupValues[1], tail(original, found.groupValues[2]))
+            }
             WHATSAPP.matchEntire(words)?.let { found -> return WhatsApp(tail(original, found.groupValues[1])) }
             CALL.matchEntire(words)?.let { found ->
                 val who = found.groupValues[2]
-                return if (Regex("^$NUMBER$").matches(who)) Dial(digits(who))
-                else Say("Calling by name comes later (it needs your contacts). Say the number, like \"call 98xxxxxxxx\".")
+                return when {
+                    Regex("^$NUMBER$").matches(who) -> Dial(digits(who))
+                    Regex("^$NAME$").matches(who) -> CallName(who)
+                    else -> Say("Say a name or a number, like \"call Mom\" or \"call 98xxxxxxxx\".")
+                }
             }
             ALARM.matchEntire(words)?.let { found ->
                 return clock(found.groupValues[1], found.groupValues[2], found.groupValues[3])?.let { (h, m) -> Alarm(h, m, "Kairu") }
@@ -100,6 +118,21 @@ sealed class PhoneSkill {
         }
 
         private fun digits(number: String) = number.filter { it.isDigit() || it == '+' }
+
+        /** A number as WhatsApp's link wants it: country code and digits only (a 10-digit number is taken as India's). */
+        fun international(number: String): String {
+            val plain = number.filter { it.isDigit() }
+            return when {
+                number.trim().startsWith("+") -> plain
+                plain.length == 10 -> "91$plain"
+                plain.length == 11 && plain.startsWith("0") -> "91${plain.drop(1)}"
+                else -> plain
+            }
+        }
+
+        /** "thank you" and the like: the end of a spoken conversation (D6). */
+        fun endsTalk(text: String): Boolean = Regex("""^(kairu,?\s+)?(thank you|thanks|thank you kairu|thanks kairu|stop listening|that's all|bye|goodbye)[.!]?$""")
+            .matches(text.trim().lowercase(Locale.ROOT))
 
         /** Hour and minute (24-hour) from "6", "6:30", "6 pm", "18:30"; null if it is not a time. */
         fun clock(hourText: String, minuteText: String, half: String): Pair<Int, Int>? {

@@ -8,6 +8,9 @@
     <!-- D7: alarms, reminders and timers are set in the clock app. A normal permission: Android grants it at install, with
          no prompt. No SMS, call or contacts permission: messages and calls open ready, and the owner presses Send or Call. -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- D7: "call Mom", "text Rahul …": a contact's number by name. Android asks the owner the first time a name is used;
+         the app only reads names and numbers, never changes a contact, and nothing leaves the phone. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
 
     <!-- D7: the apps "open X" may open on the phone, and the apps that take a call, a message or an alarm (Android 11+ only
          lets an app see the apps it names here). -->
