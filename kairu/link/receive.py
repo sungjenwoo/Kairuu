@@ -7,11 +7,12 @@ paired, and a stop ends it with every other action. It:
   2. checks each message (kairu/link/message.py), remembering its nonce before anything else, so a
      message is handled at most once, even if this program is stopped half-way;
   3. tells Guardian, with the `link` request, only: which device, the message type, the message's
-     hash and, for a command, the action and its details, for a question (ask, Phase B) its words;
+     hash and, for a command, the action and its details, for a question (ask, Phase B) its words,
+     for a mission that is an order for the task core (D4: {"action": "task.order", ...}) that order;
      or that the message was refused, and why.
 Guardian decides. This program never runs an action and never sends anything: replies go out as
 Guardian's own link.send actions. A message's words never reach Guardian's audit log, and the text of
-a mission, doubt or report never leaves this program: messages are data, never orders to Kairu. A
+any other mission, doubt or report never leaves this program: messages are data, never orders to Kairu. A
 question's words go to Guardian only to be handed to the brain (brain.ask, kept in the log as a hash).
 
 It ends by itself (exit code 0) when no device is paired. When the relay cannot be reached or says
@@ -42,6 +43,9 @@ def main(data_dir: str, relay: str) -> None:
 
 def log(text: str) -> None:
     print(f"link.receive: {text}", file=sys.stderr, flush=True)
+
+
+ORDER = "task.order"  # D4: the only action a mission may carry
 
 
 def parse_command(body: str) -> tuple[str, dict] | None:
@@ -154,6 +158,10 @@ class Receiver:
             if command is None:
                 request["problem"] = "malformed"
             else:
+                request["action"], request["details"] = command
+        elif message.type == "mission":  # D4: a mission that is an order goes to Guardian like the phone's order; any
+            command = parse_command(message.body)  # other mission's words stay here, kept as a request only
+            if command is not None and command[0] == ORDER:
                 request["action"], request["details"] = command
         elif message.type == "ask":
             question = message.body.strip()

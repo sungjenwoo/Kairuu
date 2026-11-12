@@ -277,6 +277,7 @@ fun PairScreen(session: Session, version: String) {
 fun ChatScreen(session: Session) {
     var text by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
+    var mission by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var askStop by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -307,10 +308,10 @@ fun ChatScreen(session: Session) {
         if (count > 0) listState.animateScrollToItem(count - 1)
     }
 
-    fun send(words: String) {
+    fun send(words: String, asMission: Boolean = false) {
         problem = null
         scope.launch {
-            val failed = session.send(words)
+            val failed = session.send(words, asMission)
             if (failed == null) text = "" else problem = failed
         }
     }
@@ -432,6 +433,21 @@ fun ChatScreen(session: Session) {
             }
         }
         problem?.let { Text(it, color = KairuColors.Red, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 18.dp)) }
+        // D4: "Now" runs at once (the PC must be on); "Mission" waits for the PC, up to 12 hours
+        Row(modifier = Modifier.padding(start = 16.dp, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(false to "Now", true to "Mission (waits for PC)").forEach { (isMission, label) ->
+                val on = mission == isMission
+                Text(
+                    label,
+                    color = if (on) KairuColors.Background else KairuColors.Muted,
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .background(if (on) KairuColors.Text else KairuColors.Surface, RoundedCornerShape(50))
+                        .clickable { mission = isMission }
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                )
+            }
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -441,7 +457,7 @@ fun ChatScreen(session: Session) {
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it; problem = null },
-                placeholder = { Text("Tell Kairu what to do on your PC…", color = KairuColors.Muted) },
+                placeholder = { Text(if (mission) "A mission for your PC, for when it's on…" else "Tell Kairu what to do on your PC…", color = KairuColors.Muted) },
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(22.dp),
                 maxLines = 4,
@@ -449,7 +465,7 @@ fun ChatScreen(session: Session) {
             )
             Spacer(modifier = Modifier.width(8.dp))
             Button(
-                onClick = { send(text) },
+                onClick = { send(text, mission) },
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = KairuColors.Text, contentColor = KairuColors.Background),
             ) { Text("↑", fontSize = 18.sp) }

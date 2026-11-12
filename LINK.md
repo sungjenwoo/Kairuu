@@ -235,7 +235,9 @@ The 5-minute rule is kept like this, so that waiting in the queue never lets a c
 - a **command, status or call request** must also be at most 5 minutes old **when the PC reads it**.
   One that waited longer is refused as too old, and the phone is told to send it again;
 - a **mission, doubt or report** may wait in the Gate up to 12 hours. In Phase C it is only
-  acknowledged ("kept as a request only"); missions run from Phase I.
+  acknowledged ("kept as a request only"). From D4 (PHONE.md, ADR-037), a mission that is an order for the task
+  core (`{"action": "task.order", ...}`) runs when Guardian next runs, each step decided by Guardian; any other
+  mission is still only acknowledged.
 
 The Gate's time is not signed, so a dishonest relay could hold a mission back for up to 12 hours (it
 still could not read, change or forge it); it can never hold back a command.
@@ -281,7 +283,7 @@ The timings through the real ntfy.sh come from the gate test above.
   old phone at home) exists (Plan v1.5, ADR-025): a sleeping or switched-off PC cannot read the Gate,
   and waking it needs a device on the home network. Until then Mission Mode keeps the PC awake while it
   charges, and messages wait in the queue.
-- **Missions** are acknowledged only: Mission Cards come with Phase B, missions with Phase I.
+- **Missions** are acknowledged only, except an order sent as a mission from the phone app (D4, PHONE.md).
 - **Heat:** this PC gives no temperature (above); the CPU cap is a stand-in, not a measurement.
 - **Modern Standby:** whether this PC stays reachable with the lid closed is what the gate test shows.
 - **The Gate's time** is not signed (above). **ntfy.sh's limits** can change; `https://ntfy.sh/v1/account`
