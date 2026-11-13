@@ -492,3 +492,18 @@ def test_the_background_part_sends_progress_and_ends_when_called_back(owner, fri
     assert ended == [0] and not (friend / "shadow.key").exists()
     record = owner.sync()
     assert record["state"] == "returned" and record["report"]["why"] == "the owner called it back"  # it was finished
+
+
+def test_the_background_part_starts_whatever_folder_the_friend_joined_from(owner, friend, tmp_path, monkeypatch):
+    """It runs as a program of its own: it must find Kairu even when the terminal was in another folder."""
+    shadow = owner.send(friend)
+    elsewhere = tmp_path / "Downloads"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    monkeypatch.setattr(agent, "POLL_SECONDS", 60)
+    assert agent.start_background(friend, window=False)
+    wait_for(lambda: agent.running(friend), timeout=30, every=0.3)
+    manager.recall(str(owner.data), owner.relay.url, 1.0)
+    shadow.state["recalled"] = True  # the background part reads the Gate once a minute; end it here instead of waiting
+    shadow.come_home("recalled")
+    assert not (friend / "shadow.key").exists() and owner.sync()["state"] == "unfinished"

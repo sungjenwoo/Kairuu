@@ -53,7 +53,7 @@ def _number(value: float, what: str = "a Shadow's number") -> int:
 def _git(*arguments, cwd=None, seconds: float = 120) -> subprocess.CompletedProcess:
     """git, with a list of arguments (no shell), never waiting for a typed password."""
     return subprocess.run(["git", *arguments], cwd=cwd, capture_output=True, text=True, timeout=seconds, errors="replace",
-                          stdin=subprocess.DEVNULL, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+                          stdin=subprocess.DEVNULL, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, **packs.HIDDEN)
 
 
 def repo_address(given: str = "") -> str:

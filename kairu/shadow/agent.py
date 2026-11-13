@@ -111,7 +111,7 @@ def home_folder() -> Path:
 
 def _git(*arguments, cwd=None, seconds: float = 180) -> subprocess.CompletedProcess:
     return subprocess.run(["git", *arguments], cwd=cwd, capture_output=True, text=True, timeout=seconds, errors="replace",
-                          stdin=subprocess.DEVNULL, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+                          stdin=subprocess.DEVNULL, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, **packs.HIDDEN)
 
 
 class Shadow:
@@ -420,7 +420,8 @@ class Shadow:
                      f"Shadow pack {state['pack']} (from {state['friend']})", "--body",
                      f"A use case built in Shadow {state['shadow']}: {state['mission']}\n\nIt adds only packs/{state['pack']}. "
                      "The owner installs it with `kairu shadow install` after testing (\"yes\" and the PIN)."],
-                    cwd=clone, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL, errors="replace")
+                    cwd=clone, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL, errors="replace",
+                    **packs.HIDDEN)
                 if made.returncode == 0 and made.stdout.strip().startswith("https://"):
                     return made.stdout.strip().splitlines()[-1]
             except (OSError, subprocess.TimeoutExpired):
@@ -488,14 +489,16 @@ def running(base: Path) -> bool:
         return False
 
 
-def start_background(base: Path) -> bool:
-    """Start `run --window` as a program of its own that outlives this terminal."""
+def start_background(base: Path, window: bool = True) -> bool:
+    """Start `run --window` as a program of its own that outlives this terminal. (Tests pass window=False.)"""
     python = sys.executable
     if sys.platform == "win32" and Path(python).with_name("pythonw.exe").exists():
         python = str(Path(python).with_name("pythonw.exe"))
-    argv = [python, "-m", "kairu.shadow", "run", "--window"]
-    common = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                  env={**os.environ, "KAIRU_SHADOW_HOME": str(base)})
+    argv = [python, "-m", "kairu.shadow", "run"] + (["--window"] if window else [])
+    project = Path(__file__).resolve().parents[2]  # the folder that holds kairu/, so `-m kairu.shadow` is found from anywhere
+    common = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=str(project),
+                  env={**os.environ, "KAIRU_SHADOW_HOME": str(base.resolve()),
+                       "PYTHONPATH": os.pathsep.join(filter(None, (str(project), os.environ.get("PYTHONPATH"))))})
     try:
         if sys.platform == "win32":
             subprocess.Popen(argv, creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP, **common)

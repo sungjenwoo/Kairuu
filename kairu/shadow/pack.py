@@ -50,6 +50,10 @@ USES = {  # a module a pack imports -> what that lets its code reach
     "Windows itself": ("ctypes", "winreg", "msvcrt", "_winapi", "signal"),
 }
 
+# Guardian and the Shadow's background part run with no console: on Windows, a console program they start (git, python)
+# would open a black window of its own for a moment. This keeps it hidden. Every subprocess in kairu/shadow uses it.
+HIDDEN = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
+
 RUNNER = """
 import importlib.util, sys
 folder, entry = sys.argv[1], sys.argv[2]
@@ -218,7 +222,7 @@ def run_tests(folder, seconds: float = TEST_SECONDS) -> tuple[bool, int, str]:
     try:
         done = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", TESTS], cwd=str(folder),
                               capture_output=True, text=True, timeout=seconds, stdin=subprocess.DEVNULL,
-                              env={**_quiet_environment(), "PYTHONPATH": str(folder)}, errors="replace")
+                              env={**_quiet_environment(), "PYTHONPATH": str(folder)}, errors="replace", **HIDDEN)
     except subprocess.TimeoutExpired:
         return False, 0, f"the tests were still running after {seconds:g} seconds"
     except OSError as error:
@@ -237,7 +241,8 @@ def run(folder, text: str, seconds: float = RUN_SECONDS) -> tuple[bool, str]:
     """Call the pack's run(text) in a program of its own. (it worked, its answer or why not)."""
     try:
         done = subprocess.run([sys.executable, "-c", RUNNER, str(folder), ENTRY], input=text, capture_output=True,
-                              text=True, timeout=seconds, cwd=str(folder), env=_quiet_environment(), errors="replace")
+                              text=True, timeout=seconds, cwd=str(folder), env=_quiet_environment(), errors="replace",
+                              **HIDDEN)
     except subprocess.TimeoutExpired:
         return False, f"it was still running after {seconds:g} seconds, so it was ended"
     except OSError as error:

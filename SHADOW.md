@@ -41,13 +41,31 @@ and tell the code another way, for example on a call.
 
 ## 2. Go (your friend's laptop)
 
-Once, with Python 3.12 and git installed, and a GitHub sign-in that may push to the Kairuu repository:
+**Before you create the Shadow** (the invite lasts only 15 minutes), get the laptop ready. Kairuu is private, so first add
+your friend on GitHub: **Kairuu → Settings → Collaborators → Add people**, and they accept the invite. The Shadow needs
+nothing else of Kairu on their laptop: Python 3.12, git, GitHub's `gh` (for the sign-in and the pull request) and PyNaCl.
+
+On the friend's laptop, in PowerShell, once:
 
 ```
-git clone https://github.com/sungjenwoo/Kairuu
+winget install -e --id Python.Python.3.12
+winget install -e --id Git.Git
+winget install -e --id GitHub.cli
+```
+
+Close PowerShell and open a new one, then:
+
+```
+gh auth login        GitHub.com, HTTPS, Yes (authenticate Git), Login with a web browser
+gh auth setup-git
+cd $env:USERPROFILE
+gh repo clone sungjenwoo/Kairuu -- -b shadow-v0
 cd Kairuu
 py -3.12 -m pip install pynacl
+py -3.12 -m kairu.shadow status
 ```
+
+"no Shadow is on this laptop" means it is ready. (Once Shadow v0 is merged, leave out `-- -b shadow-v0`.)
 
 Then, with what you sent:
 
@@ -173,6 +191,12 @@ with the rest of Phase H.)
 - The Shadows page in the workspace still only describes them; `kairu shadow ...` is how you use them for now.
 - A recall waits in the Gate up to 12 hours for a laptop that is off. `kairu shadow recall N --give-up` stops waiting and
   revokes the key on your PC at once.
+
+**`py -3.12 tools\check_guardian.py` takes about 18 minutes on the owner's PC.** It keeps Task Scheduler from starting your
+Guardian while the tests run, renewing that every 5 minutes. Two of its tests are expected to fail when your own `config.yaml`
+has voice and research switched on (`test_the_shipped_config_switches_voice_and_research_off`,
+`test_voice_off_in_the_shipped_config_and_guardian_refuses_both`): they check the file as shipped, and yours is changed.
+Every other test must pass.
 
 ## The gate test (about 15 minutes, two laptops, or two folders on one)
 
