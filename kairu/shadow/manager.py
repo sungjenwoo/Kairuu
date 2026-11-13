@@ -78,8 +78,23 @@ def repo_address(given: str = "") -> str:
 
 # --- shadow.create ---------------------------------------------------------------------------------------------------
 
+def base_branch(given: str = "") -> str:
+    """Where a Cowork Shadow's copy of Kairu starts: the branch given, or the branch this project folder is on."""
+    base = given.strip()
+    if not base:
+        from kairu.config import ROOT
+        try:
+            found = _git("-C", str(ROOT), "rev-parse", "--abbrev-ref", "HEAD", seconds=20)
+        except (OSError, subprocess.TimeoutExpired):
+            found = None
+        base = found.stdout.strip() if found and found.returncode == 0 else ""
+    if not kinds.BASE_BRANCH.fullmatch(base) or ".." in base or base == "HEAD":
+        _fail("give the branch a Cowork Shadow starts from with --base (like main)")
+    return base
+
+
 def create(data_dir: str, relay: str, friend: str, mission: str, pack: str, hours: float = kinds.DEFAULT_HOURS,
-           repo: str = "") -> None:
+           repo: str = "", mode: str = "pack", base: str = "") -> None:
     from kairu.link import keys
     from kairu.link.relay import Relay
     from kairu.protect import sealed
@@ -88,14 +103,17 @@ def create(data_dir: str, relay: str, friend: str, mission: str, pack: str, hour
         _fail("a Shadow needs the friend's name and the mission: what to build")
     if not packs.good_name(pack):
         _fail(f"the pack's name is small letters, digits and dashes, at most {kinds.MAX_PACK_NAME} long (like expense-tracker)")
+    if mode not in kinds.MODES:
+        _fail(f"a Shadow's mode is one of: {', '.join(kinds.MODES)}")
     if not 0 < hours <= kinds.MOST_HOURS:
         _fail(f"a Shadow's time limit is more than 0 and at most {kinds.MOST_HOURS} hours")
     address = repo_address(repo)
+    base = base_branch(base) if mode == "cowork" else ""
     store, sid = ShadowStore(data_dir), f"sh-{secrets.token_hex(4)}"
     card = {"shadow": sid, "friend": friend, "mission": mission, "pack": pack, "branch": wire.branch_of(sid, pack),
-            "repo": address, "hours": hours}
+            "repo": address, "hours": hours, "mode": mode, "base": base}
     try:
-        number = store.create(sid, friend, mission, pack, card["branch"], address, hours)
+        number = store.create(sid, friend, mission, pack, card["branch"], address, hours, mode, base)
     except TooManyShadows as error:
         _fail(str(error))
     me = keys.load_or_create(data_dir)
@@ -209,7 +227,8 @@ def sync(data_dir: str, relay: str) -> None:
 def _came_home(store: ShadowStore, shadow: dict, report: dict) -> None:
     """A Shadow's return report: kept, its lessons checked again, and its temporary key revoked here."""
     report["lessons"] = lessons.keep_general(report["lessons"], private=(shadow["friend"], shadow["pack"]))
-    finished = report["done"] and report["pack"] == shadow["pack"] and bool(report["digest"])
+    brought = report["tree"] if shadow["mode"] == "cowork" else report["digest"]  # its changes to Kairu, or its pack
+    finished = report["done"] and report["pack"] == shadow["pack"] and bool(brought)
     report["done"] = finished
     store.heard(shadow["number"], report=report)
     store.add_lessons(shadow["number"], report["lessons"])
@@ -255,6 +274,9 @@ def install(data_dir: str, shadow: float, folder: str = "") -> None:
     found = store.get(number)
     if found is None or found["state"] not in ("returned", "installed") or not found["report"]:
         _fail(f"Shadow {number} has not come home with a finished use case")
+    if found["mode"] == "cowork":  # its changes to Kairu are a pull request: the owner tests and merges it, never Kairu
+        _fail(f"Shadow {number} worked on Kairu itself: test its branch {found['branch']} and merge its pull request "
+              "yourself (SHADOW.md, Cowork)")
     name, wanted = found["pack"], found["report"]["digest"]
     with tempfile.TemporaryDirectory(prefix="kairu-pack-") as scratch:
         source = Path(folder) if folder else _fetch(found["repo"], found["branch"], name, Path(scratch))
@@ -339,7 +361,8 @@ def read_offer(data_dir) -> dict | None:
 
 def describe(shadow: dict) -> str:
     """One line about a Shadow, for the owner."""
-    line = f"#{shadow['number']}  {shadow['state']:<10}  {shadow['friend']}: {shadow['pack']}"
+    line = f"#{shadow['number']}  {shadow['state']:<10}  {shadow['friend']}: " + \
+        (f"Cowork on Kairu ({shadow['pack']})" if shadow.get("mode") == "cowork" else shadow["pack"])
     progress, report = shadow.get("progress"), shadow.get("report")
     if shadow["state"] in kinds.ACTIVE and progress:
         line += f"  ({progress['files']} files, tests {progress['tests'] or 'not run'}" + \

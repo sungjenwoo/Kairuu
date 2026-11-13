@@ -2,6 +2,9 @@
 
   kairu shadow create --for NAME --mission "WHAT TO BUILD" [--pack NAME] [--hours 3] [--repo URL]
                                    make a Shadow for a friend ("yes" and your PIN): an invite and a 6-digit code, 15 minutes
+  kairu shadow create --cowork --for NAME --mission "WHAT TO CHANGE IN KAIRU" [--base BRANCH] [--hours 24]
+                                   a Cowork Shadow: a full Kairu on the friend's laptop under their own PIN; its changes
+                                   to Kairu come home as a pull request (ADR-039)
   kairu shadow list                your Shadows, after reading what they said through the Gate
   kairu shadow status N            one Shadow in full: its mission, progress, report and what to do next
   kairu shadow recall N [--give-up]  "come back now"; --give-up also stops waiting for it and revokes its key here
@@ -30,8 +33,11 @@ def add_parsers(commands) -> None:
     create.add_argument("--for", dest="friend", required=True, help="your friend's name")
     create.add_argument("--mission", required=True, help="what to build, in one sentence")
     create.add_argument("--pack", help="the use case's short name, like expense-tracker (default: from the mission)")
-    create.add_argument("--hours", type=float, default=kinds.DEFAULT_HOURS,
-                        help=f"its time limit (default {kinds.DEFAULT_HOURS}, at most {kinds.MOST_HOURS})")
+    create.add_argument("--hours", type=float, default=None,
+                        help=f"its time limit (default {kinds.DEFAULT_HOURS}, Cowork {kinds.COWORK_HOURS}; at most {kinds.MOST_HOURS})")
+    create.add_argument("--cowork", action="store_true",
+                        help="a full Kairu on the friend's laptop, under their own PIN; brings home its changes to Kairu")
+    create.add_argument("--base", default="", help="Cowork: the branch its copy of Kairu starts from (default: this folder's)")
     create.add_argument("--repo", default="", help="the repository it pushes to (default: this project's origin)")
     shadow.add_parser("list", help="your Shadows")
     shadow.add_parser("status", help="one Shadow in full").add_argument("number", type=int)
@@ -123,12 +129,21 @@ def _create(args, cfg) -> int:
     from kairu.client import GuardianClient
     from kairu.guardian import Action, Refused, Verdict
     name = args.pack or slug(args.mission)
-    details = {"friend": args.friend, "mission": args.mission, "pack": name, "hours": float(args.hours)}
+    hours = args.hours if args.hours is not None else (kinds.COWORK_HOURS if args.cowork else kinds.DEFAULT_HOURS)
+    details = {"friend": args.friend, "mission": args.mission, "pack": name, "hours": float(hours),
+               "mode": "cowork" if args.cowork else "pack"}
+    if args.base:
+        details["base"] = args.base
     if args.repo:
         details["repo"] = args.repo
     guardian, action = GuardianClient(cfg), Action("shadow.create", details)
-    print("A Shadow is a temporary helper on your friend's laptop. It gets one empty folder there and a key of its own, "
-          "and carries nothing of yours. It can only report to this PC; it can never ask Kairu to do anything.")
+    if args.cowork:
+        print("A Cowork Shadow puts a full copy of Kairu (Guardian, the bar, the skills) on your friend's laptop, under "
+              "THEIR OWN PIN, in a folder of its own. None of your data goes: no Gmail, phone, memory or AI keys. Their "
+              "changes to Kairu come home as a pull request you test and merge. It can never ask your Kairu to do anything.")
+    else:
+        print("A Shadow is a temporary helper on your friend's laptop. It gets one empty folder there and a key of its own, "
+              "and carries nothing of yours. It can only report to this PC; it can never ask Kairu to do anything.")
     decision = guardian.check(action)
     if decision.verdict is Verdict.DENY:
         print(f"Guardian refused shadow.create: {decision.reason}")
@@ -161,8 +176,9 @@ def _create(args, cfg) -> int:
     new = [item for item in store.all() if item["number"] not in before]
     if outcome == "finished" and new and new[0]["state"] == "working":
         made = new[0]
-        print(f"\nShadow {made['number']} is on {made['friend']}'s laptop, building \"{made['pack']}\". "
-              f"Time limit: {made['hours']:g} hours.")
+        print(f"\nShadow {made['number']} is on {made['friend']}'s laptop, "
+              + (f"working on Kairu (branch {made['branch']}). " if made["mode"] == "cowork" else f"building \"{made['pack']}\". ")
+              + f"Time limit: {made['hours']:g} hours.")
         print(f"`kairu shadow status {made['number']}` shows its progress; `kairu shadow recall {made['number']}` calls it back.")
         return 0
     print(f"No Shadow joined ({outcome or 'no answer'}): the 15 minutes passed, the code was wrong 5 times, or the Gate "
@@ -198,7 +214,13 @@ def _status(store: ShadowStore, number: int) -> int:
         print(f"  `kairu shadow recall {number}` calls it back now.")
     if report:
         print(f"  came home: {_clock(found['ended'])}, because {report['why']}")
-        if report["done"]:
+        if report["done"] and found["mode"] == "cowork":
+            print(f"  changes:  {report['files']} files changed in Kairu; Kairu's check passed on them there ({report['tests']} tests)")
+            for name in report.get("changed", [])[:20]:
+                print(f"            {name}")
+            if report["pr"]:
+                print(f"  {'pull request' if '/pull/' in report['pr'] else 'open the pull request'}: {report['pr']}")
+        elif report["done"]:
             print(f"  use case: {report['files']} files, {report['tests']} tests passed on the friend's laptop; "
                   f"its code uses: {', '.join(report['uses']) or 'nothing beyond plain Python'}")
             print(f"  digest:   {report['digest']}")
@@ -206,7 +228,10 @@ def _status(store: ShadowStore, number: int) -> int:
                 print(f"  {'pull request' if '/pull/' in report['pr'] else 'open the pull request'}: {report['pr']}")
             if report["lessons"]:
                 print(f"  lessons:  {len(report['lessons'])} (`kairu shadow lessons`)")
-    if found["state"] == "returned":
+    if found["state"] == "returned" and found["mode"] == "cowork":
+        print("  Next: read the pull request, then test it here (it changes Kairu itself, so test before you merge):")
+        print(cowork_steps(found))
+    elif found["state"] == "returned":
         print(f"  Next: read the pull request, then `kairu shadow install {number}` (\"yes\" and your PIN). "
               "A Shadow never installs anything by itself.")
     elif found["state"] == "installed":
@@ -221,6 +246,11 @@ def _install(args, cfg, store: ShadowStore) -> int:
     if found is None or found["state"] not in ("returned", "installed") or not found["report"]:
         print(f"Shadow {args.number} has not come home with a finished use case. `kairu shadow status {args.number}`.")
         return 1
+    if found["mode"] == "cowork":
+        print(f"Shadow {args.number} worked on Kairu itself, so there is nothing to install: its changes are a pull request. "
+              "Test them here, then merge them on GitHub (nothing merges by itself):")
+        print(cowork_steps(found))
+        return 0
     report = found["report"]
     print(f"Shadow {args.number} brought home the use case \"{found['pack']}\", built by {found['friend']}: {found['mission']}")
     print(f"  {report['files']} files, {report['tests']} tests passed there; its code uses: "
@@ -236,6 +266,15 @@ def _install(args, cfg, store: ShadowStore) -> int:
         return 1
     print(f"Installed \"{found['pack']}\". `kairu pack run {found['pack']} WORDS` runs it (\"yes\" and your PIN each time, in v0).")
     return 0
+
+
+def cowork_steps(found: dict) -> str:
+    return "\n".join([
+        f"    git fetch origin {found['branch']}",
+        f"    git checkout {found['branch']}",
+        "    py -3.12 tools\\check_guardian.py",
+        "    kairu guardian quit; kairu guardian run      (Guardian then runs the changed Kairu)",
+        f"  If you like it, merge its pull request on GitHub. `git checkout {found['base'] or 'main'}` goes back."])
 
 
 def pack(args, cfg) -> int:

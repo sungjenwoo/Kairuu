@@ -90,8 +90,12 @@ Shadows (Phase H, Shadow v0: a temporary helper on a friend's laptop that comes 
   brought home and running a pack are High; a Shadow never installs anything. An install takes only the files with the digest the
   Shadow signed, after the pack check and the pack's tests pass again on the PC; it changes no Guardian rule, never touches
   policy.yaml or the project folder, and a pack runs only through pack.run, in its own program, while its files are still the
-  ones installed. A Shadow's key and topic are deleted on return (both sides). It carries nothing of the owner's. The friend's
-  laptop runs only kairu/shadow/agent.py (PyNaCl; no Guardian, no brain): it touches only its own folder, sends counts and one
-  report through the Gate, and pushes only packs/NAME by git. Lessons are words: kept only after the owner's yes, never a rule.
+  ones installed. A Shadow's key and topic are deleted on return (both sides). It carries nothing of the owner's. A pack Shadow's
+  friend laptop runs only kairu/shadow/agent.py (PyNaCl; no Guardian, no brain): it touches only its own folder, sends counts and
+  one report through the Gate, and pushes only packs/NAME by git. A Cowork Shadow (ADR-039, kairu/shadow/cowork.py) also puts a
+  copy of the owner's repository in its own folder and installs it there under the friend's own PIN, with nothing of the owner's
+  (no data folder, keys, Gmail, phone or memory); it is taken down (Task Scheduler tasks removed, Guardian and bar ended) whenever
+  the Shadow leaves; its changes come home only as a branch and a pull request after Kairu's own check passed on exactly those
+  files, and nothing on the owner's PC installs or merges them. Lessons are words: kept only after the owner's yes, never a rule.
   The `kairu` command and the Guardian program still never load PyNaCl. Shadow tests use the stand-in relay and folders on the PC.
 - Run the checks before pushing: `python tools/check_guardian.py` (Windows: `py -3.12 tools\check_guardian.py`).

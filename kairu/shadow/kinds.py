@@ -17,8 +17,13 @@ INVITE_PREFIX = "kairu-shadow:1:"
 INVITE_SECONDS = 15 * 60  # the invite and its 6-digit code (the owner's Shadow v0 flow, 12 Nov 2026)
 INVITE_TRIES = 5  # wrong codes before the invite is cancelled
 DEFAULT_HOURS = 3  # ADR-020: a Shadow mission's default limit
+COWORK_HOURS = 24  # a Cowork Shadow: building a part of Kairu takes longer (ADR-039)
 MOST_HOURS = 7 * 24  # the longest the owner may give one
 MOST_SHADOWS = 5  # working at once
+
+MODES = ("pack", "cowork")  # pack: brings home one skill pack (v0). cowork: a full Kairu there; brings home its changes
+BASE_BRANCH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,99}")
+TREE = re.compile(r"[0-9a-f]{40}")  # git's id of a whole folder's content
 
 ACTIVE = ("working", "recalled")
 STATES = ("invited", "working", "recalled", "returned", "unfinished", "expired", "installed")

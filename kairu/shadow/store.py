@@ -42,7 +42,9 @@ CREATE TABLE IF NOT EXISTS shadows (
     since    TEXT,                     -- the last Gate message read on its topic
     last_seen REAL,
     progress TEXT,                     -- what it last said about its work (JSON)
-    report   TEXT                      -- its return report (JSON)
+    report   TEXT,                     -- its return report (JSON)
+    mode     TEXT NOT NULL DEFAULT 'pack',   -- pack or cowork (ADR-039)
+    base     TEXT NOT NULL DEFAULT ''        -- a Cowork Shadow's starting branch
 );
 CREATE TABLE IF NOT EXISTS nonces (
     device TEXT NOT NULL,
@@ -90,6 +92,10 @@ class ShadowStore:
         new = not self.path.exists()
         with self._open() as db:
             db.executescript(SCHEMA)
+            have = {row[1] for row in db.execute("PRAGMA table_info(shadows)")}
+            for column, kind in (("mode", "TEXT NOT NULL DEFAULT 'pack'"), ("base", "TEXT NOT NULL DEFAULT ''")):
+                if column not in have:  # a shadows.db made by Shadow v0
+                    db.execute(f"ALTER TABLE shadows ADD COLUMN {column} {kind}")
         if new and sys.platform != "win32":
             os.chmod(self.path, 0o600)
 
@@ -102,15 +108,16 @@ class ShadowStore:
 
     # Shadows
 
-    def create(self, sid: str, friend: str, mission: str, pack: str, branch: str, repo: str, hours: float) -> int:
+    def create(self, sid: str, friend: str, mission: str, pack: str, branch: str, repo: str, hours: float,
+               mode: str = "pack", base: str = "") -> int:
         with self._open() as db:
             out = db.execute(f"SELECT COUNT(*) FROM shadows WHERE state IN ({','.join('?' * (len(ACTIVE) + 1))})",
                              ("invited", *ACTIVE)).fetchone()[0]
             if out >= MOST_SHADOWS:
                 raise TooManyShadows(f"{MOST_SHADOWS} Shadows are out already; recall one first")
-            return db.execute("INSERT INTO shadows (id, friend, mission, pack, branch, repo, hours, state, created) "
-                              "VALUES (?, ?, ?, ?, ?, ?, ?, 'invited', ?)",
-                              (sid, friend, mission, pack, branch, repo, hours, time.time())).lastrowid
+            return db.execute("INSERT INTO shadows (id, friend, mission, pack, branch, repo, hours, state, created, mode, "
+                              "base) VALUES (?, ?, ?, ?, ?, ?, ?, 'invited', ?, ?, ?)",
+                              (sid, friend, mission, pack, branch, repo, hours, time.time(), mode, base)).lastrowid
 
     def joined(self, number: int, device: Device) -> None:
         now = time.time()

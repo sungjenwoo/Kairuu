@@ -53,6 +53,7 @@ superseded by a new one.
 | ADR-037 | D4: a mission from the phone that is an order runs through the task core when Guardian next runs (within 12 hours); plain missions stay requests only | **Accepted** 12 Nov 2026 |
 | ADR-036 | W2 finishes the workspace: files panel and three file skills, voice in the workspace, one shared mic, open the workspace from the bar, Ember Glow | **Accepted** 11 Nov 2026 |
 | ADR-038 | Shadow v0: a Shadow goes to a friend's laptop, the friend builds a use case (a skill pack) in it, it comes home by a GitHub branch and a signed report, and the owner installs it with the PIN | **Accepted** 12 Nov 2026 (the flow); the v0 choices marked "for the owner" are accepted when the owner merges the Shadow v0 pull request |
+| ADR-039 | Cowork Shadow: a full Kairu on the friend's laptop under the friend's own PIN, nothing of the owner's, and every change to Kairu comes home as a pull request | **Accepted** 14 Nov 2026 (the owner's three answers); built in the Shadow v0 pull request |
 
 The full wording of ADR-000 to ADR-011 (19 Oct 2026) is in the appendix. ADR-012's full wording is
 in the live register in Claude Docs; its decision was: The Agency personas as development-time
@@ -579,6 +580,30 @@ the data folder; it changes no Guardian rule and adds no policy action. Critical
 `shadow.sync`, `shadow.recall`, `shadow.lesson`, `pack.remove` Low). No new dependency: the Shadow uses PyNaCl, as the Link
 does. The plan document is not re-issued in this change: Plan v2.0's Phase H row and section 4c read with this ADR until the
 owner asks for a v2.1.
+
+## ADR-039 — Cowork Shadow: a full Kairu on the friend's laptop
+
+**Decision (owner, 14 Nov 2026):** "Shadow should contain all things that my laptop has, like Guardian, Kairu bar and all
+access... what my laptop can do, the same thing the Shadow can also do", changeable later. Asked the three open points,
+the owner chose:
+
+1. **The friend's own PIN** approves High steps on the friend's laptop (the owner's PIN never goes there).
+2. **Nothing of the owner's goes**: no Gmail connection, paired phone, memory, AI keys or data folder.
+3. **Every change to Kairu comes home** as a branch and a pull request the owner tests and merges.
+
+**As built** (kairu/shadow/cowork.py, SHADOW.md "Cowork mode"): `kairu shadow create --cowork` (High, the same
+shadow.create action with mode "cowork"); before joining, the Shadow downloads the owner's repository at a base branch into
+its own folder, on its own branch; `python -m kairu.shadow setup` installs that copy (its own environment, Guardian at
+sign-in, the friend's PIN, the bar). Done means changes exist and Kairu's own check passes on exactly those files; coming
+home commits and pushes the branch and opens the pull request against the base. Whenever the Shadow leaves, the Kairu it set
+up is ended and taken out of Task Scheduler; when the work went home the copy is deleted, its data folder included.
+
+**This changes earlier rules for Cowork Shadows only:** ADR-031's empty workspace (it now holds a copy of the owner's
+*code*, never the owner's data) and ADR-038's "pushes only packs/NAME" (it pushes its branch of Kairu). Pack Shadows are
+unchanged. The owner's Guardian, policy tiers and Critical rules are unchanged; the friend's copy runs the same Guardian.
+
+**Consequences.** A pull request from a Cowork Shadow can change anything, Guardian included, so it is reviewed and tested
+like any other change to Kairu (CLAUDE.md: never weaken Guardian; the owner merges). Default time limit 24 hours.
 
 ---
 

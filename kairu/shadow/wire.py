@@ -14,7 +14,8 @@ answers with a topic of the Shadow's own. The Shadow is never added to the paire
 message from it is ever read as a request: the PC reads a Shadow's topic only for the two things a Shadow may say,
 
     {"shadow": {"kind": "progress", "files", "tests", "ready", "note"}}
-    {"shadow": {"kind": "return", "done", "why", "pack", "digest", "files", "tests", "commit", "pr", "uses", "lessons"}}
+    {"shadow": {"kind": "return", "done", "why", "pack", "digest", "files", "tests", "commit", "pr", "uses", "lessons",
+                "tree", "changed"}}     (tree and changed: a Cowork Shadow's changes to Kairu, ADR-039)
 
 and the Shadow reads it only for {"shadow": {"kind": "joined", "topic", "pc"}} and {"shadow": {"kind": "recall"}}.
 Anything else is dropped. Every text field is cut to printable characters of a fixed length before it is kept or
@@ -32,12 +33,12 @@ import secrets
 import time
 
 from kairu.link.kinds import DEVICE_ID, DIGEST, TOPIC
-from kairu.shadow.kinds import (BRANCH_PREFIX, HEARS, INVITE_PREFIX, MAX_FRIEND, MAX_LESSON, MAX_MISSION, MAX_NOTE,
-                                MOST_HOURS, MOST_LESSONS, SAYS, SHADOW_ID)
+from kairu.shadow.kinds import (BASE_BRANCH, BRANCH_PREFIX, HEARS, INVITE_PREFIX, MAX_FRIEND, MAX_LESSON, MAX_MISSION,
+                                MAX_NOTE, MODES, MOST_HOURS, MOST_LESSONS, SAYS, SHADOW_ID, TREE)
 from kairu.shadow.pack import good_name
 
 INVITE_KEYS = {"pc", "sign", "box", "topic", "relay", "expires", "shadow", "friend", "mission", "pack", "branch", "repo",
-               "hours"}
+               "hours", "mode", "base"}
 
 
 class NotAnInvite(Exception):
@@ -56,7 +57,7 @@ def branch_of(shadow: str, pack: str) -> str:
 def invite_text(me, topic: str, relay: str, expires: float, card: dict) -> str:
     data = {"pc": me.id, "sign": _b64(me.sign_public), "box": _b64(me.box_public), "topic": topic, "relay": relay,
             "expires": int(expires), **{key: card[key] for key in ("shadow", "friend", "mission", "pack", "branch", "repo",
-                                                                   "hours")}}
+                                                                   "hours", "mode", "base")}}
     return INVITE_PREFIX + base64.urlsafe_b64encode(json.dumps(data, separators=(",", ":")).encode()).decode().rstrip("=")
 
 
@@ -79,7 +80,10 @@ def read_invite(text: str) -> dict:
             or not good_name(data["pack"]) or data["branch"] != branch_of(data["shadow"], data["pack"])
             or not isinstance(data["repo"], str) or not isinstance(data["friend"], str)
             or not isinstance(data["mission"], str) or type(data["hours"]) not in (int, float)
-            or not 0 < data["hours"] <= MOST_HOURS):
+            or not 0 < data["hours"] <= MOST_HOURS or data["mode"] not in MODES
+            or not isinstance(data["base"], str)
+            or (data["mode"] == "cowork" and (not BASE_BRANCH.fullmatch(data["base"]) or ".." in data["base"]))
+            or (data["mode"] == "pack" and data["base"] != "")):
         raise NotAnInvite("that invite's parts do not agree: ask for a new one")
     data["friend"], data["mission"] = clean(data["friend"], MAX_FRIEND), clean(data["mission"], MAX_MISSION)
     return data
@@ -128,6 +132,9 @@ def from_shadow(text: str) -> dict | None:
             "pack": said.get("pack") if good_name(said.get("pack")) else "",
             "digest": found if DIGEST.fullmatch(found) else "", "files": _count(said.get("files")),
             "tests": _count(said.get("tests")), "commit": clean(said.get("commit", ""), 40),
+            "tree": str(said.get("tree", "")) if TREE.fullmatch(str(said.get("tree", ""))) else "",
+            "changed": [clean(item, 120) for item in said.get("changed", []) if isinstance(item, str)][:200]
+            if isinstance(said.get("changed"), list) else [],
             "pr": clean(said.get("pr", ""), 200),
             "uses": [clean(item, 20) for item in said.get("uses", []) if isinstance(item, str)][:4]
             if isinstance(said.get("uses"), list) else [],

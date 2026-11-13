@@ -1,6 +1,7 @@
 """The Shadow itself: the small program that runs on a friend's laptop (SHADOW.md). `python -m kairu.shadow ...`
 
     join "kairu-shadow:1:..." 123456   join with the invite and the 6-digit code the owner gave you (15 minutes)
+    setup                              Cowork only: install the Shadow's copy of Kairu here, with your own PIN
     status                             the mission, the time left, and what is still missing
     check                              the done check: the pack check and the pack's own tests
     home                               come home: only when the done check passes
@@ -25,6 +26,11 @@ which forgets the key too, and writes you a receipt next to the folder. A finish
 folder is removed; unfinished work is yours and stays where it is.
 
 Needs Python 3.12 and PyNaCl (the same message crypto as the phone); nothing else of Kairu runs here.
+
+A Cowork Shadow (kairu/shadow/cowork.py, ADR-039) is different on three points: its workspace holds a copy of the owner's
+Kairu that `setup` installs here under the friend's own PIN (nothing of the owner's comes with it), its done check is
+Kairu's own check, and it brings home every change to Kairu as a branch and a pull request. The Kairu it set up is ended
+and taken out of Task Scheduler whenever it leaves.
 """
 
 import argparse
@@ -47,7 +53,7 @@ from kairu.link.message import Rejected, open_envelope, seal, sender_of
 from kairu.link.relay import Relay, RelayError
 from kairu.link.store import Device
 from kairu.protect import sealed
-from kairu.shadow import kinds, lessons, pack as packs, wire
+from kairu.shadow import cowork, kinds, lessons, pack as packs, wire
 
 POLL_SECONDS, PROGRESS_SECONDS = 60, 600
 KEY, STATE, WORK, LOG, BEAT = "shadow.key", "state.json", "workspace", "shadow.log", "run.beat"
@@ -101,6 +107,34 @@ the owner's Kairu is told, and the Shadow removes itself. The owner tests it and
 """
 
 
+COWORK_MISSION = """# Cowork Shadow mission for {friend}
+
+**Work on Kairu:** {mission}
+
+**Where:** the folder `kairu` next to this file: a full copy of Kairu, on the branch `{branch}` (it started from
+`{base}`). Change anything in it: the task core, the bar, skills, docs, tests.
+
+**First, once:** `python -m kairu.shadow setup` installs this copy here: Guardian (started at sign-in), YOUR OWN PIN for
+this laptop, and the Kairu bar (Ctrl+Alt+Space). It works on this laptop only. Nothing of the owner's is in it: no Gmail,
+phone, memory or AI keys (add your own free AI key in it if you need the brain). After you change Kairu's code, restart
+it to use the change: in the `kairu` folder, `.venv-guardian\\Scripts\\kairu guardian quit`, then `... guardian run`.
+
+**Done means** (`python -m kairu.shadow check` shows what is still missing):
+
+- the copy has your changes
+- Kairu's own check passes on exactly those changes (`check` runs it: about 20 minutes, do not type meanwhile). Leave
+  `config.yaml` as it came: two of the check's tests need voice and research switched off in it
+
+**Then:** `python -m kairu.shadow home`. Your changes go to the branch `{branch}` of {repo} with a pull request; the
+owner tests and merges it. The Kairu set up here is ended and removed, and the copy with it.
+
+**Optional:** up to five general lessons (not about your files) in `LESSONS.md` here, one per line starting with "- ".
+
+**Your Stop:** `python -m kairu.shadow stop` ends the Shadow at once (your changes stay here, nothing is pushed).
+Time limit: {hours:g} hours from joining.
+"""
+
+
 class ShadowProblem(Exception):
     pass
 
@@ -146,6 +180,24 @@ class Shadow:
         if invite["expires"] < time.time():
             raise ShadowProblem("that invite has ended (it is valid 15 minutes); ask for a new one")
         code = "".join(ch for ch in code if ch.isdigit())
+        copied = None
+        if invite["mode"] == "cowork":  # the copy of Kairu first: if it cannot be made, nothing is joined
+            print(f"Downloading Kairu ({invite['base']}) for this Cowork Shadow ...", flush=True)
+            copied = cowork.folder(base)
+            try:
+                cowork.copy_kairu(invite["repo"], invite["base"], invite["branch"], copied)
+            except cowork.CoworkProblem as problem:
+                _remove_tree(base / WORK)
+                raise ShadowProblem(str(problem)) from None
+        try:
+            return cls._join(invite, code, base, wait, copied)
+        except BaseException:
+            if copied is not None:
+                _remove_tree(base / WORK)
+            raise
+
+    @classmethod
+    def _join(cls, invite: dict, code: str, base: Path, wait: float, copied: Path | None) -> "Shadow":
         me, gate, since = keys.new_identity("dev"), Relay(invite["relay"]), int(time.time()) - 5
         pc = Device(invite["pc"], "the owner's PC", base64.b64decode(invite["sign"]), base64.b64decode(invite["box"]),
                     invite["topic"], 0.0)
@@ -178,12 +230,16 @@ class Shadow:
         sealed.write(base / KEY, {"sign": base64.b64encode(bytes(me.signing)).decode(),
                                   "box": base64.b64encode(bytes(me.private)).decode(), "topic": joined["topic"]},
                      kinds.SEAL_PURPOSE)
-        state = {key: invite[key] for key in ("shadow", "friend", "mission", "pack", "branch", "repo", "hours", "relay")}
+        state = {key: invite[key] for key in ("shadow", "friend", "mission", "pack", "branch", "repo", "hours", "relay",
+                                              "mode", "base")}
         state.update(pc={"id": invite["pc"], "sign": invite["sign"], "box": invite["box"]}, joined=now,
                      ends=now + invite["hours"] * 3600, since=str(int(now) - 5), nonces=[], recalled=False, said=0, last="")
         (base / STATE).write_text(json.dumps(state, indent=1), encoding="utf-8")
         shadow = cls(base)
-        shadow.scaffold()
+        if copied is None:
+            shadow.scaffold()
+        else:
+            (base / WORK / "MISSION.md").write_text(COWORK_MISSION.format(**state), encoding="utf-8")
         shadow.log("joined")
         return shadow
 
@@ -205,6 +261,14 @@ class Shadow:
     @property
     def pack_folder(self) -> Path:
         return self.base / WORK / self.state["pack"]
+
+    @property
+    def cowork(self) -> bool:
+        return self.state.get("mode") == "cowork"
+
+    @property
+    def copy(self) -> Path:
+        return cowork.folder(self.base)
 
     def save(self) -> None:
         if not (self.base / KEY).exists():  # it has left (home or stop in another terminal): write nothing back
@@ -228,8 +292,13 @@ class Shadow:
 
     # the done check
 
-    def check(self, with_tests: bool = True) -> tuple[list[str], int]:
-        """(what is still missing, how many tests passed). Done means: nothing missing."""
+    def check(self, with_tests: bool = True, say=None) -> tuple[list[str], int]:
+        """(what is still missing, how many tests passed). Done means: nothing missing.
+        A Cowork Shadow runs Kairu's own check only when with_tests (and only on changes it has not passed on yet)."""
+        if self.cowork:
+            problems, passed = cowork.check(self.copy, self.state["base"], self.state, with_tests, say)
+            self.save()
+            return problems, passed
         problems = packs.check(self.pack_folder, self.state["pack"])
         if problems or not with_tests:
             return problems, 0
@@ -270,18 +339,27 @@ class Shadow:
 
     def progress(self, force: bool = False) -> None:
         """Tell the owner's PC how far the work is: counts and a test result only, and only when something changed."""
-        try:
-            found = packs.digest(self.pack_folder)
-        except packs.PackProblem:
-            found = "problem"
+        if self.cowork:
+            try:
+                found = cowork.tree(self.copy)
+            except cowork.CoworkProblem:
+                found = "problem"
+        else:
+            try:
+                found = packs.digest(self.pack_folder)
+            except packs.PackProblem:
+                found = "problem"
         if not force and (found == self.state["last"] or time.time() - self.state["said"] < PROGRESS_SECONDS):
             return
-        problems, ran = self.check()
+        problems, ran = self.check(with_tests=not self.cowork)  # Kairu's own check is 20 minutes: never in the background
         tests = f"{ran} pass" if not problems else ("failing" if any("tests do not" in item for item in problems) else "not ready")
-        try:
-            count = len(packs.files(self.pack_folder))
-        except packs.PackProblem:
-            count = 0
+        if self.cowork:
+            count = len(cowork.changed(self.copy, self.state["base"], found)) if found != "problem" else 0
+        else:
+            try:
+                count = len(packs.files(self.pack_folder))
+            except packs.PackProblem:
+                count = 0
         self.say("progress", files=count, tests=tests, ready=not problems,
                  note=f"{len(problems)} thing(s) still missing" if problems else "the done check passes")
         self.state.update(last=found, said=time.time())
@@ -307,8 +385,10 @@ class Shadow:
 
     # coming home
 
-    def come_home(self, why: str = "done") -> dict:
+    def come_home(self, why: str = "done", say=None) -> dict:
         """Come home. why: done (only when the done check passes), recalled, time or stopped. The report that was sent."""
+        if self.cowork:
+            return self._come_home_cowork(why, say)
         problems, ran = self.check()
         finished = not problems and why != "stopped"  # the friend's Stop only ends it: nothing is pushed
         if why == "done" and not finished:
@@ -336,12 +416,41 @@ class Shadow:
         self.leave(remove_work=finished)
         return {**report, "receipt": str(receipt), "sent": sent}
 
+    def _come_home_cowork(self, why: str, say) -> dict:
+        state = self.state
+        problems, passed = self.check(with_tests=why == "done", say=say)  # called back: only an already passed check
+        finished = not problems and why != "stopped"
+        if why == "done" and not finished:
+            raise ShadowProblem("not done yet, so the Shadow stays:\n  - " + "\n  - ".join(problems))
+        commit = link = ""
+        if finished:
+            try:
+                commit = cowork.push(self.copy, state)
+                link = self._pull_request(self.copy)
+            except cowork.CoworkProblem as problem:
+                if why == "done":
+                    raise ShadowProblem(str(problem)) from None
+                self.log(f"the changes were not pushed ({problem})")
+                finished = False
+        words = {"done": "the work on Kairu is finished", "recalled": "the owner called it back",
+                 "time": "its time limit ended", "stopped": f"{state['friend']} stopped it"}[why]
+        names = cowork.changed(self.copy, state["base"], state.get("checked", "")) if finished else []
+        report = {"done": finished, "why": words, "pack": state["pack"], "digest": "", "tree": state["checked"] if finished else "",
+                  "changed": names, "files": len(names), "tests": passed if finished else 0, "commit": commit, "pr": link,
+                  "uses": [], "lessons": self.lessons() if finished else []}
+        sent = self._send_report(report, must=why == "done")
+        cowork.take_down(self.copy)
+        receipt = self._receipt(report, sent)
+        self.log(f"came home: {words}")
+        self.leave(remove_work=finished)
+        return {**report, "receipt": str(receipt), "sent": sent}
+
     def lessons(self) -> list[str]:
         try:
             text = (self.base / WORK / lessons.FILE_NAME).read_text(encoding="utf-8", errors="replace")
         except OSError:
             return []
-        names = [path.stem for path in packs.files(self.pack_folder)]
+        names = [] if self.cowork else [path.stem for path in packs.files(self.pack_folder)]
         try:
             user = getpass.getuser()
         except (OSError, KeyError):
@@ -416,24 +525,42 @@ class Shadow:
         if shutil.which("gh"):
             try:
                 made = subprocess.run(
-                    ["gh", "pr", "create", "--repo", slug, "--head", state["branch"], "--title",
-                     f"Shadow pack {state['pack']} (from {state['friend']})", "--body",
-                     f"A use case built in Shadow {state['shadow']}: {state['mission']}\n\nIt adds only packs/{state['pack']}. "
-                     "The owner installs it with `kairu shadow install` after testing (\"yes\" and the PIN)."],
+                    ["gh", "pr", "create", "--repo", slug, "--head", state["branch"], *self._pull_request_words()],
                     cwd=clone, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL, errors="replace",
                     **packs.HIDDEN)
                 if made.returncode == 0 and made.stdout.strip().startswith("https://"):
                     return made.stdout.strip().splitlines()[-1]
             except (OSError, subprocess.TimeoutExpired):
                 pass
+        if self.cowork:
+            return f"https://github.com/{slug}/compare/{state['base']}...{state['branch']}?expand=1"
         return f"https://github.com/{slug}/compare/{state['branch']}?expand=1"
+
+    def _pull_request_words(self) -> list[str]:
+        state = self.state
+        if self.cowork:
+            return ["--base", state["base"], "--title", f"Cowork Shadow: {state['mission'][:80]} (from {state['friend']})",
+                    "--body", f"Changes to Kairu made in Cowork Shadow {state['shadow']}, started from `{state['base']}`: "
+                              f"{state['mission']}\n\nKairu's own check passed on exactly these changes on "
+                              f"{state['friend']}'s laptop. The owner tests them (`py -3.12 tools\\check_guardian.py`) and "
+                              "merges; nothing installs by itself."]
+        return ["--title", f"Shadow pack {state['pack']} (from {state['friend']})", "--body",
+                f"A use case built in Shadow {state['shadow']}: {state['mission']}\n\nIt adds only packs/{state['pack']}. "
+                "The owner installs it with `kairu shadow install` after testing (\"yes\" and the PIN)."]
 
     def _receipt(self, report: dict, sent: bool) -> Path:
         """The friend's receipt (glass box): what left this laptop, and that nothing else did."""
         state = self.state
         lines = [f"Kairu Shadow {state['shadow']}: receipt for {state['friend']}", "",
                  f"Mission: {state['mission']}", f"Ended:   {time.strftime('%Y-%m-%d %H:%M')}, because {report['why']}", ""]
-        if report["done"]:
+        if report["done"] and self.cowork:
+            lines += [f"What left this laptop: your changes to Kairu ({report['files']} files), pushed to the branch",
+                      f"  {state['branch']} of {state['repo']}", f"  commit {report['commit']}",
+                      f"  Kairu's own check passed here on exactly these files ({report['tests']} tests)", ""]
+            lines += [f"    {name}" for name in report["changed"]]
+            lines += ["", "Lessons it took home (general know-how only):"] + \
+                     ([f"  - {line}" for line in report["lessons"]] or ["  (none)"])
+        elif report["done"]:
             lines += [f"What left this laptop: the folder packs/{state['pack']} ({report['files']} files), pushed to the branch",
                       f"  {state['branch']} of {state['repo']}", f"  commit {report['commit']}",
                       f"  pack digest (SHA-256) {report['digest']}", f"  {report['tests']} tests passed here before it left", ""]
@@ -444,6 +571,10 @@ class Shadow:
         else:
             lines += ["Nothing was pushed: the use case was not finished.",
                       f"Your files are still in {self.base / WORK}; they are yours."]
+        if self.cowork:
+            lines += ["", "The Kairu the Shadow set up here was ended and taken out of Task Scheduler"
+                      + (", and its copy deleted, its data folder (with your PIN) included." if report["done"] else
+                         ". Its copy, with your changes and its data folder, is still yours in the folder above.")]
         lines += ["", "To the owner's PC, through the Gate: progress counts, and one report with the lines above."
                       + ("" if sent else " (The report could not be sent.)"),
                   "Nothing else on this laptop was read or copied. The Shadow's key is deleted; it can send nothing more.", ""]
@@ -579,7 +710,8 @@ def main(argv=None) -> int:
     join.add_argument("invite")
     join.add_argument("code")
     join.add_argument("--no-background", action="store_true", help="do not start the background part")
-    for name, text in (("status", "the mission, the time left, what is missing"), ("check", "the done check"),
+    for name, text in (("setup", "Cowork: install the Shadow's copy of Kairu here, with your own PIN"),
+                       ("status", "the mission, the time left, what is missing"), ("check", "the done check"),
                        ("home", "come home (only when the done check passes)"), ("stop", "end the Shadow now")):
         commands.add_parser(name, help=text)
     background = commands.add_parser("run", help="the background part")
@@ -590,7 +722,11 @@ def main(argv=None) -> int:
             shadow = Shadow.join(args.invite, args.code, base)
             state = shadow.state
             print(f"Joined. This Shadow builds: {state['mission']}")
-            print(f"Its workspace: {base / WORK}  (read MISSION.md there; build only inside {state['pack']})")
+            if shadow.cowork:
+                print(f"Its copy of Kairu: {shadow.copy}  (read MISSION.md next to it; change Kairu there)")
+                print("Next: `python -m kairu.shadow setup` installs that Kairu here, with YOUR OWN PIN.")
+            else:
+                print(f"Its workspace: {base / WORK}  (read MISSION.md there; build only inside {state['pack']})")
             print(f"Time limit: {state['hours']:g} hours. Your Stop: `python -m kairu.shadow stop`.")
             if not args.no_background:
                 print("Its background part is running, with a small Kairu Shadow window." if start_background(base)
@@ -599,26 +735,48 @@ def main(argv=None) -> int:
         if args.command == "run":
             return run(base, args.window)
         shadow = Shadow(base)
+        if args.command == "setup":
+            if not shadow.cowork:
+                print("`setup` is for a Cowork Shadow. This one builds a skill pack: read MISSION.md in its workspace.")
+                return 1
+            problems = cowork.setup(shadow.copy)
+            if problems:
+                print("\nNot everything worked:\n  - " + "\n  - ".join(problems))
+                return 1
+            print("\nKairu is running on this laptop, under your own PIN. Ctrl+Alt+Space opens the bar. Change Kairu in "
+                  f"{shadow.copy}; `python -m kairu.shadow check` when you are done.")
+            return 0
         if args.command in ("status", "check"):
-            problems, ran = shadow.check()
+            problems, ran = shadow.check(with_tests=args.command == "check" or not shadow.cowork,
+                                         say=print if args.command == "check" else None)
             state = shadow.state
             print(f"Shadow {state['shadow']} for {state['friend']}: {state['mission']}")
-            print(f"Workspace: {shadow.pack_folder}   time left: {max(0, shadow.seconds_left()) / 3600:.1f} hours   "
+            if shadow.cowork:
+                print(f"Kairu here: {'installed (setup done)' if cowork.set_up(shadow.copy) else 'not installed yet (`setup`)'}")
+            print(f"Workspace: {shadow.copy if shadow.cowork else shadow.pack_folder}   time left: {max(0, shadow.seconds_left()) / 3600:.1f} hours   "
                   f"background part: {'running' if running(base) else 'not running'}")
             if problems:
                 print("Still missing:\n  - " + "\n  - ".join(problems))
                 return 1 if args.command == "check" else 0
             print(f"The done check passes ({ran} tests). `python -m kairu.shadow home` takes it home.")
             return 0
-        report = shadow.come_home("done" if args.command == "home" else "stopped")
-        if report["done"]:
+        report = shadow.come_home("done" if args.command == "home" else "stopped", say=print)
+        if report["done"] and shadow.cowork:
+            print(f"Home. Your {report['files']} changed files are on the branch {shadow.state['branch']} "
+                  f"(commit {report['commit'][:10]}); the Kairu set up here is removed.")
+            if "/pull/" in report["pr"]:
+                print(f"Pull request: {report['pr']}")
+            else:
+                print("Open the pull request" + (f" here: {report['pr']}" if report["pr"] else ", or ask the owner to."))
+        elif report["done"]:
             print(f"Home. The pack is on the branch {shadow.state['branch']} (commit {report['commit'][:10]}).")
             if "/pull/" in report["pr"]:
                 print(f"Pull request: {report['pr']}")
             else:
                 print("Open the pull request" + (f" here: {report['pr']}" if report["pr"] else ", or ask the owner to."))
         else:
-            print(f"The Shadow ended and removed itself. Your files are still in {base / WORK}.")
+            print("The Shadow ended and removed itself" + (" and the Kairu it set up" if shadow.cowork else "")
+                  + f". Your files are still in {base / WORK}.")
         print(f"Your receipt: {report['receipt']}")
         return 0
     except ShadowProblem as problem:

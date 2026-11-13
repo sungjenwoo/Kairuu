@@ -109,7 +109,8 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     "brain.plan": Executor("kairu.brain.ask:plan", _takes(order=str, ask=str, source=str), ("data_dir", "brain")),
     # Shadows and skill packs (Phase H, SHADOW.md): the relay and the data folder come from Guardian's config.yaml. A Shadow's
     # words are data: none of these takes a request from one, and a pack is run only through pack.run
-    "shadow.create": Executor("kairu.shadow.manager:create", _takes(friend=str, mission=str, pack=str, hours=float, repo=str),
+    "shadow.create": Executor("kairu.shadow.manager:create", _takes(friend=str, mission=str, pack=str, hours=float, repo=str,
+                                                                        mode=str, base=str),
                               ("data_dir", "relay"), single=True),
     "shadow.sync": Executor("kairu.shadow.manager:sync", NONE, ("data_dir", "relay"), single=True),
     "shadow.recall": Executor("kairu.shadow.manager:recall", _takes(shadow=float, give_up=bool), ("data_dir", "relay")),

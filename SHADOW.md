@@ -169,18 +169,80 @@ kairu shadow drop 2
 A kept lesson is words for you. It never grants a permission or changes a rule. (Feeding kept lessons to the brain comes
 with the rest of Phase H.)
 
+## Cowork mode: a full Kairu on your friend's laptop (ADR-039)
+
+A Cowork Shadow lets your friend work on **Kairu itself** (the task core, the bar, skills, anything) with a full Kairu on
+their laptop: what your laptop can do, theirs can do. Your choices (14 Nov 2026):
+
+- **Their own PIN** approves High steps on their laptop. Your PIN never goes there.
+- **None of your data goes**: no Gmail, paired phone, memory or AI keys. Their Kairu starts empty; they add their own free
+  AI key if they need the brain.
+- **Every change they make to Kairu comes home** as a branch and a pull request. You test it and merge it; nothing
+  installs or merges by itself.
+
+**You:**
+
+```
+kairu shadow create --cowork --for Omesh --mission "Make the task core open apps and sites in Chrome"
+```
+
+High ("yes" and your PIN). Its copy of Kairu starts from the branch this folder is on (`--base main` chooses another).
+Time limit: 24 hours unless you give `--hours`. A short name for the work comes from the mission (`--pack` sets it); it
+ends the branch's name.
+
+**Your friend** (the laptop setup above first, then):
+
+```
+cd $env:USERPROFILE\Kairuu
+git pull
+py -3.12 -m kairu.shadow join "INVITE" CODE      downloads Kairu into Kairu-shadow\workspace\kairu, then joins
+py -3.12 -m kairu.shadow setup                   installs that Kairu: Guardian at sign-in, THEIR OWN PIN, the bar
+```
+
+If they already installed Kairu somewhere else on that laptop, only one Guardian can run: in that other folder, first
+`kairu guardian uninstall`, `kairu guardian quit`, `kairu bar uninstall`, `kairu bar quit`.
+
+They change Kairu in `Kairu-shadow\workspace\kairu`, and use it there (Ctrl+Alt+Space opens the bar; after a code change,
+`.venv-guardian\Scripts\kairu guardian quit` then `... guardian run` in that folder). Then:
+
+```
+py -3.12 -m kairu.shadow check     Kairu's own check on exactly their changes (about 20 minutes; do not type meanwhile)
+py -3.12 -m kairu.shadow home      push the branch, open the pull request, remove the Kairu it set up
+```
+
+Done means: there are changes, and Kairu's own check passes on exactly those files (it runs again only if a file changed
+after it passed). `config.yaml` stays as it came, because two of the check's tests need voice and research off in it.
+
+Whenever the Shadow leaves (home, Stop, recall, time limit), the Kairu it set up is ended and taken out of Task Scheduler,
+so it never stays running there. When the work went home, the whole copy is deleted, its data folder (with their PIN)
+included; when it did not, the copy with their changes stays theirs.
+
+**You, when it is home:** `kairu shadow status N` lists the changed files and the pull request. Test before you merge,
+because it changes Kairu itself:
+
+```
+git fetch origin shadow/ID-NAME
+git checkout shadow/ID-NAME
+py -3.12 tools\check_guardian.py
+kairu guardian quit; kairu guardian run
+```
+
+If you like it, merge the pull request on GitHub. `kairu shadow install N` only shows these steps for a Cowork Shadow.
+
 ## Tiers
 
 | Action | Tier | |
 | --- | --- | --- |
-| `shadow.create` | High | "yes" and your PIN; your words are kept in the audit log as a hash only |
+| `shadow.create` | High | "yes" and your PIN, either mode; your words are kept in the audit log as a hash only |
 | `shadow.install` | High | "yes" and your PIN |
 | `pack.run` | High | "yes" and your PIN, every run (v0) |
 | `shadow.sync`, `shadow.recall`, `shadow.lesson`, `pack.remove` | Low | they only read reports, call a Shadow back, or take something away |
 
 ## Honest limits of v0
 
-- **No AI inside the Shadow yet.** ADR-031's "small brain of its own" is not built: the friend brings their own tools. So
+- **A Cowork Shadow's Kairu is a whole Kairu, acting on the friend's laptop** under the friend's PIN. It is the same
+  Guardian, with the same rules, as yours. What it brings home is code for you to review: read the pull request.
+- **No AI inside a pack Shadow yet.** ADR-031's "small brain of its own" is not built: the friend brings their own tools. So
   teach-back and call the master (ADR-033) are not built either.
 - **A window, not a tray icon,** shows the Shadow on the friend's laptop.
 - **The folder fence is the Shadow's own behaviour**: the Shadow program touches only its folder. It does not sandbox the

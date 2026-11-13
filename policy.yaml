@@ -274,7 +274,7 @@ actions:
   shadow.create:
     tier: High
     private: true
-    description: Make a Shadow for a friend - a temporary helper on their laptop with one empty folder and a key of its own, joined with an invite and a 6-digit code valid 15 minutes; it carries nothing of yours and can only report back
+    description: Make a Shadow for a friend - a temporary helper on their laptop with one empty folder and a key of its own, joined with an invite and a 6-digit code valid 15 minutes; it carries nothing of yours and can only report back. In cowork mode it also sets up a full Kairu there under your friend's own PIN, removed when it leaves, and brings home its changes to Kairu as a pull request
   shadow.install:
     tier: High
     description: Install the use case (skill pack) a Shadow brought home - exactly the files it signed for, after their tests pass again on this PC; it is your friend's code, so read its pull request first

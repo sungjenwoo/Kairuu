@@ -119,3 +119,18 @@ def test_the_kairu_command_lists_shadows_and_packs(program_with_pin):
     refused = kairu("shadow", "create", "--for", "Shruthi", "--mission", MISSION, "--repo", "x", input_text="no\n")
     assert refused.returncode == 1 and "High tier" in refused.stdout and ShadowStore(program_with_pin.data_dir).all() == []
     assert subprocess.run(["git", "--version"], capture_output=True).returncode == 0
+
+
+def test_a_cowork_shadow_is_made_through_guardian_with_yes_and_the_pin(program_with_pin, repo):
+    program = program_with_pin
+    create = Action("shadow.create", {"friend": "Omesh", "mission": "Make the task core open sites in Chrome",
+                                      "pack": "task-core", "hours": 24.0, "repo": str(repo), "mode": "cowork",
+                                      "base": "main"})
+    with pytest.raises(Refused, match="not approved"):
+        program.client.run(create)
+    run = program.client.run(create, approved(program, create))
+    wait_for(lambda: manager.read_offer(program.data_dir), timeout=30)
+    from kairu.shadow import wire
+    invite = wire.read_invite(manager.read_offer(program.data_dir)["text"])
+    assert invite["mode"] == "cowork" and invite["base"] == "main" and invite["hours"] == 24.0
+    program.client.end(run["run"])
