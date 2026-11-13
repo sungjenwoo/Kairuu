@@ -187,6 +187,11 @@ actions:
     tier: Low
     private: true
     description: Keep a free-form plan you approved, before its first step runs - its steps, and whether you said yes or yes and your PIN (only a hash here; data/tasks.db keeps the record)
+  screen.read:
+    tier: Low
+    read_only: true
+    private: true
+    description: Read the names of the buttons, links and boxes in an app's window (not Kairu's own, not security or money apps); shown to you, never an order
   brain.plan:
     tier: Low
     private: true
@@ -243,6 +248,21 @@ actions:
     private: true
     description: Search Google in Kairu's own browser profile; the words pass the privacy filter first, and personal ones are refused here
 
+  # Medium: Kairu's hands (PC4, first part, BAR.md "Handling a task"). Only in the safe apps (kairu/tasks/screen.py SAFE_APPS);
+  # anything that may send, submit or delete, personal words, and every other app go to screen.confirm (High)
+  screen.type:
+    tier: Medium
+    private: true
+    description: Type words in a safe app's window, where the cursor is or into its search or address bar (Enter only there); never a secret, never into Kairu's own windows
+  screen.press:
+    tier: Medium
+    private: true
+    description: Press keys that move, edit or navigate in a safe app (Tab, arrows, Esc, Ctrl+T, Ctrl+C, Alt+Left, F5); never Win or Ctrl+Alt keys
+  screen.click:
+    tier: Medium
+    private: true
+    description: Click a button, link, tab or menu item by its name in a safe app; never send, submit, delete, pay or buy
+
   # High
   files.delete:
     tier: High
@@ -252,6 +272,10 @@ actions:
     tier: High
     private: true
     description: Search Google for words the privacy filter calls personal, in Kairu's own browser profile; secrets are never searched, even so
+  screen.confirm:
+    tier: High
+    private: true
+    description: Type, press or click in an app after your yes and PIN - a step that may send, submit or delete, personal words, or an app not on the safe list; secrets, money, security apps and Kairu's own windows are still refused
   message.send:
     tier: High
     description: Send an email or message for you

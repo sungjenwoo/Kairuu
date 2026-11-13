@@ -29,7 +29,9 @@ def test_your_words_are_kept_as_a_hash_wherever_they_are_details():
                                                                        "voice.listen", "voice.speak", *DAY_4,
                                                                        "files.write", "files.open", "files.show",  # W2
                                                                        "task.order",  # D3
-                                                                       "shadow.create", "pack.run"}  # Phase H
+                                                                       "shadow.create", "pack.run",  # Phase H
+                                                                       "screen.read", "screen.type", "screen.press",  # PC4 hands
+                                                                       "screen.click", "screen.confirm"}
 
 
 def test_every_action_guardian_can_run_is_in_the_policy():

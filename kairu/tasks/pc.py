@@ -138,6 +138,57 @@ class StandIn:
     def shutdown(self) -> None:
         self._change("shutdown")
 
+    # --- Kairu's hands (kairu/tasks/screen.py): pc.json's "controls" {app: [[kind, name], ...]}, "command_lines" {app: text} ---
+
+    def foreground(self) -> Window | None:
+        windows = self.windows()
+        return windows[0] if windows else None
+
+    def bring_to_front(self, window: Window) -> None:
+        items = self.state().get("windows", [])
+        moved = [item for item in items if (item["app"], item["title"]) == (window.app, window.title)][:1]
+        self._change(f"front {window.app}", windows=moved + [item for item in items if item not in moved])
+
+    def command_line(self, window: Window) -> str:
+        return self.state().get("command_lines", {}).get(window.app, "")
+
+    def focus_field(self, window: Window, field: str, browser: bool) -> str:
+        boxes = self._controls(window, "box")
+        if browser:
+            where = "in the address bar" if field == "address" or not boxes else "in the page's search box"
+        elif window.app == "explorer":
+            where = "in the address bar" if field == "address" else "in the search box"
+        elif not boxes:
+            raise PcProblem(f"I can't find a search box in {window.app}")
+        else:
+            where = "in the search box"
+        self._change(f"field {window.app} {field}", search_focused=[*self.state().get("search_focused", []), window.app])
+        return where
+
+    def type_text(self, window: Window, text: str) -> None:
+        time.sleep(float(self.state().get("slow", 0)))
+        typed = {**self.state().get("typed", {}), window.app: self.state().get("typed", {}).get(window.app, "") + text}
+        self._change(f"type {window.app} {text}", typed=typed)
+
+    def press(self, window: Window, keys: str) -> None:
+        self._change(f"press {window.app} {keys}")
+
+    def focus_is_search(self, window: Window) -> bool:
+        return window.app in self.state().get("search_focused", [])
+
+    def _controls(self, window: Window, kind: str = "") -> list[tuple[str, str]]:
+        found = [(item[0], item[1]) for item in self.state().get("controls", {}).get(window.app, [])]
+        return [item for item in found if not kind or item[0] == kind]
+
+    def find_control(self, window: Window, name: str) -> str | None:
+        return _best_control(name, [found for kind, found in self._controls(window) if kind in CLICKABLE])
+
+    def click_control(self, window: Window, name: str) -> None:
+        self._change(f"click {window.app} {name}")
+
+    def read_controls(self, window: Window) -> list[tuple[str, str]]:
+        return self._controls(window)
+
 
 class Windows:
     # --- windows ---------------------------------------------------------------------------------
@@ -235,8 +286,7 @@ class Windows:
     def launch(self, path: str) -> None:
         """Through Explorer, so that the app belongs to your desktop and stays open when this action ends."""
         explorer = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "explorer.exe"
-        subprocess.Popen([str(explorer), path], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        time.sleep(0.3)  # Explorer hands it to the desktop's own Explorer, and this one ends
+        _hand_to_desktop([str(explorer), path])
 
     def open_file(self, path: str) -> None:
         """A file or folder of the work folder, with its own app, through Explorer (as a double-click would). files.open has
@@ -250,8 +300,7 @@ class Windows:
         if '"' in path:
             raise PcProblem("that name can't be shown")
         explorer = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "explorer.exe"
-        subprocess.Popen(f'"{explorer}" /select,"{path}"', stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        time.sleep(0.3)
+        _hand_to_desktop(f'"{explorer}" /select,"{path}"')
 
 
     # --- Kairu's own browser (kairu/tasks/web.py) ---------------------------------------------------
@@ -287,6 +336,130 @@ class Windows:
         link = folder / f"open-{time.time_ns()}.lnk"
         make_shortcut(link, browser, subprocess.list2cmdline(arguments))
         self.launch(str(link))
+
+    # --- Kairu's hands (kairu/tasks/screen.py): keys, clicks and UI Automation through kairu/hands.py -----------------------
+
+    def foreground(self) -> Window | None:
+        import ctypes
+        from ctypes import wintypes
+        user32 = _user32()
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            return None
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        length = user32.GetWindowTextLengthW(hwnd)
+        title = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(hwnd, title, length + 1)
+        return Window(int(hwnd), _program_of(pid.value), title.value)
+
+    def bring_to_front(self, window: Window) -> None:
+        """Make this window the one you type into. Windows guards the front, so: AttachThreadInput, then UI Automation's own
+        SetFocus. No key is ever pressed to get there. If neither works, Kairu says so and types nothing."""
+        from kairu import hands
+        import ctypes
+        user32, hwnd = _user32(), window.handle
+        if not user32.IsWindow(hwnd):
+            raise PcProblem(f"that {window.app} window has closed")
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        if hands.in_front(hwnd):
+            return
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        front = user32.GetForegroundWindow()
+        theirs, mine = user32.GetWindowThreadProcessId(front, None) if front else 0, kernel32.GetCurrentThreadId()
+        attached = bool(theirs and theirs != mine and user32.AttachThreadInput(mine, theirs, True))
+        try:
+            user32.BringWindowToTop(hwnd)
+            user32.SetForegroundWindow(hwnd)
+        finally:
+            if attached:
+                user32.AttachThreadInput(mine, theirs, False)
+        if hands.wait_front(hwnd, 0.6):
+            return
+        hands.uia("focus", window)
+        if not hands.wait_front(hwnd, 1.0):
+            raise PcProblem(f"Windows didn't let Kairu bring {window.app} to the front; click it once and try again")
+
+    def command_line(self, window: Window) -> str:
+        """The command line of a browser window's program: to know the workspace's own window (its own profile folder)."""
+        from kairu import hands
+        if window.app not in ("chrome", "msedge"):
+            return ""
+        return hands.command_line_of(hands.pid_of(window.handle))
+
+    def focus_field(self, window: Window, field: str, browser: bool) -> str:
+        """Put the cursor in the search or address bar. Where it went, in words."""
+        from kairu import hands
+        if browser and field == "address":
+            self.press(window, "ctrl+l")
+            return "in the address bar"
+        if browser:
+            if hands.uia("search", window, page=True).get("found"):
+                self.press(window, "ctrl+a")
+                return "in the page's search box"
+            self.press(window, "ctrl+l")
+            return "in the address bar"
+        if window.app == "explorer":
+            self.press(window, "ctrl+l" if field == "address" else "ctrl+e")
+            return "in the address bar" if field == "address" else "in the search box"
+        if not hands.uia("search", window).get("found"):
+            raise PcProblem(f"I can't find a search box in {window.app}")
+        self.press(window, "ctrl+a")
+        return "in the search box"
+
+    def type_text(self, window: Window, text: str) -> None:
+        """Type, a few letters at a time, only while this window's program is in front: if another window comes to the front,
+        typing stops there."""
+        from kairu import hands
+        hands.keys_released()
+        units = text.encode("utf-16-le")
+        letters = [int.from_bytes(units[at:at + 2], "little") for at in range(0, len(units), 2)]
+        for start in range(0, len(letters), hands.TYPE_CHUNK):
+            if not hands.in_front(window.handle):
+                raise PcProblem("I stopped typing: another window came to the front")
+            events = []
+            for unit in letters[start:start + hands.TYPE_CHUNK]:
+                events += [hands.key(0, False, unit), hands.key(0, True, unit)]
+            hands.send(events, window.handle)
+            time.sleep(0.02)
+        time.sleep(0.15)  # the app's own suggestions settle before Enter
+
+    def press(self, window: Window, keys: str) -> None:
+        from kairu import hands
+        hands.keys_released()
+        if not hands.in_front(window.handle):
+            raise PcProblem("another window came to the front, so I pressed nothing")
+        names = keys.split("+")
+        held, key = names[:-1], names[-1]
+        vk = hands.VK
+        events = [hands.key(vk[name], False) for name in held] + [hands.key(vk[key], False), hands.key(vk[key], True)]
+        events += [hands.key(vk[name], True) for name in reversed(held)]
+        hands.send(events, window.handle)
+        time.sleep(0.15)
+
+    def focus_is_search(self, window: Window) -> bool:
+        """True when the cursor is in a search or address box of this window: there Enter is a search, not a send."""
+        from kairu import hands
+        return bool(hands.uia("focused", window).get("search"))
+
+    def find_control(self, window: Window, name: str) -> str | None:
+        from kairu import hands
+        return hands.uia("find", window, name).get("found") or None
+
+    def click_control(self, window: Window, name: str) -> None:
+        from kairu import hands
+        done = hands.uia("click", window, name)
+        if done.get("clicked"):
+            return
+        point = done.get("point")
+        if not point:
+            raise PcProblem(f'"{name}" can\'t be clicked')
+        hands.click_at(window, int(point[0]), int(point[1]))
+
+    def read_controls(self, window: Window) -> list[tuple[str, str]]:
+        from kairu import hands
+        return [(item[0], item[1]) for item in hands.uia("read", window).get("seen", []) if isinstance(item, list) and len(item) == 2]
 
     # --- sound -----------------------------------------------------------------------------------
 
@@ -370,6 +543,37 @@ class Windows:
 
 
 BROWSER_FOLDERS = {"chrome": Path("Google") / "Chrome" / "Application", "edge": Path("Microsoft") / "Edge" / "Application"}
+
+
+HANDOVER_SECONDS = 15
+
+
+def _hand_to_desktop(command) -> None:
+    """Start a helper Explorer and wait until it has handed the path to your desktop's own Explorer.
+
+    The helper runs inside the action's job, and the job is ended as soon as the action ends. It used to get a fixed 0.3 s:
+    on a slower laptop it was ended before it had handed over, so nothing opened while Kairu said "Opened Chrome". The
+    desktop's Explorer, which starts the app, is outside the job, so once the helper has ended the app stays open.
+    """
+    helper = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        helper.wait(timeout=HANDOVER_SECONDS)  # Explorer's own exit code is 1 even when it worked, so it is not read
+    except subprocess.TimeoutExpired:
+        raise PcProblem("Windows did not open it in time; try again") from None
+
+
+CLICKABLE = ("button", "link", "menu", "tab", "item")
+
+
+def _best_control(name: str, names) -> str | None:
+    """The control you mean: the same name (any capitals), else the shortest name that has your words in it."""
+    wanted = " ".join(name.lower().split())
+    names = [" ".join(str(found).split()) for found in names if str(found).strip()]
+    exact = [found for found in names if found.lower() == wanted]
+    if exact:
+        return exact[0]
+    holding = sorted((found for found in names if wanted in found.lower()), key=len)
+    return holding[0] if holding else None
 
 
 def _plain(path: str) -> str:
@@ -482,6 +686,16 @@ def _user32():
     user32.MonitorFromWindow.restype = wintypes.HANDLE
     user32.GetMonitorInfoW.argtypes = (wintypes.HANDLE, ctypes.c_void_p)
     user32.SetWindowPos.argtypes = (wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT)
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.BringWindowToTop.argtypes = (wintypes.HWND,)
+    user32.IsIconic.argtypes = (wintypes.HWND,)
+    user32.AttachThreadInput.argtypes = (wintypes.DWORD, wintypes.DWORD, wintypes.BOOL)
+    user32.GetWindowRect.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.RECT))
+    user32.WindowFromPoint.argtypes = (wintypes.POINT,)
+    user32.WindowFromPoint.restype = wintypes.HWND
+    user32.GetAncestor.argtypes = (wintypes.HWND, wintypes.UINT)
+    user32.GetAncestor.restype = wintypes.HWND
+    user32.SetCursorPos.argtypes = (ctypes.c_int, ctypes.c_int)
     return user32
 
 
@@ -613,4 +827,3 @@ def _audio_endpoint():
     if not endpoint:
         raise PcProblem("this PC has no speakers to set")
     return endpoint
-

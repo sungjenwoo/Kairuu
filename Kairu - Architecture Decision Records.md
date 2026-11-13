@@ -54,6 +54,7 @@ superseded by a new one.
 | ADR-036 | W2 finishes the workspace: files panel and three file skills, voice in the workspace, one shared mic, open the workspace from the bar, Ember Glow | **Accepted** 11 Nov 2026 |
 | ADR-038 | Shadow v0: a Shadow goes to a friend's laptop, the friend builds a use case (a skill pack) in it, it comes home by a GitHub branch and a signed report, and the owner installs it with the PIN | **Accepted** 12 Nov 2026 (the flow); the v0 choices marked "for the owner" are accepted when the owner merges the Shadow v0 pull request |
 | ADR-039 | Cowork Shadow: a full Kairu on the friend's laptop under the friend's own PIN, nothing of the owner's, and every change to Kairu comes home as a pull request | **Accepted** 14 Nov 2026 (the owner's three answers); built in the Shadow v0 pull request |
+| ADR-040 | Kairu's hands (PC4, first part): type, press, click and read in an app's window, so a task is handled, not just begun; built by Omesh's Cowork Shadow | **Proposed** 14 Nov 2026: accepted when the owner merges its pull request |
 
 The full wording of ADR-000 to ADR-011 (19 Oct 2026) is in the appendix. ADR-012's full wording is
 in the live register in Claude Docs; its decision was: The Agency personas as development-time
@@ -604,6 +605,36 @@ unchanged. The owner's Guardian, policy tiers and Critical rules are unchanged; 
 
 **Consequences.** A pull request from a Cowork Shadow can change anything, Guardian included, so it is reviewed and tested
 like any other change to Kairu (CLAUDE.md: never weaken Guardian; the owner merges). Default time limit 24 hours.
+
+## ADR-040 — Kairu's hands: handling a task, not just beginning it (PC4, first part)
+
+**Why (Omesh, in his Cowork Shadow, 14 Nov 2026):** "Kairu can perform the tasks but can't handle the tasks", for example
+"open Chrome, then in the search bar type Instagram". Kairu opened Chrome and stopped: the second half of the order was not
+a skill, so the whole line was read as one app name ("I can't find an app called chrome and type ...").
+
+**Proposed (built in the pull request from shadow/d9e44e2d-task-handling; BAR.md "Handling a task"):**
+
+1. **Four skills and one careful twin**, each a Guardian action: `screen.read` (Low, read-only), `screen.type`,
+   `screen.press`, `screen.click` (Medium), and `screen.confirm` (High: the same hands after "yes" and the PIN).
+2. **Medium only in the safe apps** (kairu/tasks/screen.py `SAFE_APPS`: the browsers, Notepad, WordPad, File Explorer,
+   Word, Excel, PowerPoint, OneNote, Spotify, Paint, Sticky Notes), as the App Master Plan says ("unknown app actions start
+   at High until the owner marks them safe"). The owner marks another app safe by adding it there in a pull request.
+3. **High (screen.confirm)** for a step that may send, submit or delete: Enter where it may send (not in Notepad and the
+   like, and not in a search or address bar), Delete, Ctrl+Enter, Alt+F4, a button named Send / Post / Delete / Confirm /
+   Sign in ..., personal words, and any step in an app that isn't on the safe list.
+4. **Refused, with no approval path:** Kairu's own windows (the bar, the workspace), security, password, terminal and
+   system tools, bank and payment apps and pages, Pay / Buy / Checkout / Place order buttons, Win and Ctrl+Alt keys and
+   Shift+Delete, a secret in the words, and any scheme but http and https in a browser's address bar.
+5. **One task, handled as one:** the task core splits an order at "and", "then" and commas into the fewest steps that are
+   each a skill, a screen step with no app works in the app the step before opened, and "press enter" after typing into a
+   search or address bar is that bar's Enter. Plans from the brain may use the four skills (never screen.confirm).
+6. **Where key presses come from:** only `kairu/hands.py`, outside kairu/tasks and kairu/bar (whose test forbids key
+   presses, so nothing there can fill the bar's card). Every key, letter and click names its window and is sent only while
+   that window's program is in front and is not Kairu's own; controls are found with Windows' UI Automation through a fixed
+   PowerShell script, the names going in as data.
+
+**Not changed:** every existing tier, Critical rule and test. **Not built yet (the rest of PC4):** reading any window as
+full text, a screenshot fallback, "it/there" from the screen, marking apps safe from the bar.
 
 ---
 

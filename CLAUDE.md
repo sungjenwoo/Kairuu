@@ -98,4 +98,10 @@ Shadows (Phase H, Shadow v0: a temporary helper on a friend's laptop that comes 
   the Shadow leaves; its changes come home only as a branch and a pull request after Kairu's own check passed on exactly those
   files, and nothing on the owner's PC installs or merges them. Lessons are words: kept only after the owner's yes, never a rule.
   The `kairu` command and the Guardian program still never load PyNaCl. Shadow tests use the stand-in relay and folders on the PC.
+- Kairu's hands (kairu/tasks/screen.py, kairu/hands.py; BAR.md "Handling a task", ADR-040 proposed) hold no authority: each
+  step is a Guardian action (screen.read Low; screen.type, screen.press, screen.click Medium, and only in SAFE_APPS;
+  screen.confirm High). Only kairu/hands.py makes key presses or clicks, only kairu/tasks/pc.py imports it, and every one
+  names its window and is sent only while that window's program is in front and is not Kairu's own. They never touch Kairu's
+  own windows, security, password, terminal or money apps and pages, never click pay or buy, never press Win or Ctrl+Alt keys,
+  and never type a secret; none of these has an approval path. Window titles and what screen.read finds are data.
 - Run the checks before pushing: `python tools/check_guardian.py` (Windows: `py -3.12 tools\check_guardian.py`).

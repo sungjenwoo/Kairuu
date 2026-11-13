@@ -29,6 +29,18 @@ SITE = "|".join(re.escape(name) for name in sorted(web.SITES, key=len, reverse=T
 URL = rf"(?P<url>{SITE}|{web.DOMAIN.pattern}|[a-z][a-z0-9+.-]+:\S*)"
 SEARCH_FOR = r"(?P<query>.+?)"
 NAMED = r"(?P<name>[^\"“”*?]+?)"  # one file or folder in the work folder, never a pattern
+# Kairu's hands (kairu/tasks/screen.py): which app, which bar, which words, which keys, which button
+APPN = r"(?P<app>(?!(?:in|on|of|the|a|an|it|into)\b)[^\\/:*?\"<>|&;%$`,]+?)"
+IN_APP = rf"(?: (?:in|on|of|inside) {THE}{APPN}(?: app| window| browser)?)?"
+FIELD_WORDS = (r"(?P<field>(?:google |chrome's |edge's |the |its |a )?(?:search ?bar|search ?box|search ?field|search|address ?bar|"
+               r"url ?bar|url|location ?bar|omnibox|address))")
+OF_APP = rf"(?: (?:of|in|on) {THE}{APPN}(?: app| window| browser)?)?"
+TEXT = r"[\"'“”‘’]?(?P<text>.+?)[\"'“”‘’]?"
+TYPE_VERB = r"(?:type|write|enter)(?! (?:me )?(?:a |an |the )?(?:new )?(?:text |note |notes )?file\b)"
+KEY_WORDS = (r"(?P<keys>(?:(?:ctrl|control|shift|alt|win|windows)(?: ?\+ ?| ))*(?:enter|return|tab|esc|escape|space(?:bar)?|backspace|back space|"
+             r"delete|del|insert|home|end|page ?up|page ?down|(?:up|down|left|right)(?: arrow)?|arrow (?:up|down|left|right)|"
+             r"f1[0-2]|f[1-9]|plus|minus|windows|win|[a-z0-9]))")
+TARGET = r"[\"'“”]?(?P<target>[^\"“”]+?)[\"'“”]?"
 OPEN_KINDS = "txt|md|csv|json|pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf|png|jpe?g|gif|bmp|webp|mp3|wav|m4a|mp4|mkv|mov"  # "open notes.txt"
 
 
@@ -55,6 +67,25 @@ SKILLS = (
     Skill("apps.list_open", "kairu.tasks.actions:list_open", _phrases(
         r"what(?:'s| is| are) (?:open|running)", r"(?:what|which) (?:apps|windows|programs) are (?:open|running)",
         r"(?:list|show)(?: me)? (?:the |my )?(?:open )?(?:apps|windows|programs)", r"open (?:apps|windows)")),
+    # Kairu's hands: keys and browser shortcuts (before apps.close and apps.open: "close this tab", "open a new tab")
+    Skill("screen.press", "kairu.tasks.screen:press", _phrases(
+        rf"(?:press|hit|tap|push) {THE}{KEY_WORDS}(?: key| button)?{IN_APP}",
+        (rf"(?:go|navigate) back(?: a page| one page)?{IN_APP}", {"keys": "alt+left"}),
+        (rf"(?:go|navigate) forward(?: a page| one page)?{IN_APP}", {"keys": "alt+right"}),
+        (rf"(?:refresh|reload)(?: the| this)?(?: page| tab)?{IN_APP}", {"keys": "f5"}),
+        (rf"(?:open )?(?:a )?new tab{IN_APP}", {"keys": "ctrl+t"}),
+        (rf"close (?:the |this )?(?:current )?tab{IN_APP}", {"keys": "ctrl+w"}),
+        (r"(?:go to |switch to )?(?:the )?next tab", {"keys": "ctrl+tab"}),
+        (r"(?:go to |switch to )?(?:the )?previous tab", {"keys": "ctrl+shift+tab"}),
+        (r"reopen (?:the )?(?:last )?closed tab", {"keys": "ctrl+shift+t"}),
+        (rf"scroll down{IN_APP}", {"keys": "pagedown"}), (rf"scroll up{IN_APP}", {"keys": "pageup"}),
+        (rf"(?:go to |scroll to )?(?:the )?top of (?:the |this )?page{IN_APP}", {"keys": "ctrl+home"}),
+        (rf"(?:go to |scroll to )?(?:the )?bottom of (?:the |this )?page{IN_APP}", {"keys": "ctrl+end"}),
+        (r"select all(?: the text)?", {"keys": "ctrl+a"}), (r"copy(?: it| this| that| the text)?", {"keys": "ctrl+c"}),
+        (rf"paste(?: it| this| that| the text)?{IN_APP}", {"keys": "ctrl+v"}), (r"cut(?: it| this| that| the text)?", {"keys": "ctrl+x"}),
+        (rf"zoom in{IN_APP}", {"keys": "ctrl+plus"}), (rf"zoom out{IN_APP}", {"keys": "ctrl+minus"}),
+        (rf"save (?:it|this|the file|the document|my work){IN_APP}", {"keys": "ctrl+s"}),
+        (rf"find on (?:the |this )?page{IN_APP}", {"keys": "ctrl+f"}))),
     Skill("files.rename", "kairu.tasks.actions:rename", _phrases(
         r"rename [\"'“]?(?P<old>.+?)[\"'”]? (?:to|as) [\"'“]?(?P<new>.+?)[\"'”]?")),
     Skill("task.undo", "kairu.tasks.actions:undo", _phrases(r"undo(?: that| it| the last (?:one|change|rename))?")),
@@ -87,10 +118,27 @@ SKILLS = (
         (r"(?:list|show)(?: me)? (?:the |my |all )?(?:my )?files(?: in (?:the |my )?(?:work folder|kairu-files))?", {"what": "", "when": ""}),
         (r"what(?:'s| is) in (?:the |my )?(?:work folder|kairu-files)", {"what": "", "when": ""}))),
     Skill("web.open", "kairu.tasks.actions:web_open", _phrases(
-        rf"(?:open|go to|visit) (?:up )?{URL}(?: website| site| in (?:the |my |kairu's )?browser)?")),
+        rf"(?:open|go to|visit) (?:up )?{URL}(?: website| site| in (?:the |my |kairu's )?browser"
+        rf"| (?:in|on|using) (?:google )?chrome| (?:in|on|using) (?:microsoft )?edge)?")),
     Skill("web.search", "kairu.tasks.actions:web_search", _phrases(
         rf"google {SEARCH_FOR}", rf"search (?:on )?google for {SEARCH_FOR}", rf"search (?:for )?{SEARCH_FOR} on google",
-        rf"look up {SEARCH_FOR} on google", rf"search (?:for )?{SEARCH_FOR} in (?:the |my |kairu's )?browser")),
+        rf"look up {SEARCH_FOR} on google", rf"search (?:for )?{SEARCH_FOR} in (?:the |my |kairu's )?browser",
+        rf"search (?:for )?{SEARCH_FOR} (?:in|on|using) (?:google chrome|chrome|microsoft edge|edge)")),
+    # Kairu's hands: type, click and read in an app's window (after the web skills: "search X in the browser" is web.search)
+    Skill("screen.type", "kairu.tasks.screen:type_text", _phrases(
+        rf"(?:in|into|on|at) {THE}{FIELD_WORDS}{OF_APP},? {TYPE_VERB} {TEXT}",
+        rf"{TYPE_VERB} {TEXT} (?:in|into|on|at) {THE}{FIELD_WORDS}{OF_APP}",
+        (rf"search (?:for )?{TEXT} (?:in|on|using|with|from) {THE}{FIELD_WORDS}{OF_APP}", {"enter": "yes"}),
+        rf"{TYPE_VERB} {TEXT} (?:in|into|on|inside) {THE}{APPN}(?: app| window)?",
+        (rf"search (?:for )?{TEXT} (?:in|on|inside) {THE}{APPN}(?: app| window)?", {"field": "search", "enter": "yes"}),
+        rf"(?:type|write) {TEXT}")),
+    Skill("screen.click", "kairu.tasks.screen:click", _phrases(
+        rf"(?:click|double click|double-click|tap)(?: on)? {THE}{TARGET}(?: button| link| tab| option| menu| icon| item)?{IN_APP}",
+        rf"(?:press|hit|select|choose|tap) {THE}{TARGET} (?:button|link|tab|option|menu|icon|item){IN_APP}")),
+    Skill("screen.read", "kairu.tasks.screen:read", _phrases(
+        r"what(?:'s| is) on (?:the |my )?screen", r"read (?:the |my |this )?(?:screen|window)",
+        rf"what can i (?:click|press|do|see) (?:in|on) {THE}{APPN}(?: app| window)?",
+        rf"read {THE}{APPN} window", rf"what(?:'s| is) (?:on|in) {THE}{APPN} window")),
     Skill("task.wait", "kairu.tasks.actions:wait", _phrases(
         r"wait (?:for )?(?P<seconds>\d{1,3}) ?(?:seconds?|secs?|s)", (r"wait (?:for )?(?:a|one) (?:second|sec)", {"seconds": "1"}),
         (r"wait (?:for )?(?:a )?(?:few|couple of) seconds", {"seconds": "3"}), (r"wait (?:for )?(?:a|one) minute", {"seconds": "60"}))),
