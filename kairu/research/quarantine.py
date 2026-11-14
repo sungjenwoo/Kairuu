@@ -156,8 +156,11 @@ def _section(number: int, host: str, title: str, lines: list[str]) -> str:
     return "\n".join([f"[{number}] From {host}:", *quoted])
 
 
-def block(results: list[dict], pages: list[dict], question: str, day: date | None = None) -> Evidence:
-    """The search results and pages as the marked block of quoted text, with the pages used as sources."""
+def block(results: list[dict], pages: list[dict], question: str, day: date | None = None,
+          sections: int = MOST_SECTIONS, per_page: int = MOST_PER_PAGE) -> Evidence:
+    """The search results and pages as the marked block of quoted text, with the pages used as sources.
+
+    sections, per_page: deep research asks for more pages with less of each, so about the same amount goes to the AI."""
     words = {word for word in WORD.findall(question.lower()) if word not in COMMON}
     want_results = about_a_result(question)
     read = {page.get("asked") or page.get("url"): page for page in pages}
@@ -172,7 +175,7 @@ def block(results: list[dict], pages: list[dict], question: str, day: date | Non
         title = next(iter(safe_lines(page.get("title") or item.get("title") or "")[0]), "")[:200]
         named = [place for place, line in enumerate(lines) if want_results and names_a_result(line)]
         near = {nearby for place in named for nearby in range(max(0, place - 2), place + 1)}  # the teams are often just above
-        kept = _best(lines, words, MOST_PER_PAGE, near)
+        kept = _best(lines, words, per_page, near)
         if not kept:
             continue
         url = page.get("url") or item["url"]
@@ -185,7 +188,7 @@ def block(results: list[dict], pages: list[dict], question: str, day: date | Non
     if any(entry["on_day"] is True for entry in found if entry["results"]):  # nor is another day's page beside that day's
         found = [entry for entry in found if entry["on_day"] is not False]
     found.sort(key=lambda entry: {True: 0, None: 1, False: 2}[entry["on_day"]])  # stable: otherwise as ranked
-    found = found[:MOST_SECTIONS]
+    found = found[:sections]
     marker = f"WEB TEXT {secrets.token_hex(6)}"
     while found:
         sections = [_section(number, entry["host"], entry["title"], entry["lines"]) for number, entry in enumerate(found, 1)]

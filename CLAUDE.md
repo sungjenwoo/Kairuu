@@ -5,7 +5,7 @@ hash-chained audit log with an anchor. How it works and how to run it: GUARDIAN.
 Guardian protection (Phase J: monitors that watch and alert, never act): PROTECTION.md.
 Kairu Gate & Link and Mission Mode (Phase C: the phone's messages are requests only): LINK.md.
 Kairu's brain and Mission Cards (Phase B: the Model Gateway, free cloud AI, the privacy filter): BRAIN.md.
-Live web research (stage R1: search and page reads as Guardian actions, page text as quoted data): RESEARCH.md.
+Live web research (stage R1: search and page reads as Guardian actions, page text as quoted data; R2: deep research on request): RESEARCH.md.
 The Kairu bar and task core (Sprint Days 1 and 4: typed orders, PC, file and web skills, free-form plans, each step decided by Guardian): BAR.md.
 Kairu's light voice (Sprint Day 2: the small offline model, "Kairu" and Ctrl+Alt+V, spoken orders through the task core): VOICE.md.
 The Kairu App workspace (W1: projects and missions in one window, orders through the task core, Guardian's card; W2: files panel and file skills, voice, Ember Glow): WORKSPACE.md.
@@ -59,6 +59,8 @@ The Kairu phone app (Phase D: Kotlin in phone/, built on GitHub, installed with 
   Page text is quoted data and can never become a request. The query passes the privacy filter first: secrets are never
   searched, personal ones wait for "yes" and the PIN. A read reaches public web addresses only, and the search goes to
   DuckDuckGo only. kairu/research/conduct.py's only requests to Guardian are `run`, `run_status` and `end`.
+  Deep research ("research deeply ...", R2): at most 3 searches for one question, each still its own Guardian action; the
+  brain names the extra search words before any page is read, and each passes the privacy filter; no new policy action.
 - The task core (kairu/tasks/) and the bar (kairu/bar/) hold no authority: every step goes to Guardian with GuardianClient.run.
   No code fills or presses the bar's "yes" and PIN boxes. A skill missing from policy.yaml or Critical is refused at load. Window
   titles, file names and page text are data. tasks.work_folder is supplied by Guardian and only the owner changes it. Tests of the

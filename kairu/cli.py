@@ -1370,7 +1370,11 @@ def _ask_dry_run(cfg, question: str) -> int:
             print(f"  Privacy filter: public. It goes to {where} without asking (option A).")
         if route.follow_up:
             print("  It follows the last answer, so the last question and answer go with it.")
-        if route.research and not verdict.secret:
+        if route.deep and not verdict.secret and cfg.research_enabled and not verdict.personal:
+            print("  Deep research: up to 3 searches (these words, and up to 2 more angles the AI names from them; all leave "
+                  "this PC), up to 9 pages, then a short report with numbered sources:")
+            print(f"    {route.query}")
+        elif route.research and not verdict.secret:
             if cfg.research_enabled:
                 print("  It needs fresh facts, so Guardian searches DuckDuckGo first, for these words (they leave this "
                       "PC), and reads the top pages:")

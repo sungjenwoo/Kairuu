@@ -9,8 +9,9 @@
     L3  free cloud AI: every other question, after the privacy filter (kairu/brain/privacy.py). A question that
         needs fresh facts (today, latest, who holds an office now, scores, news, prices, weather, dates) or says
         "search" is marked `research`: with research on, Guardian's search and page reads come first (RESEARCH.md)
-    L4  team mode (several agents, deep research): building apps or sites, deep research. It comes with
-        Phase G; until then Kairu says so instead of guessing
+    L4  team mode (several agents): building apps or sites, long reports. It comes with Phase G; until then Kairu
+        says so instead of guessing. Deep research on request ("research deeply ...") is built: it is an L3 question
+        marked `deep`, which gets several searches and a short report (RESEARCH.md "Deep research")
 
 route() is rules only, no AI: the same question always goes to the same level.
 """
@@ -40,6 +41,7 @@ class Route:
     dated: bool = False  # the answer may have changed since the model learned it
     research: bool = False  # it needs fresh facts, or you said "search": the web comes first, when research is on
     query: str = ""  # for research: the words to search for (the Gateway writes out "today" as a date)
+    deep: bool = False  # "research deeply ...": several searches and a short report with numbered sources (RESEARCH.md)
 
 
 POLITE = re.compile(r"^(?:(?:hey|hi|ok|okay|hello)\s+)?(?:kairu[\s,:!.-]*)?(?:please\s+|pls\s+|plz\s+)?"
@@ -126,6 +128,11 @@ FRESH = re.compile(r"\b(?:today|tonight|yesterday|tomorrow|now|currently|current
                    r"when(?:'s| is)|what date|which date)\b", re.IGNORECASE)
 SEARCH = re.compile(r"(?:web |internet |online )?(?:search|google|look up)(?: (?:on )?(?:the )?(?:web|internet|online))?"
                     r"(?: (?:for|about))?\s+(?P<words>\S.*)")
+# Deep research, on request only (RESEARCH.md "Deep research"): "research deeply X", "deep research on X", "research X in depth"
+DEEP = re.compile(r"(?:(?:do|make|run|start|give me) )?(?:(?:a|some) )?(?:deep|detailed|thorough|full|in-depth) research"
+                  r"(?: (?:on|about|into|of|for))?\s+(?P<after>\S.*)|"
+                  r"research deeply(?: (?:on|about|into))?\s+(?P<deeply>\S.*)|"
+                  r"research (?:(?:on|about|into) )?(?P<before>\S.*?),? (?:deeply|in depth|in detail|thoroughly)")
 LONGEST_QUERY = 300
 
 
@@ -147,6 +154,10 @@ def route(question: str, previous: tuple[str, str] | None = None) -> Route:
         if re.match(pattern, text) and not re.match(r"(?:how|what|why|when|where|which|who|is|are|can i|should i|do i)\b",
                                                     text):
             return Route("L0", "action", name)
+    deep = DEEP.fullmatch(text)
+    if deep:  # before team mode: deep research is built (the rest of L4 comes with Phase G)
+        words = re.sub(r"[ ,]+(?:please|pls|plz)$", "", next(group for group in deep.groups() if group))[:LONGEST_QUERY].strip()
+        return Route("L3", "cloud", privacy=privacy.classify(question), dated=True, research=True, query=words, deep=True)
     if re.match(TEAM, text):
         return Route("L4", "team")
     words = re.findall(r"[a-z']+", text)

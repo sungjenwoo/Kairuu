@@ -169,6 +169,74 @@ including the small starter a venv's Python runs on Windows. The limit is checke
 machine the same process with ddgs loaded counts about 42 MiB, so the test there only prints it. CI never searches the real web, so a real search's memory is measured here, and `research_gate.py` shows
 it again in step 1. Times through the real DuckDuckGo and the real AI together come from your gate test.
 
+## Deep research (stage R2, 14 Nov 2026)
+
+Say **"research deeply ..."** and Kairu does more than one quick search: up to 3 searches, up to 9 pages, and a short report
+with numbered sources. Everything else stays quick, as before (your choice, 14 Nov: quick by default, deep on request).
+
+| You say | What happens |
+| --- | --- |
+| `kairu ask "research deeply how solar panels work"` | 3 searches, the pages, then a report: one line with the answer, 4 to 6 key points each with its source numbers like `[2]`, a `Not sure:` line where the pages disagree, and one follow-up offer. `(L3: Groq, 21 s; deep research: 3 searches, read 8 web pages)` |
+| "do a deep research on electric cars in India", "research black holes in depth", "detailed research about ..." | The same. Also "thorough", "full", "in detail", "thoroughly" |
+| `kairu ask "sources?"` | The links behind `[1]`, `[2]`, ... from this PC; nothing is sent |
+| "Kairu, research deeply ..." by voice | The whole report is shown in the bar; Kairu says only the first line and the one follow-up question (Tenmin) |
+| `kairu ask --dry-run "research deeply ..."` | The words that would be searched. Nothing is sent |
+
+**How it flows.**
+
+```
+"research deeply TOPIC" ─► Guardian decides brain.ask ─► the router marks it deep ─► the privacy filter, as for any question
+      ▼
+ the brain names the searches (one AI call):  1. TOPIC, in your own words   2. and 3. two more angles the AI writes
+      each angle must be 3 to 120 characters, public by the privacy filter, no order and no address; if not, it is dropped
+      ▼
+ kairu/research/conduct.py asks Guardian, one after the other:   search 1, read its top 3 pages
+                                                                 search 2, read up to 3 pages not read yet
+                                                                 search 3, read up to 3 pages not read yet
+      ▼
+ kairu/research/quarantine.py: up to 8 pages as one marked block of quoted lines (1,500 characters of each)
+      ▼
+ the brain writes the report (one AI call), and Kairu adds the line of sources
+```
+
+- **The searches are named before any page is read**, from your topic alone. So a page can never ask for a search: page text
+  reaches the AI only in the last step, as quoted data, and what comes back is only text.
+- **Every search and every read is its own Guardian action** (`research.web_search`, `research.web_read`, Medium), as in R1.
+  No new action, no new permission: `policy.yaml` is unchanged. The search action reads each query with the privacy filter
+  again, so even a query the brain let through cannot carry a secret or personal words out.
+- **A stop ends all of it** within a second (Ctrl+Alt+K, the tray, `kairu stop`), and nothing more is asked for or sent.
+- **Limits:** 3 searches, 3 pages each, no page twice, 1.5 s between searches so DuckDuckGo is not asked too fast, no new
+  search after 70 s, a report of at most 3,500 characters. Two AI calls for each deep question (a quick one uses one).
+- **With research off** Kairu says so and sends nothing. **A personal topic** waits for "yes" and your PIN as before, and is
+  then answered the quick way (one search): deep research on personal words is not built.
+- **"deep research" with no topic, "write a report", "build a website"** are still team mode (L4), which comes with Phase G.
+
+### Proposed ADR items (for you to accept or change; the ADR register and the plan are not edited)
+
+1. **Deep research moves from Phase G to now, as stage R2**, on your GO of 14 Nov ("quick + deep on request"). Only the
+   research part: The Agency squad, the coding engine and the rest of Phase G stay where they are.
+2. **It is an L3 question, not L4.** One brain, a few searches; no agents. L4 stays "team mode" for Phase G.
+3. **The AI may name search words** (two angles), which is new: in R1 only your own words were searched. They are named
+   before any page is read, checked by the privacy filter twice, and limited to two. If you would rather search only your
+   own words, say so: `DEEP_QUERIES = 1` in `kairu/brain/gateway.py` makes it one search with more pages kept.
+4. **No change to Guardian, `policy.yaml`, the tiers or any existing test.** One test helper gained a script of answers.
+
+### The gate test (you, about 5 minutes)
+
+With research on and Groq set up (`kairu status` says `research: on`):
+
+1. `kairu ask --dry-run "research deeply how solar panels work"`: it shows "Deep research: up to 3 searches" and your words.
+2. `kairu ask "research deeply how solar panels work"`: a report with `[1]`-style numbers, a `(Sources: ...)` line, and
+   `deep research: 3 searches` in the small line. Tell me the seconds it shows.
+3. `kairu ask "sources?"`: the links.
+4. Ask again and press **Ctrl+Alt+K** while it works: it ends within a second. Then `kairu resume`.
+5. In the bar, mic on: "Kairu, research deeply the history of chess". The report is in the bar; Kairu says one line and one question.
+6. `kairu audit show -n 30`: several `research.web_search` and `research.web_read` runs, and no words of your topic.
+
+Built and tested on the Linux build machine with stand-ins for the web and the AI (tests_kairu/test_deep_research.py, 47
+tests). **Not tried with the real DuckDuckGo and the real Groq**: the times, and whether three searches in a row make
+DuckDuckGo ask Kairu to slow down, come from your gate test.
+
 ## Not built yet, and known limits
 
 - **Pages that need a browser.** A page that fills itself in with scripts gives little text; the search's own snippet
@@ -184,7 +252,8 @@ it again in step 1. Times through the real DuckDuckGo and the real AI together c
 
 ```
 kairu/research/
-  conduct.py     asks Guardian for one search, then one read of the top pages (Orchestration; run, run_status, end only)
+  conduct.py     asks Guardian for one search, then one read of the top pages (Orchestration; run, run_status, end only);
+                 deep research: the same for up to three searches, one after the other
   search.py      research.web_search: the privacy filter again, DuckDuckGo through ddgs, the rest when it asks
   pages.py       research.web_read: urllib + html.parser, the limits, where a read may go
   quarantine.py  page text as one marked block of quoted lines; orders and secrets taken out
