@@ -98,6 +98,15 @@ actions:
     tier: Low
     private: true
     description: Ask Kairu a question. Fixed rules answer on this PC; a question with no personal data goes to a free cloud AI that does not train on prompts; one with personal data waits for your approval; secrets are never sent
+  # Kairu's memory (stage M1, MEMORY.md): lines you told Kairu to remember, in data/memory.db on this PC only
+  memory.remember:
+    tier: Low
+    private: true
+    description: Keep a line you told Kairu to remember, on this PC only; a line with a secret is never kept
+  memory.forget:
+    tier: Medium
+    private: true
+    description: Delete lines from Kairu's memory on this PC (the ones about some words, or all of them); it cannot be undone
   provider.remove:
     tier: Low
     description: Delete a free AI provider's key from this PC

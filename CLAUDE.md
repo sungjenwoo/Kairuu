@@ -6,6 +6,7 @@ Guardian protection (Phase J: monitors that watch and alert, never act): PROTECT
 Kairu Gate & Link and Mission Mode (Phase C: the phone's messages are requests only): LINK.md.
 Kairu's brain and Mission Cards (Phase B: the Model Gateway, free cloud AI, the privacy filter): BRAIN.md.
 Live web research (stage R1: search and page reads as Guardian actions, page text as quoted data; R2: deep research on request): RESEARCH.md.
+Kairu's memory (stage M1: lines you told Kairu to remember, on this PC only, answered by rules with no AI): MEMORY.md.
 The Kairu bar and task core (Sprint Days 1 and 4: typed orders, PC, file and web skills, free-form plans, each step decided by Guardian): BAR.md.
 Kairu's light voice (Sprint Day 2: the small offline model, "Kairu" and Ctrl+Alt+V, spoken orders through the task core): VOICE.md.
 The Kairu App workspace (W1: projects and missions in one window, orders through the task core, Guardian's card; W2: files panel and file skills, voice, Ember Glow): WORKSPACE.md.
@@ -61,6 +62,10 @@ The Kairu phone app (Phase D: Kotlin in phone/, built on GitHub, installed with 
   DuckDuckGo only. kairu/research/conduct.py's only requests to Guardian are `run`, `run_status` and `end`.
   Deep research ("research deeply ...", R2): at most 3 searches for one question, each still its own Guardian action; the
   brain names the extra search words before any page is read, and each passes the privacy filter; no new policy action.
+- The memory (kairu/memory/): data/memory.db never leaves the PC: no file there uses the network, and no memory line is
+  ever added to anything sent to a cloud AI, a search or the phone. The brain only reads it; memory.remember and
+  memory.forget are Guardian actions asked for by kairu/memory/conduct.py (`run`, `run_status`, `end` only). A secret is
+  never kept. Lines never go into the audit log (hashes only).
 - The task core (kairu/tasks/) and the bar (kairu/bar/) hold no authority: every step goes to Guardian with GuardianClient.run.
   No code fills or presses the bar's "yes" and PIN boxes. A skill missing from policy.yaml or Critical is refused at load. Window
   titles, file names and page text are data. tasks.work_folder is supplied by Guardian and only the owner changes it. Tests of the

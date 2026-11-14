@@ -46,11 +46,13 @@ from kairu.brain import keys, privacy, router, rules, tenmin
 from kairu.brain.providers import (PROVIDERS, Backstopped, KeyRefused, Limited, ProviderError, Unreachable, chat)
 from kairu.brain.store import BrainStore
 from kairu.brain.usage import clock
+from kairu.memory import recall
 from kairu.protect.sealed import SealBroken
 from kairu.research import quarantine
 
 ANSWERED, NEEDS_APPROVAL, REFUSED, NOT_SENT = "answered", "needs_approval", "refused", "not_sent"
 SEARCH = "search"  # only between ask() and from_the_web(): this question needs the web first; never stored
+MEMORY = "memory"  # only between ask() and kairu/memory/conduct.py: Guardian is asked to remember or forget; never stored
 LONGEST_QUESTION = 2000
 WAIT_SECONDS = 5  # a provider free again within this long is waited for, once
 LONGEST_ANSWER = 1200
@@ -161,6 +163,13 @@ class Gateway:
             return Result(ANSWERED, "L0", self.hand_to_guardian(route.name), seconds=self.now() - started, route=route)
         if route.kind == "team":
             return Result(ANSWERED, "L4", TEAM, note="team mode comes with Phase G", route=route)
+        if route.kind == "memory":
+            return self.memory(route, source, started)
+        told = recall.about_me(self.data_dir, question) if source == "pc" else ""
+        if told:  # something of yours that you told Kairu: answered from this PC's memory, and nothing is sent
+            self.store.forget_context(source)
+            self.store.forget_sources(source)
+            return Result(ANSWERED, "L0", told, note="from Kairu's memory", seconds=self.now() - started, route=route)
         verdict = route.privacy
         if verdict.secret:
             self.store.forget_context(source)
@@ -183,6 +192,23 @@ class Gateway:
             self.store.keep_context(source, question if not route.follow_up else f"{previous[0]} / {question}",
                                     result.text)
         return Result(result.status, "L3", result.text, result.provider, result.note, (), result.seconds, route)
+
+    def memory(self, route: router.Route, source: str, started: float) -> Result:
+        """Kairu's memory (MEMORY.md), on this PC, with no AI. Telling what it remembers only reads; "remember" and "forget"
+        come back as MEMORY, and kairu/memory/conduct.py asks Guardian to run them: the brain itself changes nothing."""
+        self.store.forget_context(source)  # your own lines are never kept for a follow-up that could go to a cloud AI
+        if source != "pc" and not source.startswith("dev-"):
+            return Result(REFUSED, "L0", "Only you, at the PC or on your paired phone, can use my memory.", route=route)
+        if route.name == "recall":
+            if source != "pc":
+                return Result(REFUSED, "L0", "I tell what I remember only at the PC: it never leaves this PC.", route=route)
+            return Result(ANSWERED, "L0", recall.told(self.data_dir, route.query), seconds=self.now() - started, route=route)
+        if route.name == "remember":
+            verdict = privacy.classify(route.query)
+            if verdict.secret:
+                return Result(REFUSED, "L0", f"I didn't keep that: it has {verdict.why()}, and I never keep secrets.",
+                              reasons=verdict.reasons, route=route)
+        return Result(MEMORY, "L0", route=route)
 
     def send_private(self, question: str, provider: str, source: str, search: str = "", found=None,
                      started: float | None = None) -> Result:

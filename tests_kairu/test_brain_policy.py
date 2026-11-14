@@ -28,7 +28,8 @@ def test_your_words_are_kept_as_a_hash_wherever_they_are_details():
                                                                        "research.web_read", *BAR_SKILLS,
                                                                        "voice.listen", "voice.speak", *DAY_4,
                                                                        "files.write", "files.open", "files.show",  # W2
-                                                                       "task.order"}  # D3
+                                                                       "task.order",  # D3
+                                                                       "memory.remember", "memory.forget"}  # M1
 
 
 def test_every_action_guardian_can_run_is_in_the_policy():
