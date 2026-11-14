@@ -98,7 +98,7 @@ Guardian's audit log keeps a hash of each question, never its words (`private: t
 | L1 | A tiny AI model on the device | **Off on the PC** (RAM); comes on the phone in Phase D |
 | L2 | A medium local AI model on the PC | **Off** until the RAM upgrade (Phase K) |
 | L3 | Free cloud AI | **On.** The main brain in Phase B |
-| L4 | Team mode: several agents and deep research | "Comes with Phase G": Kairu says so instead of guessing |
+| L4 | Team mode: several agents | "Comes with Phase G": Kairu says so instead of guessing. Deep research on request ("research deeply ...") is built as an L3 question (RESEARCH.md "Deep research") |
 
 ## Free AI providers (checked 29 Oct 2026, on each provider's own pages)
 

@@ -1,6 +1,7 @@
 """The Model Gateway's router: which brain level answers a question (ADR-015, BRAIN.md "The five brain levels").
 
-    L0  fixed rules on this PC, no AI: the time, the date, Kairu's status and usage, greetings, help. L0 does
+    L0  fixed rules on this PC, no AI: the time, the date, Kairu's status and usage, greetings, help, and Kairu's
+        memory ("remember that ...", "forget ...", "what do you remember": MEMORY.md). L0 does
         only Low-tier, reversible things (the 20 Oct rule): it reads and tells, it never changes anything.
         A request to DO something ("delete this folder", "pay the bill") is recognised here too and handed
         to Guardian as that action, by its policy name; Guardian decides by its tier. Answers never run it.
@@ -9,8 +10,9 @@
     L3  free cloud AI: every other question, after the privacy filter (kairu/brain/privacy.py). A question that
         needs fresh facts (today, latest, who holds an office now, scores, news, prices, weather, dates) or says
         "search" is marked `research`: with research on, Guardian's search and page reads come first (RESEARCH.md)
-    L4  team mode (several agents, deep research): building apps or sites, deep research. It comes with
-        Phase G; until then Kairu says so instead of guessing
+    L4  team mode (several agents): building apps or sites, long reports. It comes with Phase G; until then Kairu
+        says so instead of guessing. Deep research on request ("research deeply ...") is built: it is an L3 question
+        marked `deep`, which gets several searches and a short report (RESEARCH.md "Deep research")
 
 route() is rules only, no AI: the same question always goes to the same level.
 """
@@ -33,13 +35,14 @@ LEVELS = {  # level -> (what it is, its state in Phase B)
 @dataclass(frozen=True)
 class Route:
     level: str  # L0, L3 or L4 (L1 and L2 are off on the PC in Phase B)
-    kind: str  # "rule" (L0 answers), "action" (handed to Guardian), "team" (L4, not built yet), "cloud" (L3)
-    name: str = ""  # the rule, or the policy action
+    kind: str  # "rule" (L0 answers), "action" (handed to Guardian), "team" (L4, not built yet), "cloud" (L3), "memory" (L0)
+    name: str = ""  # the rule, or the policy action; for "memory": remember, forget or recall (its words are in query)
     privacy: Verdict | None = None  # for "cloud": what the filter found
     follow_up: bool = False  # "yes, tell me more": the answer before it is needed to understand it
     dated: bool = False  # the answer may have changed since the model learned it
     research: bool = False  # it needs fresh facts, or you said "search": the web comes first, when research is on
     query: str = ""  # for research: the words to search for (the Gateway writes out "today" as a date)
+    deep: bool = False  # "research deeply ...": several searches and a short report with numbered sources (RESEARCH.md)
 
 
 POLITE = re.compile(r"^(?:(?:hey|hi|ok|okay|hello)\s+)?(?:kairu[\s,:!.-]*)?(?:please\s+|pls\s+|plz\s+)?"
@@ -126,6 +129,22 @@ FRESH = re.compile(r"\b(?:today|tonight|yesterday|tomorrow|now|currently|current
                    r"when(?:'s| is)|what date|which date)\b", re.IGNORECASE)
 SEARCH = re.compile(r"(?:web |internet |online )?(?:search|google|look up)(?: (?:on )?(?:the )?(?:web|internet|online))?"
                     r"(?: (?:for|about))?\s+(?P<words>\S.*)")
+# Kairu's memory (stage M1, MEMORY.md): on this PC, by rules, no AI. Only these words reach it
+REMEMBER = re.compile(r"(?:(?:remember|memori[sz]e|keep in mind|don'?t forget|do not forget)(?: this| it)?(?:,| that|:)?|note that|"
+                      r"note down that)\s+(?!(?:what|when|where|who|how|why|if|whether|me)\b)(?P<words>\S.{2,})")
+FORGET_ALL = re.compile(r"(?:forget|delete|clear|erase|wipe) (?:everything|all)(?: (?:that )?(?:you|u) (?:remember|know)| in (?:your|my) memory)?"
+                        r"(?: about me)?|(?:clear|erase|wipe|delete) (?:your|my|the) memory")
+FORGET = re.compile(r"forget (?:that |about |what i (?:said|told you) about |everything about |all about )?"
+                    r"(?!(?:it|that|this|them|me|us|about it)$)(?P<words>\S.*)")
+RECALL = re.compile(r"what do (?:you|u) (?:remember|know)(?: about me| of me)?|what have i told you(?: to remember)?|"
+                    r"(?:show|list|tell)(?: me)? (?:what (?:you|u) remember|(?:your|my) memory|everything (?:you|u) remember)|"
+                    r"(?:your|my) memory|what do (?:you|u) remember about (?P<words>(?!me$)\S.*)")
+
+# Deep research, on request only (RESEARCH.md "Deep research"): "research deeply X", "deep research on X", "research X in depth"
+DEEP = re.compile(r"(?:(?:do|make|run|start|give me) )?(?:(?:a|some) )?(?:deep|detailed|thorough|full|in-depth) research"
+                  r"(?: (?:on|about|into|of|for))?\s+(?P<after>\S.*)|"
+                  r"research deeply(?: (?:on|about|into))?\s+(?P<deeply>\S.*)|"
+                  r"research (?:(?:on|about|into) )?(?P<before>\S.*?),? (?:deeply|in depth|in detail|thoroughly)")
 LONGEST_QUERY = 300
 
 
@@ -147,6 +166,15 @@ def route(question: str, previous: tuple[str, str] | None = None) -> Route:
         if re.match(pattern, text) and not re.match(r"(?:how|what|why|when|where|which|who|is|are|can i|should i|do i)\b",
                                                     text):
             return Route("L0", "action", name)
+    for name, pattern in (("remember", REMEMBER), ("forget", FORGET_ALL), ("forget", FORGET), ("recall", RECALL)):
+        said = pattern.fullmatch(text)
+        if said:  # the line is kept as you said it, capitals and all
+            words = said.groupdict().get("words") or ""
+            return Route("L0", "memory", name, query=_as_said(question, words) if words else ("*" if name == "forget" else ""))
+    deep = DEEP.fullmatch(text)
+    if deep:  # before team mode: deep research is built (the rest of L4 comes with Phase G)
+        words = re.sub(r"[ ,]+(?:please|pls|plz)$", "", next(group for group in deep.groups() if group))[:LONGEST_QUERY].strip()
+        return Route("L3", "cloud", privacy=privacy.classify(question), dated=True, research=True, query=words, deep=True)
     if re.match(TEAM, text):
         return Route("L4", "team")
     words = re.findall(r"[a-z']+", text)
@@ -160,6 +188,13 @@ def route(question: str, previous: tuple[str, str] | None = None) -> Route:
     dated = DATED.search(question) is not None or (follow_up and DATED.search(previous[0]) is not None)
     query = _search_words(question, text, previous if follow_up else None)
     return Route("L3", "cloud", privacy=verdict, follow_up=follow_up, dated=dated, research=bool(query), query=query)
+
+
+def _as_said(question: str, words: str) -> str:
+    """These words of the plain question, as they were typed (plain() made them lower case)."""
+    typed = " ".join(question.split())
+    place = typed.lower().rfind(words)
+    return typed[place:place + len(words)] if place >= 0 else words
 
 
 def _search_words(question: str, text: str, previous: tuple[str, str] | None) -> str:

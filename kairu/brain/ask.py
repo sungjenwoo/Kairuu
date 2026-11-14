@@ -8,7 +8,8 @@ Guardian's audit log keeps only a hash of the details (policy.yaml: private), ne
 
 A question that needs fresh facts: the brain says so, and kairu/research/conduct.py, in this same process, asks
 Guardian for the search and the page reads (RESEARCH.md); the brain then writes the answer from what they found.
-The brain itself fetches nothing. An approved question with `search` set does the same, with your approval's mark.
+The brain itself fetches nothing. "research deeply ..." does this for up to three searches, whose words the brain writes
+before any page is read, and the answer is a short report (RESEARCH.md "Deep research"). An approved question with `search` set does the same, with your approval's mark.
 
 The answer goes into data/brain.db under its id, for whoever asked to read once (`kairu ask`, Guardian for
 your phone, a mission); then it is deleted. Exit code 0 whenever there is an answer to read, even "not
@@ -19,7 +20,7 @@ import re
 import sys
 import time
 
-from kairu.brain.gateway import SEARCH, Gateway, Result
+from kairu.brain.gateway import ANSWERED, MEMORY, SEARCH, Gateway, Result
 from kairu.brain.store import Answer, BrainStore
 
 ASK_ID = re.compile(r"[0-9a-f]{16}")
@@ -31,9 +32,18 @@ def main(data_dir: str, question: str, ask: str, source: str, brain: dict | None
     gateway = Gateway(data_dir, brain)
     started = gateway.now()
     result = gateway.ask(question, source)
+    if result.status == MEMORY:  # "remember that ..." or "forget ...": Guardian runs it as its own action (MEMORY.md)
+        from kairu.memory.conduct import Keeper
+        keeper, route = Keeper(data_dir), result.route
+        text = keeper.remember(route.query, source) if route.name == "remember" else keeper.forget(route.query)
+        result = Result(ANSWERED, "L0", text, seconds=gateway.now() - started)
     if result.status == SEARCH:
         from kairu.research.conduct import Research
-        result = gateway.from_the_web(question, Research(data_dir).look_up(result.search), source, result.route, started)
+        if result.route.deep:  # "research deeply ...": the brain names the searches, Guardian runs each, the brain reports
+            founds = Research(data_dir).look_into(gateway.deep_queries(result.search))
+            result = gateway.deep_report(question, founds, source, result.route, started)
+        else:
+            result = gateway.from_the_web(question, Research(data_dir).look_up(result.search), source, result.route, started)
     _keep(data_dir, ask, source, result)
 
 

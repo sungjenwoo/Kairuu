@@ -21,6 +21,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import xml.etree.ElementTree as ElementTree
 from pathlib import Path
@@ -78,8 +79,12 @@ def main() -> int:
         step("Running all Guardian tests (about two minutes)")
         results = Path(tempfile.mkdtemp()) / "results.xml"
         started = time.monotonic()
-        tests = run([venv_python(), "-m", "pytest", "tests_kairu", "-v", "-rs", "-p", "no:cacheprovider",
-                     f"--junitxml={results}", "-o", "junit_logging=system-out"])
+        keeping = keep_your_guardian_paused(paused)
+        try:
+            tests = run([venv_python(), "-m", "pytest", "tests_kairu", "-v", "-rs", "-p", "no:cacheprovider",
+                         f"--junitxml={results}", "-o", "junit_logging=system-out"])
+        finally:
+            keeping.set()
         print(f"done in {time.monotonic() - started:.0f} s")
     finally:
         restart_your_guardian(paused)
@@ -124,6 +129,28 @@ def pause_your_guardian() -> bool | None:
         print(f"  FAILED: {answer.split(': ', 1)[1]}.")
         return None
     return False
+
+
+RENEW_SECONDS = 300  # the pause lasts 15 minutes; while the tests still run, it is renewed every 5
+
+
+def keep_your_guardian_paused(paused: bool) -> threading.Event:
+    """The tests can take longer than the 15-minute pause (18 minutes on the owner's PC, 13 Nov 2026): Task Scheduler then
+    started the real Guardian mid-run, and every later test that starts its own Guardian found "another Guardian". So the
+    pause is renewed every 5 minutes while the tests run. It still runs out by itself within 15 minutes should this check
+    die. Set the returned event to stop renewing."""
+    done = threading.Event()
+    renew = ("from kairu import autostart, config, client\n"
+             "cfg = config.load()\n"
+             "if autostart.installed(cfg.data_dir): autostart.pause(cfg.data_dir, 900)")
+
+    def keep() -> None:
+        while not done.wait(RENEW_SECONDS):
+            run([venv_python(), "-c", renew])
+
+    if paused is not None:
+        threading.Thread(target=keep, daemon=True).start()
+    return done
 
 
 BAR_RUNS = ("from kairu.bar.app import OneBar; import sys, tempfile\n"

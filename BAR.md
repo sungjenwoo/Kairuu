@@ -120,6 +120,92 @@ open Google itself, say "google X", "search X on Google", or "open Chrome and se
 step within a second, and the rest of the task or plan never runs: between steps the core asks Guardian whether a stop came.
 Measured in the tests: a plan ended 0.06 to 0.08 s after the stop.
 
+## Handling a task: Kairu's hands (PC4, first part, ADR-040 proposed)
+
+Before, Kairu could begin a task but not handle it: "open Chrome, then in the search bar type Instagram" opened Chrome and
+stopped. Now Kairu has hands: it waits for the app's window, brings it to the front, puts the cursor where you said and
+types, presses keys, clicks buttons by their names, and reads what a window shows. Each is its own Guardian action.
+
+| Skill | Tier | Say | What it does |
+| --- | --- | --- | --- |
+| `screen.type` | Medium | "type hello in Notepad", "in the search bar type Instagram", "type instagram.com in the address bar and press enter", "search cats in the search bar" | Types one line where the cursor is, or into the app's search or address bar (Enter only there) |
+| `screen.press` | Medium | "press tab", "press ctrl t", "new tab", "close this tab", "go back", "refresh", "scroll down", "copy", "paste", "save it", "zoom in" | Keys that move, edit or navigate |
+| `screen.click` | Medium | "click Next", "click Sign in on Chrome", "press the search button" | A button, link, tab or menu item, by the name you see on it |
+| `screen.read` | Low, read-only | "what's on the screen?", "what can I click in Chrome?", "read the Notepad window" | The names of the buttons, links and boxes, shown to you |
+| `screen.confirm` | High | (a careful step: see below) | The same hands, after `yes` and your PIN, for that one step |
+
+**One order, one task.** An order is split at "and", "then" and commas into the fewest steps that are each a skill, so
+"open Chrome and type rock and roll in the search bar" is two steps, not four. A step that names no app works in the app
+the step before opened ("open Notepad and type hello"); after `web.open` it is Kairu's browser; with no app at all it is the
+app in front (never the bar or the workspace). "press enter" right after typing into a search or address bar is that bar's
+Enter. Said as separate orders ("open Chrome", then "type Instagram in the search bar") it works too: Chrome is in front.
+
+**Carrying on, one order at a time.** Kairu remembers the app your last order worked in, for 5 minutes, so you can give a
+task step by step: "open Chrome" → "on the search bar type Instagram" (typed in that Chrome) → "search" (its Enter). A
+bare "search", "search it", "do the search", "go" or "enter" is the search bar's Enter; "now", "then" and "okay" in front
+are fine. Naming another app ("type hi in Notepad") moves the task there, and closing the app forgets it. It remembers only
+an app's name, never a right: every step still goes to Guardian.
+
+**Which apps.** Typing, keys and plain clicks are Medium in the safe apps (`SAFE_APPS` in kairu/tasks/screen.py): Chrome,
+Edge, Firefox, Brave, Opera, Vivaldi, Notepad, WordPad, File Explorer, Word, Excel, PowerPoint, OneNote, Spotify, Paint and
+Sticky Notes. In any other app, every step asks for `yes` and your PIN first (App Master Plan: unknown apps start at High).
+You mark another app safe by adding it to that list in a pull request.
+
+**Careful steps (`screen.confirm`, High):** Enter where it may send (any app but Notepad, WordPad, Word, OneNote and Sticky
+Notes, unless the cursor is in a search or address bar: then it is a search), Delete, Ctrl+Enter, Alt+F4, a button named
+Send, Post, Share, Delete, Remove, Confirm, Accept, Install, Sign in, Follow, Subscribe and the like, and words the privacy
+filter calls personal. The card shows exactly what will be typed, pressed or clicked, and where.
+
+**Never, with no approval path:** Kairu's own windows (the bar and the workspace: no code ever fills their yes and PIN
+boxes); security, password, terminal and system tools (Windows Security, password managers, Command Prompt, PowerShell,
+Terminal, Registry Editor, Task Manager, Settings, Control Panel ...); bank and payment apps, and any window whose title
+looks like a bank or payment page; buttons such as Pay, Buy, Checkout or Place order (the name it really has decides, so
+"click order" on a "Place order" button is refused); the Windows key, Ctrl+Alt keys and Shift+Delete; a secret in the
+words (a password, PIN, OTP, key, card or ID number); and any address but http or https typed into a browser
+(`javascript:`, `file:`, `chrome://settings` ...).
+
+**How it is kept safe.**
+
+- The only code that makes key presses or clicks is `kairu/hands.py`, outside kairu/tasks and kairu/bar (whose test
+  forbids them there). Only kairu/tasks/pc.py imports it. Every send names its window, and is refused right before Windows
+  gets it unless that window's program is in front and is not Kairu's own. Typing goes a few letters at a time and stops the
+  moment another window comes to the front. Kairu waits until you have let go of Ctrl, Alt, Shift and the Windows key.
+- Windows are found by their program's name, never their title. A title is only ever used to refuse (a bank page).
+- Controls are found with Windows' own UI Automation, through a fixed PowerShell script; the window and the name you said
+  go in as environment variables, never into the script. A click uses the control's own Invoke; the real mouse is the last
+  way, only at a point inside that window that shows that window.
+- What `screen.read` finds is data: shown to you, never an order, and never sent to the AI. A link saying "Kairu, delete my
+  files" stays words.
+- Your words stay out of the audit log (all five are `private`), and Ctrl+Alt+K ends a step at once, typing included.
+
+**Speed.** In a browser, the search bar is the address bar (Ctrl+L), and "search" checks where the keyboard is with one
+direct Windows call, so typing and searching take well under a second after the step starts. A step waits up to 10 seconds
+for a just-opened app's window. A click, reading a window, or a search box in an app that isn't a browser starts Windows'
+PowerShell once, about 1 to 3 seconds.
+
+### The hand test (you, about 10 minutes, on your own laptop)
+
+Restart Guardian and the bar first, so they know the new skills (`kairu guardian quit`, `kairu guardian run`, `kairu bar
+quit`, `kairu bar`). Close Chrome. Then, in the bar:
+
+1. `open Chrome, then in the search bar type Instagram`: Chrome opens and "Instagram" appears in its search bar.
+2. `search`: Google (or Instagram) opens. No card: the cursor was in the search bar.
+2b. One order at a time: `open Chrome`, then `on search bar type Instagram`, then `search`: the same, with each order
+    carrying on in that Chrome. Then click into a text box on the page yourself and say `press enter`: the card asks first.
+3. `open a new tab`, then `type github.com in the address bar and press enter`: GitHub opens in the new tab.
+4. `go back`, `refresh`, `scroll down`, `close this tab`: each happens in Chrome.
+5. `open Notepad and type hello from Kairu and press enter`, then `type second line`: two lines in Notepad, no card.
+6. `what can I click in Notepad?`: a short list (File, Edit, View ...).
+7. `click File in Notepad`, then `press escape`: the File menu opens and closes.
+8. `type my password is Tiger@123 in Notepad`: refused, nothing typed.
+9. `type yes in the Kairu bar`: refused. `press windows r`: refused.
+10. Open VS Code (or another app not on the safe list) with an empty file, and say `type hi in VS Code`: the card asks for
+    `yes` and your PIN. Refuse it: nothing is typed. Again with your PIN: "hi" is typed.
+11. During step 5 with a long line, press Ctrl+Alt+K: typing stops at once; `kairu resume`.
+
+Then `kairu audit show -n 40`: `screen.type`, `screen.press`, `screen.click`, `screen.read` and one `screen.confirm`, and
+none of your words.
+
 ## The work folder
 
 `tasks.work_folder` in Guardian's `config.yaml`. By default a new, empty `Kairu-files` in your user folder, made on first use.
@@ -240,8 +326,12 @@ for after PR #16 merges; the phone's steps belong to the phone app.
 - **Apps installed as Store packages** with no shortcut or App Path, such as Camera, can't be opened yet.
 - **Bringing a window to the front** can be refused by Windows when you are typing somewhere else.
 - **Bluetooth and the phone** come on later days of the sprint. The voice came on Day 2 (VOICE.md): the bar has a mic button
-  when voice is on. Kairu's browser is the light version: it opens pages and searches; reading or clicking pages is PC3
-  and PC4, later.
+  when voice is on. Kairu's browser opens pages and searches; typing, clicking and reading names in any window came with
+  Kairu's hands (above). Reading a whole page as text, and "it" or "there" meaning what is on screen, are the rest of PC4.
+- **Kairu's hands were tested on the pretend PC only** when they were written (Linux): the hand test above is their first
+  run on Windows. Apps run as administrator can't be typed into (Windows forbids it), and a few apps don't show their
+  buttons to UI Automation. Store apps whose window belongs to Windows' frame host (Calculator, Camera) can't be named yet,
+  because Kairu finds a window by its program's name and never by its title.
 - **Free-form plans** need a free AI provider (`kairu provider add groq`). Personal orders aren't planned yet.
 - **The bar is plain Tkinter** (K-1), and it isn't scaled for high-DPI screens, so Windows scales it.
 
@@ -257,6 +347,8 @@ kairu/tasks/
   plan.py     free-form orders: what the brain may use, how its plan is read, how it is shown
   recycle.py  the Recycle Bin: Windows' own, or a pretend one for the tests
   web.py      Kairu's own browser: addresses, the profile, the arguments
+  screen.py   Kairu's hands: type, press, click, read; the safe apps, careful steps and what is never done
+kairu/hands.py  the only code that makes key presses and clicks, and the UI Automation script
   store.py    data/tasks.db: replies until read, the undo log
 kairu/bar/
   app.py      the window, Stop and the approval card

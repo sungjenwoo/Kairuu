@@ -52,6 +52,10 @@ superseded by a new one.
 | ADR-035 | D2 as built: how a phone's fingerprint approves its own High request; STOP from the phone | **Accepted** 11 Nov 2026 (the owner merged D2, PR #20) |
 | ADR-037 | D4: a mission from the phone that is an order runs through the task core when Guardian next runs (within 12 hours); plain missions stay requests only | **Accepted** 12 Nov 2026 |
 | ADR-036 | W2 finishes the workspace: files panel and three file skills, voice in the workspace, one shared mic, open the workspace from the bar, Ember Glow | **Accepted** 11 Nov 2026 |
+| ADR-038 | Shadow v0: a Shadow goes to a friend's laptop, the friend builds a use case (a skill pack) in it, it comes home by a GitHub branch and a signed report, and the owner installs it with the PIN | **Accepted** 12 Nov 2026 (the flow); the v0 choices marked "for the owner" are accepted when the owner merges the Shadow v0 pull request |
+| ADR-041 | A Cowork Shadow's homecoming: it explains what the friend built; after the owner's "yes" and PIN, the owner's Kairu upgrades itself with exactly those changes, after Kairu's own check passes on the upgraded Kairu | **Accepted** 14 Nov 2026 (the owner: "this is how the Shadow works every time"); changes ADR-039's "nothing installs on the owner's PC" |
+| ADR-039 | Cowork Shadow: a full Kairu on the friend's laptop under the friend's own PIN, nothing of the owner's, and every change to Kairu comes home as a pull request | **Accepted** 14 Nov 2026 (the owner's three answers); built in the Shadow v0 pull request |
+| ADR-040 | Kairu's hands (PC4, first part): type, press, click and read in an app's window, so a task is handled, not just begun; built by Omesh's Cowork Shadow | **Proposed** 14 Nov 2026: accepted when the owner merges its pull request |
 
 The full wording of ADR-000 to ADR-011 (19 Oct 2026) is in the appendix. ADR-012's full wording is
 in the live register in Claude Docs; its decision was: The Agency personas as development-time
@@ -537,6 +541,102 @@ Gate up to 12 hours, so a mission sent while the PC is off runs when Guardian ne
 the receiver (test_link_relay.py and test_link_program.py are unchanged). A command still never runs late (5 minutes). The
 order's words never reach the audit log (task.order is private: a hash). No new policy action; Critical stays blocked.
 
+## ADR-038 — Shadow v0: a Shadow that comes home with a use case
+
+**Decision (owner, 12 Nov 2026: "that's good", to the six-step flow, then "START BUILDING THE SHADOW": "You create a Shadow →
+it goes to your friend's laptop and runs in the background → your friend builds a use case inside it → when it's finished,
+the Shadow comes home to your laptop carrying that use case → you install it into Kairu").** Phase H starts with this
+builder flow, ahead of Repo Mode and Guide Mode (ADR-020's order), as in SHADOW.md:
+
+1. **Create** (`kairu shadow create`, High): an invite and a 6-digit code valid 15 minutes, and a mission card (what to
+   build, what done means).
+2. **Go**: the friend joins with the invite and the code. The Shadow has one empty folder and a temporary key of its own,
+   stays visible, and the friend has a Stop.
+3. **Build**: the friend, with their own tools, builds the use case in the Shadow's folder as a **skill pack**
+   (`pack.json`, `skill.py` with `run(text)`, tests, README). Progress goes to the owner's PC as counts only.
+4. **Done check**: it does not come home as finished until the pack check and every test pass and the README is written.
+5. **Come home**: the pack goes to the repository as a branch and a pull request (by GitHub, not the Gate); a signed return
+   report goes through the Gate; the Shadow deletes its key and removes itself.
+6. **Install** (`kairu shadow install`, High): the owner tests, then "yes" and the PIN. A Shadow never installs anything.
+
+**How this fits the earlier decisions.** ADR-020's "Kairu brings back only a report, never the friend's code" was about
+helping with a friend's own project. Here the friend builds a part *for Kairu* and sends it on purpose, by their own push;
+the Shadow still copies nothing else from the laptop and says so on the friend's receipt (ADR-033). ADR-031 (own empty
+workspace, nothing of the owner's, a temporary key that ends on return) and ADR-032 (lessons: general know-how, checked on
+both sides, kept only after the owner's yes) hold as written.
+
+**Safety, as built.** A Shadow is never a paired device and no message from one reaches Guardian as a request; its words are
+cut to fixed fields. An install takes only files with the digest the Shadow signed, re-checked and re-tested on the PC, into
+the data folder; it changes no Guardian rule and adds no policy action. Critical stays blocked everywhere.
+
+**For the owner (chosen for v0, change any by saying so):**
+
+- `pack.run` is **High**: every run of an installed pack needs "yes" and the PIN. Safest first; a pack could later get a
+  lower tier of its own through `policy.yaml`, which only the owner edits.
+- The time limit stays ADR-020's **3 hours** by default; `--hours` gives a build mission more (at most 168).
+- A pack is the **standard library only**, text files, at most 60 files and 512 KB.
+- Not in v0, still Phase H: the Shadow's own small brain (ADR-031), teach-back and call the master (ADR-033), a tray icon
+  (v0 shows a small window), the workspace's Shadows page, Repo Mode and Guide Mode, kept lessons reaching the brain.
+
+**Consequences.** New: `kairu/shadow/`, SHADOW.md, seven policy actions (`shadow.create`, `shadow.install`, `pack.run` High;
+`shadow.sync`, `shadow.recall`, `shadow.lesson`, `pack.remove` Low). No new dependency: the Shadow uses PyNaCl, as the Link
+does. The plan document is not re-issued in this change: Plan v2.0's Phase H row and section 4c read with this ADR until the
+owner asks for a v2.1.
+
+## ADR-039 — Cowork Shadow: a full Kairu on the friend's laptop
+
+**Decision (owner, 14 Nov 2026):** "Shadow should contain all things that my laptop has, like Guardian, Kairu bar and all
+access... what my laptop can do, the same thing the Shadow can also do", changeable later. Asked the three open points,
+the owner chose:
+
+1. **The friend's own PIN** approves High steps on the friend's laptop (the owner's PIN never goes there).
+2. **Nothing of the owner's goes**: no Gmail connection, paired phone, memory, AI keys or data folder.
+3. **Every change to Kairu comes home** as a branch and a pull request the owner tests and merges.
+
+**As built** (kairu/shadow/cowork.py, SHADOW.md "Cowork mode"): `kairu shadow create --cowork` (High, the same
+shadow.create action with mode "cowork"); before joining, the Shadow downloads the owner's repository at a base branch into
+its own folder, on its own branch; `python -m kairu.shadow setup` installs that copy (its own environment, Guardian at
+sign-in, the friend's PIN, the bar). Done means changes exist and Kairu's own check passes on exactly those files; coming
+home commits and pushes the branch and opens the pull request against the base. Whenever the Shadow leaves, the Kairu it set
+up is ended and taken out of Task Scheduler; when the work went home the copy is deleted, its data folder included.
+
+**This changes earlier rules for Cowork Shadows only:** ADR-031's empty workspace (it now holds a copy of the owner's
+*code*, never the owner's data) and ADR-038's "pushes only packs/NAME" (it pushes its branch of Kairu). Pack Shadows are
+unchanged. The owner's Guardian, policy tiers and Critical rules are unchanged; the friend's copy runs the same Guardian.
+
+**Consequences.** A pull request from a Cowork Shadow can change anything, Guardian included, so it is reviewed and tested
+like any other change to Kairu (CLAUDE.md: never weaken Guardian; the owner merges). Default time limit 24 hours.
+
+## ADR-040 — Kairu's hands: handling a task, not just beginning it (PC4, first part)
+
+**Why (Omesh, in his Cowork Shadow, 14 Nov 2026):** "Kairu can perform the tasks but can't handle the tasks", for example
+"open Chrome, then in the search bar type Instagram". Kairu opened Chrome and stopped: the second half of the order was not
+a skill, so the whole line was read as one app name ("I can't find an app called chrome and type ...").
+
+**Proposed (built in the pull request from shadow/d9e44e2d-task-handling; BAR.md "Handling a task"):**
+
+1. **Four skills and one careful twin**, each a Guardian action: `screen.read` (Low, read-only), `screen.type`,
+   `screen.press`, `screen.click` (Medium), and `screen.confirm` (High: the same hands after "yes" and the PIN).
+2. **Medium only in the safe apps** (kairu/tasks/screen.py `SAFE_APPS`: the browsers, Notepad, WordPad, File Explorer,
+   Word, Excel, PowerPoint, OneNote, Spotify, Paint, Sticky Notes), as the App Master Plan says ("unknown app actions start
+   at High until the owner marks them safe"). The owner marks another app safe by adding it there in a pull request.
+3. **High (screen.confirm)** for a step that may send, submit or delete: Enter where it may send (not in Notepad and the
+   like, and not in a search or address bar), Delete, Ctrl+Enter, Alt+F4, a button named Send / Post / Delete / Confirm /
+   Sign in ..., personal words, and any step in an app that isn't on the safe list.
+4. **Refused, with no approval path:** Kairu's own windows (the bar, the workspace), security, password, terminal and
+   system tools, bank and payment apps and pages, Pay / Buy / Checkout / Place order buttons, Win and Ctrl+Alt keys and
+   Shift+Delete, a secret in the words, and any scheme but http and https in a browser's address bar.
+5. **One task, handled as one:** the task core splits an order at "and", "then" and commas into the fewest steps that are
+   each a skill, a screen step with no app works in the app the step before opened, and "press enter" after typing into a
+   search or address bar is that bar's Enter. Plans from the brain may use the four skills (never screen.confirm).
+6. **Where key presses come from:** only `kairu/hands.py`, outside kairu/tasks and kairu/bar (whose test forbids key
+   presses, so nothing there can fill the bar's card). Every key, letter and click names its window and is sent only while
+   that window's program is in front and is not Kairu's own; controls are found with Windows' UI Automation through a fixed
+   PowerShell script, the names going in as data.
+
+**Not changed:** every existing tier, Critical rule and test. **Not built yet (the rest of PC4):** reading any window as
+full text, a screenshot fallback, "it/there" from the screen, marking apps safe from the bar.
+
 ---
 
 ## Appendix — ADR-000 to ADR-011, original wording (19 Oct 2026)
@@ -658,3 +758,34 @@ runs. Mind never calls a tool with side effects; Conductor never changes goals o
 scope; Guardian authorizes between them.
 **Why:** The owner's founding design choice (Blueprint v0.1, Architecture §4).
 **Status (19 Oct):** Approved by an explicit recorded user decision.
+
+---
+
+## ADR-041 — A Cowork Shadow's homecoming: it explains, you approve, your Kairu upgrades (14 Nov 2026)
+
+*(Recorded after the appendix so that it can't clash with ADR-040, which was being built at the same time.)*
+
+**Why (the owner, 14 Nov 2026):** "When I call back the Shadow, it comes to my laptop and explains what Omesh built. Once I
+approve, I install it on my laptop and that upgrades my laptop's Kairu. This happens every time I create Shadows and call
+them back." Under ADR-039 a Cowork Shadow came home only as a list of files and a pull request, tested and merged by hand.
+
+**Decided (the owner's answers, 14 Nov 2026):** GO for this flow, for every Cowork Shadow; rule changes are shown on their
+own, and the same "yes" and PIN covers them; a Critical rule can never be loosened.
+
+1. **It explains** (`kairu shadow explain N`, and first in `kairu shadow install N`): made by rules from git, the same every
+   time, with no AI: the friend's own words from the commits; every Guardian rule it adds, removes or changes, with its tier
+   (a lowered tier marked LOWER); the files; the tests (fewer tests marked); and what to watch (Guardian's own code,
+   dependencies, GitHub workflows). The friend's words are plain text (control characters removed), never an order.
+2. **You approve:** `shadow.upgrade` is High: "yes" and your PIN. It takes only the Shadow's number: the project folder is
+   always this Kairu's own, never one a request names.
+3. **It installs only what was signed and tested:** the branch's files must be exactly the tree the Shadow's check passed
+   on and signed for in its return report; a Critical rule that would stop being Critical (or be removed) blocks it with no
+   approval path; the upgraded Kairu (yours with the changes merged in) is built in a separate folder and Kairu's own check
+   (tools/check_guardian.py) must pass there; your folder must have no uncommitted changes and must not move while the check
+   runs. Only then is your Kairu moved forward to exactly that tested commit. If anything fails, your Kairu is as it was.
+4. **Afterwards** Guardian and the bar restart on the upgraded Kairu, and the one git command that goes back is printed.
+   Merging the pull request on GitHub stays the owner's.
+
+**Changes ADR-039:** "nothing on the owner's PC installs or merges them" becomes "nothing installs without the owner's yes
+and PIN, and only after the check passes on the upgraded Kairu". Pack Shadows (ADR-038) are unchanged.
+

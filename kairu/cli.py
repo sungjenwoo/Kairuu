@@ -64,6 +64,14 @@ Kairu's light voice (Sprint Day 2, VOICE.md): the mic button in the bar, "Kairu"
                                    Vosk one), Piper and the voices, each SHA-256 checked; you run it
   kairu voice status               the voice switch, the model, the key, and Windows' microphone setting
 
+Shadows (Phase H, SHADOW.md): a temporary helper on a friend's laptop that comes home with a use case; it holds no authority.
+  kairu shadow create --for NAME --mission TEXT   an invite and a 6-digit code, valid 15 minutes ("yes" and your PIN)
+  kairu shadow list | status N     your Shadows, their progress and reports
+  kairu shadow recall N            "come back now"
+  kairu shadow install N           install the use case it brought home, after you tested it ("yes" and your PIN)
+  kairu shadow lessons | keep K | drop K   what your Shadows learned: kept only after your yes
+  kairu pack list | run NAME [WORDS] | remove NAME   the installed use cases; running one needs "yes" and your PIN
+
 Requests, approvals, actions, resume, the PIN and re-anchoring go to the Guardian program over its
 private channel (kairu/client.py); if it is not running, they are refused. Guardian starts every
 action itself and holds Ctrl+Alt+K. `kairu stop` needs only the database, so it works without Guardian.
@@ -202,6 +210,8 @@ def _parser() -> argparse.ArgumentParser:
     phone_pair.add_argument("code", help="the 6-digit pairing code")
     phone.add_parser("connect", help="connect adb to the phone over Wi-Fi").add_argument("address", help="Wireless debugging's address")
     phone.add_parser("status", help="adb, the phone and the newest app file")
+    from kairu.shadow import commands as shadow_commands  # argparse only: nothing of the Link or its crypto is loaded
+    shadow_commands.add_parsers(commands)
     workspace = commands.add_parser("workspace", help="the Kairu workspace: projects and missions in one window (WORKSPACE.md)")
     workspace.add_argument("workspace_command", nargs="?", default="start", choices=("start", "quit", "status"))
     voice = commands.add_parser("voice", help="Kairu's light voice: the offline speech model").add_subparsers(
@@ -1355,6 +1365,10 @@ def _ask_dry_run(cfg, question: str) -> int:
               "question.")
     elif route.kind == "team":
         print("  Team mode is not built yet (Phase G): Kairu says so. Nothing is sent.")
+    elif route.kind == "memory":
+        what = {"remember": "Guardian is asked to keep this line (memory.remember)", "recall": "It only reads",
+                "forget": "Guardian is asked to delete the lines about these words (memory.forget)"}[route.name]
+        print(f"  Kairu's memory, on this PC ({route.name}). {what}. Nothing is sent.")
     else:
         verdict = route.privacy
         first = Gateway(cfg.data_dir, cfg.brain_settings()).first_ready()
@@ -1370,7 +1384,11 @@ def _ask_dry_run(cfg, question: str) -> int:
             print(f"  Privacy filter: public. It goes to {where} without asking (option A).")
         if route.follow_up:
             print("  It follows the last answer, so the last question and answer go with it.")
-        if route.research and not verdict.secret:
+        if route.deep and not verdict.secret and cfg.research_enabled and not verdict.personal:
+            print("  Deep research: up to 3 searches (these words, and up to 2 more angles the AI names from them; all leave "
+                  "this PC), up to 9 pages, then a short report with numbered sources:")
+            print(f"    {route.query}")
+        elif route.research and not verdict.secret:
             if cfg.research_enabled:
                 print("  It needs fresh facts, so Guardian searches DuckDuckGo first, for these words (they leave this "
                       "PC), and reads the top pages:")
@@ -1782,7 +1800,18 @@ def _mission_continue(cfg, card) -> int:
     return 0
 
 
+def _shadow(args, cfg) -> int:
+    from kairu.shadow import commands
+    return commands.shadow(args, cfg)
+
+
+def _pack(args, cfg) -> int:
+    from kairu.shadow import commands
+    return commands.pack(args, cfg)
+
+
 COMMANDS = {"guardian": _guardian, "status": _status, "resume": _resume, "pin": _pin, "request": _request,
             "audit": _audit, "demo": _demo, "hotkey": _hotkey, "alerts": _alerts, "protect": _protect,
             "deadline": _deadline, "device": _device, "link": _link, "mission-mode": _mission_mode,
-            "ask": _ask, "usage": _usage, "provider": _provider, "mission": _mission, "bar": _bar, "voice": _voice, "workspace": _workspace, "phone": _phone}
+            "ask": _ask, "usage": _usage, "provider": _provider, "mission": _mission, "bar": _bar, "voice": _voice, "workspace": _workspace, "phone": _phone,
+            "shadow": _shadow, "pack": _pack}

@@ -69,6 +69,9 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     "mission.stop": Executor("kairu.missions.actions:stop", _takes(card=float), ("data_dir",)),
     "mission.continue": Executor("kairu.missions.actions:resume", _takes(card=float, skip=bool), ("data_dir",)),
     "mission.remove": Executor("kairu.missions.actions:remove", _takes(card=float), ("data_dir",)),
+    # Kairu's memory (stage M1, MEMORY.md): a question asks for these; they change only data/memory.db
+    "memory.remember": Executor("kairu.memory.actions:remember", _takes(text=str, job=str, source=str), ("data_dir",)),
+    "memory.forget": Executor("kairu.memory.actions:forget", _takes(what=str, job=str), ("data_dir",)),
     # Live web research (stage R1, RESEARCH.md): a question asks for these; each ends with a stop
     "research.web_search": Executor("kairu.research.search:main", _takes(query=str, job=str, recent=str), ("data_dir", "brain")),
     "research.web_read": Executor("kairu.research.pages:main", _takes(job=str, url1=str, url2=str, url3=str), ("data_dir",)),
@@ -103,10 +106,33 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     "web.open": Executor("kairu.tasks.actions:web_open", _takes(job=str, url=str), ("data_dir",)),
     "web.search": Executor("kairu.tasks.actions:web_search", _takes(job=str, query=str), ("data_dir",)),
     "web.search_private": Executor("kairu.tasks.actions:web_search_private", _takes(job=str, query=str), ("data_dir",)),
+    # Kairu's browser eyes and asking an AI website (ASK.md): only the sites in kairu/tasks/ask_ai.py, only in Kairu's own profile
+    "web.read_page": Executor("kairu.tasks.ask_ai:read_page", _takes(job=str, app=str), ("data_dir",)),
+    "web.ask": Executor("kairu.tasks.ask_ai:ask", _takes(job=str, site=str, question=str), ("data_dir",), single=True),
+    "web.ask_private": Executor("kairu.tasks.ask_ai:ask_private", _takes(job=str, site=str, question=str), ("data_dir",), single=True),
     "task.wait": Executor("kairu.tasks.actions:wait", _takes(job=str, seconds=str), ("data_dir",)),
     "task.plan": Executor("kairu.tasks.actions:record_plan",
                           _takes(job=str, plan=str, approved=str, request=str, source=str), ("data_dir",)),
+    # Kairu's hands (PC4, first part, BAR.md "Handling a task"): type, press, click and read in an app's window
+    "screen.read": Executor("kairu.tasks.screen:read", _takes(job=str, app=str), ("data_dir",)),
+    "screen.type": Executor("kairu.tasks.screen:type_text", _takes(job=str, app=str, text=str, field=str, enter=str), ("data_dir",)),
+    "screen.press": Executor("kairu.tasks.screen:press", _takes(job=str, app=str, keys=str), ("data_dir",)),
+    "screen.click": Executor("kairu.tasks.screen:click", _takes(job=str, app=str, target=str), ("data_dir",)),
+    "screen.confirm": Executor("kairu.tasks.screen:confirm", _takes(job=str, verb=str, app=str, what=str, field=str, enter=str),
+                               ("data_dir",)),
     "brain.plan": Executor("kairu.brain.ask:plan", _takes(order=str, ask=str, source=str), ("data_dir", "brain")),
+    # Shadows and skill packs (Phase H, SHADOW.md): the relay and the data folder come from Guardian's config.yaml. A Shadow's
+    # words are data: none of these takes a request from one, and a pack is run only through pack.run
+    "shadow.create": Executor("kairu.shadow.manager:create", _takes(friend=str, mission=str, pack=str, hours=float, repo=str,
+                                                                        mode=str, base=str),
+                              ("data_dir", "relay"), single=True),
+    "shadow.sync": Executor("kairu.shadow.manager:sync", NONE, ("data_dir", "relay"), single=True),
+    "shadow.recall": Executor("kairu.shadow.manager:recall", _takes(shadow=float, give_up=bool), ("data_dir", "relay")),
+    "shadow.lesson": Executor("kairu.shadow.manager:lesson", _takes(lesson=float, keep=bool), ("data_dir",)),
+    "shadow.install": Executor("kairu.shadow.manager:install", _takes(shadow=float, folder=str), ("data_dir",), single=True),
+    "shadow.upgrade": Executor("kairu.shadow.manager:upgrade", _takes(shadow=float), ("data_dir",), single=True),
+    "pack.run": Executor("kairu.shadow.manager:run_pack", _takes(name=str, text=str, job=str), ("data_dir",)),
+    "pack.remove": Executor("kairu.shadow.manager:remove_pack", _takes(name=str), ("data_dir",)),
 })
 
 _KINDS = {str: "text", float: "a number", bool: "true or false"}

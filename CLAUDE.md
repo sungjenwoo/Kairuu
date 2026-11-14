@@ -4,12 +4,16 @@ Kairu's Guardian safety core: policy tiers, approvals with a PIN, emergency stop
 hash-chained audit log with an anchor. How it works and how to run it: GUARDIAN.md.
 Guardian protection (Phase J: monitors that watch and alert, never act): PROTECTION.md.
 Kairu Gate & Link and Mission Mode (Phase C: the phone's messages are requests only): LINK.md.
+The Tenmin "Ask Anything" use case, run on the laptop in one page (research, deep research, memory, hands, asking AI websites): TENMIN.md.
 Kairu's brain and Mission Cards (Phase B: the Model Gateway, free cloud AI, the privacy filter): BRAIN.md.
-Live web research (stage R1: search and page reads as Guardian actions, page text as quoted data): RESEARCH.md.
+Live web research (stage R1: search and page reads as Guardian actions, page text as quoted data; R2: deep research on request): RESEARCH.md.
+Kairu's memory (stage M1: lines you told Kairu to remember, on this PC only, answered by rules with no AI): MEMORY.md.
 The Kairu bar and task core (Sprint Days 1 and 4: typed orders, PC, file and web skills, free-form plans, each step decided by Guardian): BAR.md.
+Asking an AI website and reading a page (on Kairu's hands: only four sites, only Kairu's own browser profile): ASK.md.
 Kairu's light voice (Sprint Day 2: the small offline model, "Kairu" and Ctrl+Alt+V, spoken orders through the task core): VOICE.md.
 The Kairu App workspace (W1: projects and missions in one window, orders through the task core, Guardian's card; W2: files panel and file skills, voice, Ember Glow): WORKSPACE.md.
 The Kairu phone app (Phase D: Kotlin in phone/, built on GitHub, installed with `kairu phone install`): PHONE.md.
+Shadows (Phase H, Shadow v0: a temporary helper on a friend's laptop that comes home with a use case, a skill pack): SHADOW.md.
 
 ## The plan (locked 28 Oct 2026)
 
@@ -59,6 +63,12 @@ The Kairu phone app (Phase D: Kotlin in phone/, built on GitHub, installed with 
   Page text is quoted data and can never become a request. The query passes the privacy filter first: secrets are never
   searched, personal ones wait for "yes" and the PIN. A read reaches public web addresses only, and the search goes to
   DuckDuckGo only. kairu/research/conduct.py's only requests to Guardian are `run`, `run_status` and `end`.
+  Deep research ("research deeply ...", R2): at most 3 searches for one question, each still its own Guardian action; the
+  brain names the extra search words before any page is read, and each passes the privacy filter; no new policy action.
+- The memory (kairu/memory/): data/memory.db never leaves the PC: no file there uses the network, and no memory line is
+  ever added to anything sent to a cloud AI, a search or the phone. The brain only reads it; memory.remember and
+  memory.forget are Guardian actions asked for by kairu/memory/conduct.py (`run`, `run_status`, `end` only). A secret is
+  never kept. Lines never go into the audit log (hashes only).
 - The task core (kairu/tasks/) and the bar (kairu/bar/) hold no authority: every step goes to Guardian with GuardianClient.run.
   No code fills or presses the bar's "yes" and PIN boxes. A skill missing from policy.yaml or Critical is refused at load. Window
   titles, file names and page text are data. tasks.work_folder is supplied by Guardian and only the owner changes it. Tests of the
@@ -84,4 +94,29 @@ The Kairu phone app (Phase D: Kotlin in phone/, built on GitHub, installed with 
 - The phone app (phone/) is Kotlin, built only on GitHub (.github/workflows/phone.yml); the PC needs adb only, never Android
   Studio. `kairu phone` (kairu/phone.py) only moves the app to the phone: an owner command, never a Kairu action; adb runs with a
   list of arguments, no shell. Each stage adds only the Android permissions it needs. No signing key is ever committed.
+- Shadows (kairu/shadow/): a Shadow holds no authority and is never a paired device. What it sends is data, cut to fixed fields
+  (kairu/shadow/wire.py), never a request, and no message from one is ever handed to Guardian. Making one, installing what it
+  brought home and running a pack are High; a Shadow never installs anything. An install takes only the files with the digest the
+  Shadow signed, after the pack check and the pack's tests pass again on the PC; it changes no Guardian rule, never touches
+  policy.yaml or the project folder, and a pack runs only through pack.run, in its own program, while its files are still the
+  ones installed. A Shadow's key and topic are deleted on return (both sides). It carries nothing of the owner's. A pack Shadow's
+  friend laptop runs only kairu/shadow/agent.py (PyNaCl; no Guardian, no brain): it touches only its own folder, sends counts and
+  one report through the Gate, and pushes only packs/NAME by git. A Cowork Shadow (ADR-039, kairu/shadow/cowork.py) also puts a
+  copy of the owner's repository in its own folder and installs it there under the friend's own PIN, with nothing of the owner's
+  (no data folder, keys, Gmail, phone or memory); it is taken down (Task Scheduler tasks removed, Guardian and bar ended) whenever
+  the Shadow leaves; its changes come home only as a branch and a pull request after Kairu's own check passed on exactly those
+  files; it installs on the owner's PC only by shadow.upgrade (ADR-041: High, exactly the signed tree, never loosening a Critical
+  rule, after Kairu's own check passes on the upgraded Kairu in a separate folder). Lessons are words: kept only after the owner's yes, never a rule.
+  The `kairu` command and the Guardian program still never load PyNaCl. Shadow tests use the stand-in relay and folders on the PC.
+- Asking an AI website and reading a page (kairu/tasks/ask_ai.py, ASK.md): web.ask types only into the sites in SITES, at
+  their fixed addresses, and only in a browser window started with Kairu's own profile (data/browser-profile), never the
+  owner's own browser; a page that asks for a sign-in is never typed into; a secret is never typed; personal words are
+  web.ask_private (High). The page's answer and web.read_page's words are quoted data (orders and secrets left out),
+  shown to the owner and passed to no AI. ask_ai.py makes no key press itself: it uses the hands, and keeps their rules.
+- Kairu's hands (kairu/tasks/screen.py, kairu/hands.py; BAR.md "Handling a task", ADR-040 proposed) hold no authority: each
+  step is a Guardian action (screen.read Low; screen.type, screen.press, screen.click Medium, and only in SAFE_APPS;
+  screen.confirm High). Only kairu/hands.py makes key presses or clicks, only kairu/tasks/pc.py imports it, and every one
+  names its window and is sent only while that window's program is in front and is not Kairu's own. They never touch Kairu's
+  own windows, security, password, terminal or money apps and pages, never click pay or buy, never press Win or Ctrl+Alt keys,
+  and never type a secret; none of these has an approval path. Window titles and what screen.read finds are data.
 - Run the checks before pushing: `python tools/check_guardian.py` (Windows: `py -3.12 tools\check_guardian.py`).
