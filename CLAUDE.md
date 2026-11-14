@@ -82,9 +82,14 @@ Shadows (Phase H, Shadow v0: a temporary helper on a friend's laptop that comes 
   listener opens the microphone only for the bar's session token. No sound is ever written to disk; no sound or transcript leaves
   the PC or reaches the audit log (hashes only). The model, Piper and its voices come only from `kairu voice setup` (official
   sources, SHA-256 pinned), never a Kairu action, and are never committed. Piper is the MIT rhasspy/piper build run as a separate
-  program; never the GPL piper-tts package. Every spoken answer follows Tenmin (kairu/brain/tenmin.py: answer first and short,
+  program; never the GPL piper-tts package. Kokoro (VOICE.md "Kokoro", the owner's GO of 15 Nov 2026) comes only from its official
+  release (SHA-256 pinned, `kairu voice setup`) and runs only in its own program, kairu/voice/kokoro_worker.py, which imports
+  nothing of Kairu, writes nothing and reaches no network; no other Kairu file imports kokoro-onnx, phonemizer or espeak-ng
+  (GPL-3.0). If Kokoro is not set up or its program does not start, Piper speaks. Every spoken answer follows Tenmin (kairu/brain/tenmin.py: answer first and short,
   exactly one follow-up question); finished tasks stay quiet. voice.style (warm, lively, calm, plain) is Guardian's setting, never a
-  request's; a style only changes Piper's own speed and tone dials for the answer and the question, one Piper at a time. The voice stays under 200 MB at rest and 400 MB while speaking.
+  request's; a style only changes Piper's own speed and tone dials for the answer and the question, one Piper at a time. The voice stays under 200 MB at rest and 400 MB while
+  speaking with Piper, 600 MB with Kokoro (raised by the owner, 15 Nov 2026). After Kairu asks a question aloud with the mic
+  already on, the listener takes your answer without "Kairu" for at most 8 seconds; that never switches the mic on.
   Voice tests use recorded sounds (KAIRU_TEST_MIC, KAIRU_TEST_VOICE), never a mic, and play nothing aloud.
 - The workspace (kairu/workspace/) holds no authority, like the bar: every order goes to the task core, and no code in the server
   or its page fills or presses the card's "yes" and PIN boxes; what was typed goes to GuardianClient.approve and is forgotten. The

@@ -223,7 +223,9 @@ def _parser() -> argparse.ArgumentParser:
     from kairu.config import VOICE_STYLES, VOICE_VOICES
     hear = voice.add_parser("try", help="hear how Kairu says an answer in each style (you run it; nothing is sent or kept)")
     hear.add_argument("--style", choices=VOICE_STYLES, help="only this style (default: all four, one after the other)")
-    hear.add_argument("--voice", choices=VOICE_VOICES, help="another voice than voice.voice in config.yaml")
+    from kairu.config import KOKORO_VOICES, VOICE_TTS
+    hear.add_argument("--voice", choices=VOICE_VOICES + KOKORO_VOICES, help="another voice than the one in config.yaml")
+    hear.add_argument("--tts", choices=VOICE_TTS, help="kokoro or piper instead of voice.tts in config.yaml")
     hear.add_argument("--voices", action="store_true", help="every voice instead, one after the other, to pick the one you like")
     commands.add_parser("usage", help="each free provider's questions today, its free limit, and every switch")
     provider = commands.add_parser("provider", help="the free AI providers").add_subparsers(
@@ -1531,6 +1533,10 @@ def _voice(args, cfg) -> int:
                 print(f"Ready: Piper in {models.setup_piper(cfg.data_dir).parent}.")
                 for voice in models.VOICES:  # all three, so the gate test can let you pick one
                     print(f"Ready: the voice {voice} in {models.setup_voice(cfg.data_dir, voice).parent}.")
+                print(f"Ready: Kokoro in {models.setup_kokoro(cfg.data_dir)}.")
+                if not models.kokoro_installed():
+                    print("Kokoro needs its program's packages once: py -3.12 -m pip install -e .[kokoro]  "
+                          "(until then Piper speaks).")
         except models.SetupError as error:
             print(f"Not set up: {error}.")
             return 1
@@ -1559,34 +1565,48 @@ def _voice(args, cfg) -> int:
     print(f"  speaks: Piper {models.PIPER_RELEASE}: {state(lambda: models.piper_ready(cfg.data_dir).parent)}")
     print(f"          voice {cfg.voice_voice}, {voice.label}: {state(lambda: models.voice_ready(cfg.data_dir, cfg.voice_voice)[0])}")
     print(f"          style {cfg.voice_style} (voice.style; `kairu voice try` lets you hear each)")
+    installed = "its packages installed" if models.kokoro_installed() else "packages not installed (pip install -e .[kokoro])"
+    print(f"  kokoro: {'speaks (voice.tts: kokoro)' if cfg.voice_tts == 'kokoro' else 'off (voice.tts: piper)'}, "
+          f"voice {cfg.voice_kokoro}: {state(lambda: models.kokoro_ready(cfg.data_dir)[0].parent)}, {installed}")
     print(f"  key:    Ctrl+Alt+{cfg.voice_key} starts listening; the mic button in the bar switches the mic on and off")
     print(f"  mic:    {blocked or 'Windows lets desktop apps use the microphone'}")
     return 0
 
 
 def _voice_try(args, cfg) -> int:
-    """Say one fixed line in each style, so you can hear them and pick voice.style. It plays here, from this command, like
+    """Say one fixed line, so you can hear the voices and the styles and pick. It plays here, from this command, like
     `kairu voice setup` downloads: an owner command. Kairu's own answers are still only ever said by voice.speak."""
     from kairu.voice import models, speak
+    tts = args.tts or cfg.voice_tts
+    kokoro = tts == speak.KOKORO
+
+    def say(voice: str, style: str):
+        piper_voice = voice if voice in models.VOICES else cfg.voice_voice
+        kokoro_voice = voice if voice in models.KOKORO_SPEAKERS else cfg.voice_kokoro
+        return speak.main(TRY_LINE, str(cfg.data_dir), piper_voice, style, tts, kokoro_voice)
+
     if getattr(args, "voices", False):
         style = args.style or cfg.voice_style
-        for number, (key, voice) in enumerate(models.VOICES.items(), 1):
-            mark = " (yours now)" if key == cfg.voice_voice else ""
-            print(f"{number:2}. {key}{mark}: {voice.label}", flush=True)
-            if speak.main(TRY_LINE, str(cfg.data_dir), key, style) == speak.FAILED:
+        voices = {key: label for key, (label, _) in models.KOKORO_SPEAKERS.items()} if kokoro else \
+            {key: voice.label for key, voice in models.VOICES.items()}
+        yours = cfg.voice_kokoro if kokoro else cfg.voice_voice
+        for number, (key, label) in enumerate(voices.items(), 1):
+            print(f"{number:2}. {key}{' (yours now)' if key == yours else ''}: {label}", flush=True)
+            if say(key, style) == speak.FAILED:
                 print("    It could not be said: is it set up (`kairu voice setup`)?")
             time.sleep(0.6)
-        print("To keep one: voice: <name> under voice: in config.yaml, then restart Guardian.")
+        setting = "kokoro_voice" if kokoro else "voice"
+        print(f"To keep one: {setting}: <name> under voice: in config.yaml, then restart Guardian.")
         return 0
     styles = [args.style] if args.style else list(speak.STYLES) + [speak.PLAIN]
-    voice = args.voice or cfg.voice_voice
+    voice = args.voice or (cfg.voice_kokoro if kokoro else cfg.voice_voice)
     for style in styles:
         print(f"{style}{' (the default)' if style == speak.DEFAULT_STYLE else ''}: {TRY_LINE}", flush=True)
-        if speak.main(TRY_LINE, str(cfg.data_dir), voice, style) == speak.FAILED:
+        if say(voice, style) == speak.FAILED:
             print("It could not be said: is the voice set up (`kairu voice setup`)?")
             return 1
         time.sleep(0.6)
-    print(f"To keep one: voice.style: <style> under voice: in config.yaml (now: {cfg.voice_style}), then restart Guardian.")
+    print(f"To keep one: style: <style> under voice: in config.yaml (now: {cfg.voice_style}), then restart Guardian.")
     return 0
 
 

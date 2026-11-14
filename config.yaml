@@ -6,6 +6,8 @@ voice:
   # key: V              # Ctrl+Alt+this letter starts listening (not K, and not tasks.bar_key)
   # voice: uk-jenny     # Kairu's voice (Piper), one of 16 (VOICE.md); `kairu voice try --voices` plays each so you can pick
   # style: warm         # how Kairu says an answer: warm (default), lively, calm or plain (VOICE.md "How Kairu sounds")
+  # tts: kokoro         # the voice engine: kokoro (default, human-sounding; VOICE.md "Kokoro") or piper
+  # kokoro_voice: af_heart  # Kokoro's voice; `kairu voice try --voices` plays each so you can pick
 research:
   enabled: false   # web research is off: Guardian refuses every research.* action; true turns on live search (RESEARCH.md)
 

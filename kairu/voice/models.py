@@ -294,6 +294,80 @@ DEFAULT_VOICE = "uk-jenny"  # config.VOICE_VOICES lists the same keys, this one 
 PIPER_MARK, VOICE_FOLDER = "kairu-piper.json", "piper-voices"
 
 
+# --- Kokoro, the human-sounding voice (VOICE.md "Kokoro", 15 Nov 2026) ----------------------------------------------
+#
+# Kokoro-82M (Apache-2.0 weights) as the int8 ONNX model and its 54 voices, from the official release of kokoro-onnx (MIT)
+# on GitHub, model-files-v1.0, each file SHA-256 pinned. It runs in its own program, kairu/voice/kokoro_worker.py, which
+# needs `pip install -e .[kokoro]` (kokoro-onnx, with phonemizer and espeak-ng, both GPL-3.0, kept in that program only).
+
+KOKORO_RELEASE = "model-files-v1.0"
+KOKORO_BASE = f"https://github.com/thewh1teagle/kokoro-onnx/releases/download/{KOKORO_RELEASE}/"
+KOKORO_MODEL = Piece("kokoro-v1.0.int8.onnx", f"{KOKORO_BASE}kokoro-v1.0.int8.onnx",
+                     "6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb", 92361271, PIPER_HOSTS)
+KOKORO_VOICES = Piece("voices-v1.0.bin", f"{KOKORO_BASE}voices-v1.0.bin",
+                      "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d", 28214398, PIPER_HOSTS)
+KOKORO_FOLDER, KOKORO_MARK = "kokoro-v1.0", "kairu-kokoro.json"
+# The English voices in voices-v1.0.bin: key -> (label, Kokoro's language). The first is the default.
+KOKORO_SPEAKERS = {
+    "af_heart": ("US English, female (Heart): warm", "en-us"), "af_bella": ("US English, female (Bella)", "en-us"),
+    "af_nicole": ("US English, female (Nicole): soft", "en-us"), "af_sarah": ("US English, female (Sarah)", "en-us"),
+    "af_aoede": ("US English, female (Aoede)", "en-us"), "af_kore": ("US English, female (Kore)", "en-us"),
+    "af_nova": ("US English, female (Nova)", "en-us"), "af_sky": ("US English, female (Sky)", "en-us"),
+    "af_alloy": ("US English, female (Alloy)", "en-us"), "af_jessica": ("US English, female (Jessica)", "en-us"),
+    "af_river": ("US English, female (River)", "en-us"),
+    "am_michael": ("US English, male (Michael)", "en-us"), "am_fenrir": ("US English, male (Fenrir)", "en-us"),
+    "am_puck": ("US English, male (Puck)", "en-us"), "am_adam": ("US English, male (Adam)", "en-us"),
+    "am_eric": ("US English, male (Eric)", "en-us"), "am_liam": ("US English, male (Liam)", "en-us"),
+    "am_onyx": ("US English, male (Onyx)", "en-us"), "am_echo": ("US English, male (Echo)", "en-us"),
+    "bf_emma": ("British English, female (Emma)", "en-gb"), "bf_isabella": ("British English, female (Isabella)", "en-gb"),
+    "bf_alice": ("British English, female (Alice)", "en-gb"), "bf_lily": ("British English, female (Lily)", "en-gb"),
+    "bm_george": ("British English, male (George)", "en-gb"), "bm_fable": ("British English, male (Fable)", "en-gb"),
+    "bm_lewis": ("British English, male (Lewis)", "en-gb"), "bm_daniel": ("British English, male (Daniel)", "en-gb"),
+}
+DEFAULT_KOKORO = "af_heart"
+
+
+def kokoro_ready(data_dir) -> tuple[Path, Path]:
+    """(the model, the voices file), if `kairu voice setup` put them there and checked them. Raises NotSetUp otherwise."""
+    place = Path(data_dir) / FOLDER / KOKORO_FOLDER
+    try:
+        mark = json.loads((place / KOKORO_MARK).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        mark = None
+    files = (place / KOKORO_MODEL.name, place / KOKORO_VOICES.name)
+    if (not isinstance(mark, dict) or mark.get("sha256") != [KOKORO_MODEL.sha256, KOKORO_VOICES.sha256]
+            or not all(file.is_file() for file in files)):
+        raise NotSetUp("Kokoro is not set up: run `kairu voice setup` (VOICE.md \"Kokoro\")")
+    return files
+
+
+def setup_kokoro(data_dir, say=print, opener=None) -> Path:
+    try:
+        return kokoro_ready(data_dir)[0].parent
+    except NotSetUp:
+        pass
+    place = Path(data_dir) / FOLDER / KOKORO_FOLDER
+    place.mkdir(parents=True, exist_ok=True)
+    say(f"Downloading Kokoro ({KOKORO_MODEL.mib + KOKORO_VOICES.mib:.0f} MiB) from github.com/thewh1teagle/kokoro-onnx ...")
+    for piece in (KOKORO_MODEL, KOKORO_VOICES):
+        part = place / f"{piece.name}.part"
+        try:
+            _fetch(piece.url, piece.sha256, piece.size, piece.name, part, opener, say, piece.hosts)
+            os.replace(part, place / piece.name)
+        finally:
+            part.unlink(missing_ok=True)
+    (place / KOKORO_MARK).write_text(json.dumps({"name": KOKORO_RELEASE, "sha256": [KOKORO_MODEL.sha256, KOKORO_VOICES.sha256]}),
+                                     encoding="utf-8")
+    say("SHA-256 checked.")
+    return kokoro_ready(data_dir)[0].parent
+
+
+def kokoro_installed() -> bool:
+    """Whether kokoro-onnx is installed (`pip install -e .[kokoro]`), without loading it into this program."""
+    import importlib.util
+    return importlib.util.find_spec("kokoro_onnx") is not None
+
+
 def piper_folder(data_dir) -> Path:
     return Path(data_dir) / FOLDER / PIPER.name
 

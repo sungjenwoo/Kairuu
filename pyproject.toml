@@ -47,6 +47,9 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest>=8"]
+# Kokoro, the human-sounding voice (VOICE.md "Kokoro"): only for kairu/voice/kokoro_worker.py, its own program.
+# phonemizer and espeak-ng (in espeakng-loader) are GPL-3.0; no other Kairu program loads them.
+kokoro = ["kokoro-onnx==0.6.1", "espeakng-loader==0.2.4", "phonemizer==3.6.0"]
 
 [project.scripts]
 kairu = "kairu.cli:main"

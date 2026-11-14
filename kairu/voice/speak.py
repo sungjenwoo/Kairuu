@@ -63,7 +63,14 @@ def parts(line: str, style: str) -> list[tuple[str, Delivery | None]]:
     return [(split["answer"].strip(), answer), (split["question"].strip(), question)]
 
 
-def main(text: str, data_dir: str = "", voice_voice: str = "", voice_style: str = PLAIN):
+KOKORO, PIPER = "kokoro", "piper"
+KOKORO_FIRST_SOUND = 30  # seconds for Kokoro's program to start and make the first part (it loads its model each time)
+
+
+def main(text: str, data_dir: str = "", voice_voice: str = "", voice_style: str = PLAIN, voice_tts: str = PIPER,
+         voice_kokoro: str = ""):
+    """voice_tts: kokoro (VOICE.md "Kokoro": the human-sounding voice, when set up) or piper. Kokoro that is not set up, or
+    whose program does not start, falls back to Piper, so Kairu still answers aloud."""
     line = " ".join(text.split())[:LONGEST]
     if not line:
         return None
@@ -75,6 +82,17 @@ def main(text: str, data_dir: str = "", voice_voice: str = "", voice_style: str 
         print("voice.speak: Kairu's voice is built for Windows", file=sys.stderr, flush=True)
         return FAILED
     from kairu.voice import models
+    if voice_tts == KOKORO:
+        try:
+            model, voices = models.kokoro_ready(data_dir)
+        except models.NotSetUp as error:
+            print(f"voice.speak: {error}; Piper speaks instead", file=sys.stderr, flush=True)
+        else:
+            said = say_with_kokoro(line, model, voices, voice_kokoro or models.DEFAULT_KOKORO, style)
+            if said != NOT_STARTED:
+                return said
+            print("voice.speak: Kokoro's program did not start (`pip install -e .[kokoro]`?); Piper speaks instead",
+                  file=sys.stderr, flush=True)
     try:
         piper = models.piper_ready(data_dir)
         onnx, config, speaker = models.voice_ready(data_dir, voice_voice or models.DEFAULT_VOICE)
@@ -84,6 +102,85 @@ def main(text: str, data_dir: str = "", voice_voice: str = "", voice_style: str 
     if style == PLAIN:
         return say_with_piper(line, piper, onnx, config, speaker)
     return say_with_piper(line, piper, onnx, config, speaker, style=style)
+
+
+NOT_STARTED = "not started"  # say_with_kokoro: nothing was said, so Piper may say it instead
+
+
+def kokoro_parts(line: str, style: str) -> list[tuple[str, float]]:
+    """The parts to say with Kokoro and the speed of each: Kokoro's one dial is speed, so a style's length_scale becomes
+    1 / length_scale (the answer a little quicker, the follow-up question a little slower). Plain: the line at speed 1."""
+    return [(text, round(1 / delivery[0], 2) if delivery else 1.0) for text, delivery in parts(line, style)]
+
+
+def kokoro_command(model: Path, voices: Path, voice: str) -> list[str]:
+    """Kokoro's own program: this Python, isolated (-I), running kokoro_worker.py by its path, so it imports no Kairu."""
+    return [sys.executable, "-I", str(Path(__file__).with_name("kokoro_worker.py")), str(model), str(voices), voice]
+
+
+def kokoro_sound(line: str, model: Path, voices: Path, voice: str, style: str, wait: float = KOKORO_FIRST_SOUND):
+    """Kokoro's sound for the line: the rate, then (part number, 16-bit mono sound) pieces as they come.
+    Raises KokoroNotStarted if the program ends, or makes nothing, before the first sound."""
+    import struct
+    from kairu.voice import models
+    lang = models.KOKORO_SPEAKERS.get(voice, ("", "en-us"))[1]
+    flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+    process = subprocess.Popen(kokoro_command(model, voices, voice), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, creationflags=flags)
+    try:
+        process.stdin.write(json.dumps({"parts": kokoro_parts(line, style), "lang": lang}).encode("utf-8") + b"\n")
+        process.stdin.close()
+        head = process.stdout.read(4)
+        if len(head) != 4:
+            raise KokoroNotStarted()
+        yield struct.unpack("<I", head)[0]
+        number = 0
+        while True:
+            size = process.stdout.read(4)
+            if len(size) != 4:
+                break
+            length = struct.unpack("<I", size)[0]
+            if length == 0:
+                number += 1
+                continue
+            yield number, process.stdout.read(length)
+        process.wait(10)
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.stdout.close()
+
+
+class KokoroNotStarted(Exception):
+    pass
+
+
+def say_with_kokoro(line: str, model: Path, voices: Path, voice: str, style: str = PLAIN):
+    """Say the line in Kokoro's voice, the answer and the follow-up question each at its own speed, a breath between."""
+    sound = kokoro_sound(line, model, voices, voice, style)
+    try:
+        rate = next(sound)
+    except (KokoroNotStarted, StopIteration, OSError):
+        return NOT_STARTED
+    try:
+        out = WaveOut(rate)
+    except OSError as error:
+        print(f"voice.speak: {error}", file=sys.stderr, flush=True)
+        sound.close()
+        return FAILED
+    breath = STYLES[style][2] if style in STYLES else 0
+    try:
+        last = 0
+        for number, piece in sound:
+            if number != last and breath:
+                out.play(bytes(int(rate * breath) * 2))
+            last = number
+            out.play(piece)
+        out.wait()
+    finally:
+        sound.close()
+        out.close()
+    return None
 
 
 def piper_command(piper: Path, onnx: Path, speaker: int | None, delivery: Delivery | None = None) -> list[str]:

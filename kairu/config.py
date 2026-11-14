@@ -30,7 +30,9 @@ fallback); voice.model is the Vosk model when the engine is vosk
 (small-en-us or small-en-in); `kairu voice setup` downloads the engine's model; voice.key is the letter for Ctrl+Alt+letter that starts
 listening (V; never K, and not the bar's own letter); voice.voice is the Piper voice Kairu answers in (one of 16:
 VOICE.md lists them; the gate test lets you hear each and pick); voice.style is how it says an answer: warm (the default:
-the answer bright, a breath, then the follow-up question warmer and slower), lively, calm, or plain (Piper as it is).
+the answer bright, a breath, then the follow-up question warmer and slower), lively, calm, or plain (as it is);
+voice.tts is which voice engine speaks: kokoro (the default: human-sounding; `kairu voice setup` and `pip install -e .[kokoro]`,
+else Piper speaks) or piper; voice.kokoro_voice is Kokoro's voice (af_heart by default; `kairu voice try --voices` plays each).
 """
 
 import os
@@ -48,6 +50,11 @@ RELAY = re.compile(r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*")
 PROVIDER_NAMES = ("groq", "cloudflare", "openrouter")  # kairu/brain/providers.py describes each
 VOICE_ENGINES = ("whisper-base.en", "whisper-tiny.en", "vosk")  # kairu/voice/models.py ENGINES, the same; the first is the default
 VOICE_ENGINE_NAMES = {"whisper": "whisper-base.en"}  # what "whisper" alone means (the default since 10 Nov 2026; tiny.en before)
+VOICE_TTS = ("kokoro", "piper")  # how Kairu speaks: Kokoro (human-sounding, when set up) or Piper; the first is the default
+KOKORO_VOICES = ("af_heart", "af_bella", "af_nicole", "af_sarah", "af_aoede", "af_kore", "af_nova", "af_sky", "af_alloy",
+                 "af_jessica", "af_river", "am_michael", "am_fenrir", "am_puck", "am_adam", "am_eric", "am_liam", "am_onyx",
+                 "am_echo", "bf_emma", "bf_isabella", "bf_alice", "bf_lily", "bm_george", "bm_fable", "bm_lewis",
+                 "bm_daniel")  # kairu/voice/models.py KOKORO_SPEAKERS, the same; the first is the default
 VOICE_STYLES = ("warm", "lively", "calm", "plain")  # kairu/voice/speak.py STYLES and plain; the first is the default
 VOICE_MODELS = ("small-en-us", "small-en-in")  # kairu/voice/models.py describes each; the first is the default
 VOICE_VOICES = ("uk-jenny", "indian-svbi", "us-hfc-female", "indian-tni", "indian-asi", "indian-rrbi", "us-kristin", "us-ryan",
@@ -95,6 +102,8 @@ class Config:
     voice_key: str = "V"
     voice_voice: str = "uk-jenny"
     voice_style: str = "warm"
+    voice_tts: str = "kokoro"
+    voice_kokoro: str = "af_heart"
 
     @property
     def work_folder(self) -> Path:
@@ -191,8 +200,8 @@ def load(path: Path | None = None) -> Config:
 
 def _voice(path, section, bar_key: str) -> dict:
     section = section or {}
-    if set(section) - {"enabled", "engine", "model", "key", "voice", "style"}:
-        raise ConfigError(f"{path}: voice takes only enabled, engine, model, key, voice and style")
+    if set(section) - {"enabled", "engine", "model", "key", "voice", "style", "tts", "kokoro_voice"}:
+        raise ConfigError(f"{path}: voice takes only enabled, engine, model, key, voice, style, tts and kokoro_voice")
     engine = section.get("engine", VOICE_ENGINES[0])
     engine = VOICE_ENGINE_NAMES.get(engine, engine) if isinstance(engine, str) else engine
     if engine not in VOICE_ENGINES:
@@ -211,7 +220,14 @@ def _voice(path, section, bar_key: str) -> dict:
     style = section.get("style", VOICE_STYLES[0])
     if style not in VOICE_STYLES:
         raise ConfigError(f"{path}: voice.style must be one of {', '.join(VOICE_STYLES)}")
-    return {"voice_model": model, "voice_engine": engine, "voice_key": key.upper(), "voice_voice": voice, "voice_style": style}
+    tts = section.get("tts", VOICE_TTS[0])
+    if tts not in VOICE_TTS:
+        raise ConfigError(f"{path}: voice.tts must be one of {', '.join(VOICE_TTS)}")
+    kokoro = section.get("kokoro_voice", KOKORO_VOICES[0])
+    if kokoro not in KOKORO_VOICES:
+        raise ConfigError(f"{path}: voice.kokoro_voice must be one of {', '.join(KOKORO_VOICES)}")
+    return {"voice_model": model, "voice_engine": engine, "voice_key": key.upper(), "voice_voice": voice, "voice_style": style,
+            "voice_tts": tts, "voice_kokoro": kokoro}
 
 
 def _bar_key(path, section) -> str:
