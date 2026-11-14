@@ -278,6 +278,9 @@ actions:
   shadow.install:
     tier: High
     description: Install the use case (skill pack) a Shadow brought home - exactly the files it signed for, after their tests pass again on this PC; it is your friend's code, so read its pull request first
+  shadow.upgrade:
+    tier: High
+    description: Upgrade your Kairu with the changes a Cowork Shadow brought home - exactly the files it signed for, after Kairu's own check passes on the upgraded Kairu in a separate folder; never if it loosens a Critical rule
   pack.run:
     tier: High
     private: true

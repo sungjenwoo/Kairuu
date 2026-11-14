@@ -217,17 +217,30 @@ Whenever the Shadow leaves (home, Stop, recall, time limit), the Kairu it set up
 so it never stays running there. When the work went home, the whole copy is deleted, its data folder (with their PIN)
 included; when it did not, the copy with their changes stays theirs.
 
-**You, when it is home:** `kairu shadow status N` lists the changed files and the pull request. Test before you merge,
-because it changes Kairu itself:
+**You, when it is home (ADR-041): it explains, you approve, your Kairu upgrades.**
 
 ```
-git fetch origin shadow/ID-NAME
-git checkout shadow/ID-NAME
-py -3.12 tools\check_guardian.py
-kairu guardian quit; kairu guardian run
+kairu shadow status N          it is home: what changed, and the pull request
+kairu shadow explain N         what your friend built, in plain words
+kairu shadow install N         the explanation again, then "yes" and your PIN, then the upgrade
 ```
 
-If you like it, merge the pull request on GitHub. `kairu shadow install N` only shows these steps for a Cowork Shadow.
+The explanation is made by rules from git, the same every time: your friend's own words from their commits; every Guardian
+rule it adds, removes or changes, with its tier (a lower tier is marked LOWER); the files; the tests (fewer tests are
+marked); and what to watch (Guardian's own code, dependencies, GitHub's workflows). If it would make a Critical action
+anything but Critical, or remove one, it can't be installed at all.
+
+After your "yes" and PIN (`shadow.upgrade`, High), Kairu:
+
+1. fetches its branch and takes it only if the files are exactly the ones the Shadow's check passed on and signed for;
+2. builds your upgraded Kairu (yours, with the changes merged in) in a separate folder, and runs Kairu's own check there,
+   about 20 minutes (don't type meanwhile: some tests press Ctrl+Alt+K). Your Kairu is not touched while it runs;
+3. only if the check passes, and your Kairu folder has no uncommitted changes, moves your Kairu forward to exactly that
+   tested commit, then restarts Guardian and the bar so they run it.
+
+If anything fails, your Kairu stays as it was. It prints the one git command that goes back. A clash with changes you made
+since the Shadow left (a merge conflict) is left to you: merge its pull request by hand. Merging the pull request on GitHub
+is still yours; installing doesn't need it.
 
 ## Tiers
 

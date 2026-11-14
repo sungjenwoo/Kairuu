@@ -306,6 +306,31 @@ def install(data_dir: str, shadow: float, folder: str = "") -> None:
     _log(f"installed pack {name} from Shadow {number} ({ran} tests passed here)")
 
 
+def upgrade(data_dir: str, shadow: float) -> None:
+    """shadow.upgrade (High): your Kairu upgraded with the changes a Cowork Shadow brought home, after Kairu's own check
+    passes on the upgraded Kairu in a separate folder (kairu/shadow/homecoming.py, ADR-041). Only the Shadow's number comes
+    in: the project folder is this Kairu's own, never one a request names."""
+    from kairu.config import ROOT
+    _upgrade(data_dir, _number(shadow), ROOT, sys.executable)
+
+
+def _upgrade(data_dir: str, number: int, root: Path, python: str, check_seconds: float = 3600) -> None:
+    from kairu.shadow import homecoming
+    store = ShadowStore(data_dir)
+    found = store.get(number)
+    if found is None or found["mode"] != "cowork" or found["state"] != "returned" or not (found["report"] or {}).get("done"):
+        _fail(f"Shadow {number} has not come home with finished changes to Kairu (`kairu shadow status {number}`)")
+    try:
+        old, new, passed = homecoming.upgrade(Path(root), {**found, "number": number}, Path(data_dir) / f"shadow-upgrade-{number}",
+                                              python, check_seconds, say=_log)
+    except homecoming.HomecomingProblem as problem:
+        _fail(str(problem))
+    except (OSError, subprocess.TimeoutExpired) as error:
+        _fail(f"git could not be run ({type(error).__name__}); your Kairu was not changed")
+    store.set_state(number, "installed")
+    _log(f"upgraded Kairu with Shadow {number}: {old[:12]} -> {new[:12]}; Kairu's check passed here ({passed} tests)")
+
+
 def _fetch(repo: str, branch: str, name: str, scratch: Path) -> Path:
     """packs/NAME as it is on the Shadow's branch, in a scratch folder. The project folder's own files are not touched."""
     from kairu.config import ROOT

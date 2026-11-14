@@ -96,6 +96,7 @@ Shadows (Phase H, Shadow v0: a temporary helper on a friend's laptop that comes 
   copy of the owner's repository in its own folder and installs it there under the friend's own PIN, with nothing of the owner's
   (no data folder, keys, Gmail, phone or memory); it is taken down (Task Scheduler tasks removed, Guardian and bar ended) whenever
   the Shadow leaves; its changes come home only as a branch and a pull request after Kairu's own check passed on exactly those
-  files, and nothing on the owner's PC installs or merges them. Lessons are words: kept only after the owner's yes, never a rule.
+  files; it installs on the owner's PC only by shadow.upgrade (ADR-041: High, exactly the signed tree, never loosening a Critical
+  rule, after Kairu's own check passes on the upgraded Kairu in a separate folder). Lessons are words: kept only after the owner's yes, never a rule.
   The `kairu` command and the Guardian program still never load PyNaCl. Shadow tests use the stand-in relay and folders on the PC.
 - Run the checks before pushing: `python tools/check_guardian.py` (Windows: `py -3.12 tools\check_guardian.py`).

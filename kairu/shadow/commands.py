@@ -8,7 +8,9 @@
   kairu shadow list                your Shadows, after reading what they said through the Gate
   kairu shadow status N            one Shadow in full: its mission, progress, report and what to do next
   kairu shadow recall N [--give-up]  "come back now"; --give-up also stops waiting for it and revokes its key here
-  kairu shadow install N [--folder PATH]  install the use case it brought home, after you tested it ("yes" and your PIN)
+  kairu shadow explain N           what your friend built, in plain words (a Cowork Shadow that came home)
+  kairu shadow install N [--folder PATH]  install the use case it brought home, after you tested it ("yes" and your PIN);
+                                   a Cowork Shadow: the explanation, "yes" and your PIN, then your Kairu upgrades
   kairu shadow lessons             what your Shadows learned, waiting for your yes
   kairu shadow keep K | drop K     keep or drop one lesson
   kairu pack list                  the installed packs
@@ -18,6 +20,8 @@
 
 import re
 import secrets
+import subprocess
+import sys
 import time
 from datetime import datetime
 
@@ -47,6 +51,8 @@ def add_parsers(commands) -> None:
     install = shadow.add_parser("install", help='install the use case a Shadow brought home ("yes" and your PIN)')
     install.add_argument("number", type=int)
     install.add_argument("--folder", default="", help="take the pack from this folder instead of fetching its branch")
+    shadow.add_parser("explain", help="what your friend built, in plain words (a Cowork Shadow that came home)").add_argument(
+        "number", type=int)
     shadow.add_parser("lessons", help="what your Shadows learned, waiting for your yes")
     shadow.add_parser("keep", help="keep a lesson").add_argument("lesson", type=int)
     shadow.add_parser("drop", help="drop a lesson").add_argument("lesson", type=int)
@@ -108,6 +114,9 @@ def shadow(args, cfg) -> int:
         return 0
     if command == "install":
         return _install(args, cfg, store)
+    if command == "explain":
+        _sync(cfg)
+        return _explain(store, args.number)[0]
     if command == "lessons":
         waiting = store.lessons("waiting")
         if not waiting:
@@ -229,8 +238,10 @@ def _status(store: ShadowStore, number: int) -> int:
             if report["lessons"]:
                 print(f"  lessons:  {len(report['lessons'])} (`kairu shadow lessons`)")
     if found["state"] == "returned" and found["mode"] == "cowork":
-        print("  Next: read the pull request, then test it here (it changes Kairu itself, so test before you merge):")
-        print(cowork_steps(found))
+        print(f"  Next: `kairu shadow explain {number}` says what {found['friend']} built; `kairu shadow install {number}` "
+              "upgrades your Kairu with it (\"yes\" and your PIN).")
+    elif found["state"] == "installed" and found["mode"] == "cowork":
+        print("  Installed: your Kairu runs these changes. Merging the pull request on GitHub is yours.")
     elif found["state"] == "returned":
         print(f"  Next: read the pull request, then `kairu shadow install {number}` (\"yes\" and your PIN). "
               "A Shadow never installs anything by itself.")
@@ -247,10 +258,7 @@ def _install(args, cfg, store: ShadowStore) -> int:
         print(f"Shadow {args.number} has not come home with a finished use case. `kairu shadow status {args.number}`.")
         return 1
     if found["mode"] == "cowork":
-        print(f"Shadow {args.number} worked on Kairu itself, so there is nothing to install: its changes are a pull request. "
-              "Test them here, then merge them on GitHub (nothing merges by itself):")
-        print(cowork_steps(found))
-        return 0
+        return _upgrade(cfg, store, found, args.number)
     report = found["report"]
     print(f"Shadow {args.number} brought home the use case \"{found['pack']}\", built by {found['friend']}: {found['mission']}")
     print(f"  {report['files']} files, {report['tests']} tests passed there; its code uses: "
@@ -266,6 +274,66 @@ def _install(args, cfg, store: ShadowStore) -> int:
         return 1
     print(f"Installed \"{found['pack']}\". `kairu pack run {found['pack']} WORDS` runs it (\"yes\" and your PIN each time, in v0).")
     return 0
+
+
+def _explain(store: ShadowStore, number: int) -> tuple[int, object]:
+    """Print what the friend built. (exit code, the Explanation or None)."""
+    from kairu.config import ROOT
+    from kairu.shadow import homecoming
+    found = store.get(number)
+    if found is None or found["mode"] != "cowork" or found["state"] not in ("returned", "installed") or \
+            not (found["report"] or {}).get("done"):
+        print(f"Shadow {number} has not come home with finished changes to Kairu. `kairu shadow status {number}`.")
+        return 1, None
+    try:
+        commit = homecoming.fetch(ROOT, {**found, "number": number})
+        explained = homecoming.explain(ROOT, {**found, "number": number}, commit)
+    except homecoming.HomecomingProblem as problem:
+        print(f"Shadow {number}: {problem}")
+        return 1, None
+    print(explained.text())
+    return (1 if explained.blocked else 0), explained
+
+
+def _upgrade(cfg, store: ShadowStore, found: dict, number: int) -> int:
+    """A Cowork Shadow's homecoming: the explanation, "yes" and your PIN, the upgrade, then Guardian and the bar restart."""
+    from kairu import channel, client
+    from kairu.cli import _act
+    from kairu.config import ROOT
+    from kairu.shadow import homecoming
+    if found["state"] == "installed":
+        print(f"Shadow {number}'s changes are already in your Kairu.")
+        return 0
+    code, explained = _explain(store, number)
+    if explained is None or explained.blocked:
+        return 1
+    old = homecoming.git(ROOT, "rev-parse", "HEAD").stdout.strip()
+    print("\nInstalling upgrades your Kairu with exactly these changes. First Kairu's own check runs on the upgraded Kairu in a "
+          "separate folder (about 20 minutes; don't type meanwhile: some tests press Ctrl+Alt+K). Only if it passes does "
+          "your Kairu move forward; if anything fails, it stays as it is.")
+    problem = _act(cfg, "shadow.upgrade", {"shadow": float(number)}, high=True, seconds=homecoming_seconds())
+    if problem:
+        print(f"Not installed, your Kairu is as it was: {problem}")
+        return 1
+    print(f"Your Kairu is upgraded with {found['friend']}'s work. Restarting Guardian and the bar so they run it ...")
+    try:
+        client.quit_guardian(cfg)
+        time.sleep(1)
+    except channel.ChannelError:
+        pass
+    restart = [sys.executable, "-m", "kairu"]
+    subprocess.run([*restart, "guardian", "run"], cwd=ROOT, timeout=120, check=False)
+    subprocess.run([*restart, "bar", "quit"], cwd=ROOT, timeout=60, check=False, capture_output=True)
+    time.sleep(2.5)
+    subprocess.run([*restart, "bar", "--hidden"], cwd=ROOT, timeout=60, check=False, capture_output=True)
+    print(f"Done. To go back to your Kairu as it was: `git reset --hard {old[:12]}` in {ROOT}, then "
+          "`kairu guardian quit` and `kairu guardian run`.")
+    print("Merging its pull request on GitHub is still yours: GitHub's main branch doesn't change by itself.")
+    return 0
+
+
+def homecoming_seconds() -> float:
+    return 3700  # Kairu's whole check (about 20 minutes on a laptop, at most an hour) and the git steps
 
 
 def cowork_steps(found: dict) -> str:

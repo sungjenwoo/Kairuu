@@ -116,6 +116,7 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     "shadow.recall": Executor("kairu.shadow.manager:recall", _takes(shadow=float, give_up=bool), ("data_dir", "relay")),
     "shadow.lesson": Executor("kairu.shadow.manager:lesson", _takes(lesson=float, keep=bool), ("data_dir",)),
     "shadow.install": Executor("kairu.shadow.manager:install", _takes(shadow=float, folder=str), ("data_dir",), single=True),
+    "shadow.upgrade": Executor("kairu.shadow.manager:upgrade", _takes(shadow=float), ("data_dir",), single=True),
     "pack.run": Executor("kairu.shadow.manager:run_pack", _takes(name=str, text=str, job=str), ("data_dir",)),
     "pack.remove": Executor("kairu.shadow.manager:remove_pack", _takes(name=str), ("data_dir",)),
 })

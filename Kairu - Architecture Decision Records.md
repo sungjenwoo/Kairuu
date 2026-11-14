@@ -53,6 +53,7 @@ superseded by a new one.
 | ADR-037 | D4: a mission from the phone that is an order runs through the task core when Guardian next runs (within 12 hours); plain missions stay requests only | **Accepted** 12 Nov 2026 |
 | ADR-036 | W2 finishes the workspace: files panel and three file skills, voice in the workspace, one shared mic, open the workspace from the bar, Ember Glow | **Accepted** 11 Nov 2026 |
 | ADR-038 | Shadow v0: a Shadow goes to a friend's laptop, the friend builds a use case (a skill pack) in it, it comes home by a GitHub branch and a signed report, and the owner installs it with the PIN | **Accepted** 12 Nov 2026 (the flow); the v0 choices marked "for the owner" are accepted when the owner merges the Shadow v0 pull request |
+| ADR-041 | A Cowork Shadow's homecoming: it explains what the friend built; after the owner's "yes" and PIN, the owner's Kairu upgrades itself with exactly those changes, after Kairu's own check passes on the upgraded Kairu | **Accepted** 14 Nov 2026 (the owner: "this is how the Shadow works every time"); changes ADR-039's "nothing installs on the owner's PC" |
 | ADR-039 | Cowork Shadow: a full Kairu on the friend's laptop under the friend's own PIN, nothing of the owner's, and every change to Kairu comes home as a pull request | **Accepted** 14 Nov 2026 (the owner's three answers); built in the Shadow v0 pull request |
 
 The full wording of ADR-000 to ADR-011 (19 Oct 2026) is in the appendix. ADR-012's full wording is
@@ -726,3 +727,34 @@ runs. Mind never calls a tool with side effects; Conductor never changes goals o
 scope; Guardian authorizes between them.
 **Why:** The owner's founding design choice (Blueprint v0.1, Architecture §4).
 **Status (19 Oct):** Approved by an explicit recorded user decision.
+
+---
+
+## ADR-041 — A Cowork Shadow's homecoming: it explains, you approve, your Kairu upgrades (14 Nov 2026)
+
+*(Recorded after the appendix so that it can't clash with ADR-040, which was being built at the same time.)*
+
+**Why (the owner, 14 Nov 2026):** "When I call back the Shadow, it comes to my laptop and explains what Omesh built. Once I
+approve, I install it on my laptop and that upgrades my laptop's Kairu. This happens every time I create Shadows and call
+them back." Under ADR-039 a Cowork Shadow came home only as a list of files and a pull request, tested and merged by hand.
+
+**Decided (the owner's answers, 14 Nov 2026):** GO for this flow, for every Cowork Shadow; rule changes are shown on their
+own, and the same "yes" and PIN covers them; a Critical rule can never be loosened.
+
+1. **It explains** (`kairu shadow explain N`, and first in `kairu shadow install N`): made by rules from git, the same every
+   time, with no AI: the friend's own words from the commits; every Guardian rule it adds, removes or changes, with its tier
+   (a lowered tier marked LOWER); the files; the tests (fewer tests marked); and what to watch (Guardian's own code,
+   dependencies, GitHub workflows). The friend's words are plain text (control characters removed), never an order.
+2. **You approve:** `shadow.upgrade` is High: "yes" and your PIN. It takes only the Shadow's number: the project folder is
+   always this Kairu's own, never one a request names.
+3. **It installs only what was signed and tested:** the branch's files must be exactly the tree the Shadow's check passed
+   on and signed for in its return report; a Critical rule that would stop being Critical (or be removed) blocks it with no
+   approval path; the upgraded Kairu (yours with the changes merged in) is built in a separate folder and Kairu's own check
+   (tools/check_guardian.py) must pass there; your folder must have no uncommitted changes and must not move while the check
+   runs. Only then is your Kairu moved forward to exactly that tested commit. If anything fails, your Kairu is as it was.
+4. **Afterwards** Guardian and the bar restart on the upgraded Kairu, and the one git command that goes back is printed.
+   Merging the pull request on GitHub stays the owner's.
+
+**Changes ADR-039:** "nothing on the owner's PC installs or merges them" becomes "nothing installs without the owner's yes
+and PIN, and only after the check passes on the upgraded Kairu". Pack Shadows (ADR-038) are unchanged.
+
