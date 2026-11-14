@@ -40,6 +40,8 @@ class Keeper:
         if not done:
             return f"{NOTHING}: {problem}."
         count = done.get("count", 0)
+        if done.get("talks"):
+            return f"Done. I forgot our talks: {count} of them." if count else "There were no talks to forget."
         if done.get("all"):
             return f"Done. I forgot everything: {count} line{'s' if count != 1 else ''}." if count else "I had nothing to forget."
         if not count:

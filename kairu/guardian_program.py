@@ -244,7 +244,7 @@ class Service:
                 "max_hours": cfg.mission_max_hours, "cpu_percent": cfg.mission_cpu_percent,
                 "cpu_minutes": cfg.mission_cpu_minutes, "max_celsius": cfg.mission_max_celsius,
                 "brain": cfg.brain_settings(), "work_folder": str(cfg.work_folder), "voice_model": cfg.voice_model,
-                "voice_engine": cfg.voice_engine, "voice_voice": cfg.voice_voice}
+                "voice_engine": cfg.voice_engine, "voice_voice": cfg.voice_voice, "voice_style": cfg.voice_style}
 
     def close(self, why: str = "Guardian quit") -> None:
         """End every action still running, with all its programs."""

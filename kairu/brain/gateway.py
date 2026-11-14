@@ -46,7 +46,7 @@ from kairu.brain import keys, privacy, router, rules, tenmin
 from kairu.brain.providers import (PROVIDERS, Backstopped, KeyRefused, Limited, ProviderError, Unreachable, chat)
 from kairu.brain.store import BrainStore
 from kairu.brain.usage import clock
-from kairu.memory import recall
+from kairu.memory import recall, talks
 from kairu.protect.sealed import SealBroken
 from kairu.research import quarantine
 
@@ -199,10 +199,12 @@ class Gateway:
         self.store.forget_context(source)  # your own lines are never kept for a follow-up that could go to a cloud AI
         if source != "pc" and not source.startswith("dev-"):
             return Result(REFUSED, "L0", "Only you, at the PC or on your paired phone, can use my memory.", route=route)
-        if route.name == "recall":
+        if route.name in ("recall", "talks"):
             if source != "pc":
                 return Result(REFUSED, "L0", "I tell what I remember only at the PC: it never leaves this PC.", route=route)
-            return Result(ANSWERED, "L0", recall.told(self.data_dir, route.query), seconds=self.now() - started, route=route)
+            text = (recall.told(self.data_dir, route.query) if route.name == "recall"
+                    else talks.told(self.data_dir, route.when, route.query))
+            return Result(ANSWERED, "L0", text, seconds=self.now() - started, route=route)
         if route.name == "remember":
             verdict = privacy.classify(route.query)
             if verdict.secret:

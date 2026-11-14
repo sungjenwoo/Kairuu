@@ -11,6 +11,7 @@ import sys
 
 from kairu.brain import privacy
 from kairu.memory.store import LONGEST_FACT, MemoryStore, tidy
+from kairu.memory.talks import TALKS
 
 JOB = re.compile(r"[0-9a-f]{16}")
 SOURCE = re.compile(r"pc|dev-[0-9a-f]{16}")
@@ -36,6 +37,9 @@ def forget(data_dir: str, what: str, job: str) -> None:
     store = MemoryStore(data_dir)
     if what == EVERYTHING:
         return store.put(job, {"did": "forgot", "count": store.clear(), "all": True})
+    if what == TALKS:  # "forget our talks": the whole talk history in brain.db
+        from kairu.brain.store import BrainStore
+        return store.put(job, {"did": "forgot", "count": BrainStore(data_dir).forget_talks(), "talks": True})
     found = store.find(what)
     store.put(job, {"did": "forgot", "count": store.remove([fact["id"] for fact in found])})
 

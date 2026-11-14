@@ -41,10 +41,21 @@ For each line above: worked, or what it showed instead (a screenshot is best). T
 before; the most likely to need a fix are "ask Claude" and "read this page" (they read Chrome's page through Windows UI
 Automation) and the timing of deep research.
 
+## New on 14 Nov night: the voice and the talk history
+
+```
+kairu voice try --voices   # every voice says one line: pick the one you like (the new default is uk-jenny)
+kairu voice try            # the four styles: warm (default), lively, calm, plain
+```
+
+Then, in the bar: ask two or three questions, and say "what did we talk about today", "what did I ask about tea",
+"forget our talks". VOICE.md "How Kairu sounds" and MEMORY.md "Talk history" have the details.
+
 ## What is not built yet
 
-- **The expressive Tenmin voice** (warm, human, always listening for "Kairu"): it needs the RAM upgrade. The light voice
-  (Whisper + Piper) speaks Tenmin's way meanwhile: answer first, short, one follow-up question.
-- **Remembering past talks by itself**: Kairu remembers only what you tell it to ("remember that ...").
+- **A truly human-sounding voice**: Piper is livelier now, but still a small offline voice. A bigger neural voice (Kokoro)
+  needs your GO (a new download and program; VOICE.md "How Kairu sounds").
+- **Always listening from the moment the PC starts**: today the mic is off at every start until you switch it on; changing
+  that rule is your decision.
 - **"Ask Claude, then summarise it"**: an AI website's answer is shown to you, never passed to another AI.
 - **Understanding meaning in memory**: "who is Anu" does not find "my sister's name is Anu".

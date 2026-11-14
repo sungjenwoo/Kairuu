@@ -44,6 +44,24 @@ The same words work in the bar, in the workspace and by voice ("Kairu, remember 
   not tell the phone what it remembers, because that would send it off this PC. A Mission Card: nothing.
 - **Limits:** 500 lines, 3 to 300 characters each, the same line once.
 
+## Talk history (stage M2, 14 Nov 2026)
+
+Kairu keeps your talks **by itself**: every answer you get at the PC (typed, in the bar, or by voice) is kept with your
+question, **on this PC only** (data/brain.db), for 30 days, at most 300.
+
+| You say | What happens |
+| --- | --- |
+| "what did I ask yesterday", "what did we talk about today", "show our chat history" | Your questions with the time and the start of each answer (the last 8). Nothing is sent |
+| "what did I ask about solar panels", "did I ask about tea", "what did you say about black holes" | Only the talks with those words |
+| "forget our talks", "clear the chat history" | All of it is deleted (`memory.forget`, Medium) |
+
+- **Never kept:** a talk with a secret in it; questions about the memory or the history itself; what your phone or a
+  Mission Card asks. `brain.talk_history: false` in config.yaml keeps nothing at all.
+- **Never sent:** no talk is added to a question for a cloud AI, a search or the phone, and none reaches the audit log.
+  Your history is told only at the PC.
+- **Rules, not AI:** Kairu lists the talks; it doesn't yet use them to answer better ("as you asked yesterday ..."). That
+  needs a model on the PC (after the RAM upgrade), so nothing personal leaves it.
+
 ## Proposed ADR items (for you to accept or change; the ADR register and the plan are not edited)
 
 1. **Memory is a new stage, M1, built now** on your GO of 14 Nov, ahead of the plan's "Missions & memory" order.
