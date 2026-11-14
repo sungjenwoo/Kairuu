@@ -38,6 +38,8 @@ SPEAK_SECONDS = 20
 QUIET_BEFORE_SPEAKING = 0.6  # you have been silent this long
 ECHO_TAIL = 0.4  # the mic stays paused this long after Kairu has spoken, for the last sound in the room
 NOT_CAUGHT = "Sorry, I didn't catch that. Could you say it again?"
+SPOKEN_STEPS = ("web.ask", "web.ask_private", "web.read_page")  # ASK.md: their reply is an answer, so it is spoken
+SAYS = re.compile(r"(?:Claude|ChatGPT|Gemini|Perplexity|This page) says: \S")  # only a real answer, never a refusal
 MIC_ELSEWHERE = "The mic is on in another Kairu window (the bar or the workspace). Switch it off there first."
 QUESTION = re.compile(r"(?:what|who|whom|whose|when|where|why|how|which|is|are|was|were|am|can|could|would|will|should|shall|do|"
                       r"does|did|has|have|had|tell|search|find|look|explain|define|give|show|say|translate|calculate|check)\b")
@@ -305,6 +307,8 @@ class VoiceControl:
         self.ui.say(reply)
         if task.question and not task.steps and not NOT_AN_ANSWER.match(reply):
             self.speak(tenmin.spoken(reply, text))
+        elif len(task.steps) == 1 and task.steps[0].action in SPOKEN_STEPS and SAYS.match(reply):
+            self.speak(tenmin.spoken(reply, text))  # what the page answered is an answer, not a finished task: said, with who says it
 
     def speak(self, line: str) -> None:
         """Say one short line with voice.speak, when you are not speaking. The mic is paused meanwhile."""

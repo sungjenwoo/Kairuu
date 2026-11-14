@@ -30,7 +30,7 @@ from kairu.brain import privacy, router
 from kairu.brain.store import BrainStore
 from kairu.client import GuardianClient
 from kairu.guardian import Action, Refused, Verdict
-from kairu.tasks import fence
+from kairu.tasks import ask_ai, fence
 from kairu.tasks import plan as planner
 from kairu.tasks import screen
 from kairu.tasks import skills as skill_list
@@ -205,7 +205,7 @@ def handled(steps: tuple[Step, ...], app: str | None = None) -> tuple[Step, ...]
             step = Step(step.action, details, step.warning)
         elif step.action in ("apps.open", "apps.arrange") and details.get("name"):
             app = screen.BROWSER if screen.program_of(details["name"]) == screen.BROWSER else details["name"]
-        elif step.action in ("web.open", "web.search", "web.search_private"):
+        elif step.action in ("web.open", "web.search", "web.search_private", *ask_ai.ACTIONS):
             app = screen.BROWSER
         out.append(step)
     return tuple(out)
@@ -219,7 +219,7 @@ def app_of(steps: tuple[Step, ...]) -> str | None:
             app = step.details["app"]
         elif step.action in ("apps.open", "apps.arrange") and step.details.get("name"):
             app = screen.BROWSER if screen.program_of(step.details["name"]) == screen.BROWSER else step.details["name"]
-        elif step.action in ("web.open", "web.search", "web.search_private"):
+        elif step.action in ("web.open", "web.search", "web.search_private", *ask_ai.ACTIONS):
             app = screen.BROWSER
         elif step.action in ("apps.close",):
             app = None
@@ -358,10 +358,12 @@ class TaskCore:
                     return False, f"Not done: {str(refusal).rstrip('.')}."
                 if granted is None:
                     return False, "Not done: you refused it."
-        outcome = self._run(action, granted, STEP_SECONDS)
+        outcome = self._run(action, granted, ask_ai.STEP_SECONDS if step.action in ask_ai.ACTIONS else STEP_SECONDS)
         reply = TaskStore(self.cfg.data_dir).take_reply(job) if outcome in ("finished", "refused", "failed") else None
         if step.action == "web.search" and reply and not reply.ok and reply.text.startswith(PERSONAL_SEARCH):
             return self._run_step(Step("web.search_private", step.details))  # the filter's word wins: it asks first
+        if step.action == "web.ask" and reply and not reply.ok and reply.text.startswith(ask_ai.PERSONAL_ASK):
+            return self._run_step(Step("web.ask_private", step.details))  # the filter's word wins: it asks first
         if step.action in screen.VERBS and reply and not reply.ok and reply.text.startswith(screen.NEEDS_PIN):
             return self._run_step(Step("screen.confirm", screen.confirm_details(step.action, step.details)))  # it asks first
         if outcome != "finished":
@@ -498,6 +500,8 @@ LABELS = {
     "system.restart": "restart the PC", "system.shutdown": "shut down the PC", "system.sleep": "put the PC to sleep",
     "system.wifi": "Wi-Fi", "task.undo": "undo the last change", "task.plan": "keep the plan in Guardian's log",
     "web.search_private": "search Google (personal words)",
+    "web.ask": "ask an AI website in Kairu's browser", "web.ask_private": "ask an AI website (personal words)",
+    "web.read_page": "read the page in the browser",
 }
 
 
@@ -529,9 +533,12 @@ def _screen_checked(step: Step) -> Step:
 
 
 def _searched_privately(step: Step) -> Step:
-    """A search whose words the privacy filter calls personal is web.search_private, which is High: it asks you first."""
+    """A search whose words the privacy filter calls personal is web.search_private, which is High: it asks you first.
+    The same for a question to an AI website: web.ask_private."""
     if step.action == "web.search" and privacy.classify(step.details.get("query", "")).personal:
         return Step("web.search_private", step.details, step.warning)
+    if step.action == "web.ask" and ask_ai.is_personal(step.details.get("question", "")):
+        return Step("web.ask_private", step.details, step.warning)
     return step
 
 

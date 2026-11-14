@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 TEST_PC = "KAIRU_TEST_PC"
+SIGN_IN = "\x00sign-in"  # ask_box: the page wants you to sign in
 SCRIPT_SECONDS = 20
 
 
@@ -171,6 +172,11 @@ class StandIn:
         self._change(f"type {window.app} {text}", typed=typed)
 
     def press(self, window: Window, keys: str) -> None:
+        state = self.state()
+        if keys == "enter" and window.app in state.get("asking", []) and window.app in state.get("answers", {}):
+            pages = dict(state.get("pages", {}))  # the pretend page shows the question, then its answer
+            pages[window.app] = [*pages.get(window.app, []), state.get("typed", {}).get(window.app, ""), *state["answers"][window.app]]
+            return self._change(f"press {window.app} {keys}", pages=pages)
         self._change(f"press {window.app} {keys}")
 
     def focus_is_search(self, window: Window) -> bool:
@@ -188,6 +194,20 @@ class StandIn:
 
     def read_controls(self, window: Window) -> list[tuple[str, str]]:
         return self._controls(window)
+
+    # --- a page's words and its question box (kairu/tasks/ask_ai.py): pc.json's "pages" {app: [line, ...]},
+    #     "ask_box" {app: name}, "signin" [app, ...], "answers" {app: [line, ...]} (what the page adds after Enter) ---
+
+    def read_page(self, window: Window) -> list[str]:
+        return [str(line) for line in self.state().get("pages", {}).get(window.app, [])]
+
+    def ask_box(self, window: Window) -> str:
+        if window.app in self.state().get("signin", []):
+            return SIGN_IN
+        name = self.state().get("ask_box", {}).get(window.app, "")
+        if name:
+            self._change(f"askbox {window.app}", asking=[*self.state().get("asking", []), window.app])
+        return name
 
 
 class Windows:
@@ -458,6 +478,23 @@ class Windows:
     def read_controls(self, window: Window) -> list[tuple[str, str]]:
         from kairu import hands
         return [(item[0], item[1]) for item in hands.uia("read", window).get("seen", []) if isinstance(item, list) and len(item) == 2]
+
+    def read_page(self, window: Window) -> list[str]:
+        """The words of the web page in this browser window, top to bottom: text and links only. All of it is data."""
+        from kairu import hands
+        found = hands.uia("page", window, page=True).get("text") or []
+        if isinstance(found, str):  # PowerShell writes a one-line list as that line
+            found = [found]
+        return [line for line in found if isinstance(line, str)]
+
+    def ask_box(self, window: Window) -> str:
+        """Put the cursor in the page's question box. Its name; "" if the page has none; SIGN_IN if the page asks you to
+        sign in (Kairu never fills that)."""
+        from kairu import hands
+        found = hands.uia("ask", window, page=True)
+        if found.get("signin"):
+            return SIGN_IN
+        return str(found.get("box") or "")
 
     # --- sound -----------------------------------------------------------------------------------
 

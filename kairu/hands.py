@@ -300,6 +300,51 @@ if ($mode -eq 'read') {
   Say @{ seen = $seen }
   exit 0
 }
+if ($mode -eq 'page' -or $mode -eq 'ask') {
+  # the web page's own part of a browser window (its Document), never the browser's bars
+  $doc = $null
+  for ($try = 0; $try -lt 3 -and $doc -eq $null; $try++) {
+    $condition = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::Document)
+    $doc = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+    if ($doc -eq $null) { Start-Sleep -Milliseconds 400 }
+  }
+  if ($doc -eq $null) { Say @{ found = $false }; exit 0 }
+  if ($mode -eq 'page') {
+    # the words a person would read, top to bottom, on or off the screen: text and links only, as data
+    $lines = New-Object System.Collections.ArrayList
+    $total = 0
+    foreach ($element in (Walk $doc 4000)) {
+      try {
+        $c = $element.Current
+        $id = $c.ControlType.Id
+        if ($id -ne $CT::Text.Id -and $id -ne $CT::Hyperlink.Id) { continue }
+        $name = (([string]$c.Name).Trim() -replace '\s+', ' ')
+        if (-not $name) { continue }
+        if ($name.Length -gt 600) { $name = $name.Substring(0, 600) }
+        [void]$lines.Add($name)
+        $total += $name.Length
+        if ($total -gt 30000) { break }
+      } catch { }
+    }
+    Say @{ found = $true; text = $lines }
+    exit 0
+  }
+  # 'ask': put the cursor in the page's question box. A page that asks you to sign in is yours to fill, never Kairu's
+  $boxes = New-Object System.Collections.ArrayList
+  foreach ($element in (Walk $doc 3000)) {
+    $info = Info $element
+    if (-not $info -or $info.kind -ne 'box') { continue }
+    $words = ($info.name + ' ' + $info.id + ' ' + $info.help).ToLower()
+    if ($words -match 'password|passcode|e-?mail|username|user name|phone number|verification code|otp') { Say @{ found = $true; signin = $true }; exit 0 }
+    [void]$boxes.Add(@($element, $info.name, $words))
+  }
+  $pick = $null
+  foreach ($box in $boxes) { if ($box[2] -match 'message|ask|prompt|reply|chat|write|talk|help|anything|question') { $pick = $box; break } }
+  if ($pick -eq $null -and $boxes.Count -gt 0) { $pick = $boxes[$boxes.Count - 1] }
+  if ($pick -eq $null) { Say @{ found = $true; box = $null }; exit 0 }
+  try { $pick[0].SetFocus(); Say @{ found = $true; box = $(if ($pick[1]) { $pick[1] } else { 'the question box' }) } } catch { Say @{ found = $true; box = $null } }
+  exit 0
+}
 if ($mode -eq 'search') {
   $start = $root
   if ($env:KAIRU_UIA_PAGE -eq '1') {
