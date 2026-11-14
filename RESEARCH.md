@@ -176,7 +176,7 @@ with numbered sources. Everything else stays quick, as before (your choice, 14 N
 
 | You say | What happens |
 | --- | --- |
-| `kairu ask "research deeply how solar panels work"` | 3 searches, the pages, then a report: one line with the answer, 4 to 6 key points each with its source numbers like `[2]`, a `Not sure:` line where the pages disagree, and one follow-up offer. `(L3: Groq, 21 s; deep research: 3 searches, read 8 web pages)` |
+| `kairu ask "research deeply how solar panels work"` | 3 searches, the pages, then a report: one line with the answer, 4 to 6 key points each with its source numbers like `[2]`, a `Not sure:` line where the pages disagree, and one follow-up offer. The small line then reads like `(L3: Groq, ... s; deep research: 3 searches, read 8 web pages)` |
 | "do a deep research on electric cars in India", "research black holes in depth", "detailed research about ..." | The same. Also "thorough", "full", "in detail", "thoroughly" |
 | `kairu ask "sources?"` | The links behind `[1]`, `[2]`, ... from this PC; nothing is sent |
 | "Kairu, research deeply ..." by voice | The whole report is shown in the bar; Kairu says only the first line and the one follow-up question (Tenmin) |
