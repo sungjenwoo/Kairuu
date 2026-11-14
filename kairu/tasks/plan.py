@@ -19,15 +19,20 @@ import re
 MOST_STEPS = 8
 LONGEST_DETAIL = 200
 PLANNABLE = ("files.find", "files.move", "files.rename", "files.delete", "files.write", "files.open", "files.show", "web.open",
-             "web.search", "apps.open", "apps.close", "apps.arrange", "apps.list_open", "system.volume", "system.brightness", "system.status", "system.lock", "task.wait")
+             "web.search", "apps.open", "apps.close", "apps.arrange", "apps.list_open", "system.volume", "system.brightness", "system.status", "system.lock", "task.wait",
+             "screen.type", "screen.press", "screen.click", "screen.read")
 DETAILS = {  # each skill's details, as its executor in kairu/executors.py takes them (a test checks they agree)
     "files.find": ("what", "when"), "files.move": ("name", "to"), "files.rename": ("old", "new"), "files.delete": ("name",),
     "files.write": ("name", "text"), "files.open": ("name",), "files.show": ("name",),
     "web.open": ("url",), "web.search": ("query",), "apps.open": ("name",), "apps.close": ("name",), "apps.arrange": ("name", "how"),
     "apps.list_open": (), "system.volume": ("setting",), "system.brightness": ("setting",), "system.status": (), "system.lock": (),
     "task.wait": ("seconds",),
+    "screen.type": ("app", "text", "field", "enter"), "screen.press": ("app", "keys"), "screen.click": ("app", "target"),
+    "screen.read": ("app",),
 }
-OPTIONAL = {"files.find": {"when": "", "what": ""}, "files.write": {"text": ""}}
+OPTIONAL = {"files.find": {"when": "", "what": ""}, "files.write": {"text": ""},
+            "screen.type": {"app": "", "field": "", "enter": "no"}, "screen.press": {"app": ""}, "screen.click": {"app": ""},
+            "screen.read": {"app": ""}}
 WHAT = {
     "files.find": ("list files in the work folder by name (never opening them)",
                    'what: words in the name, a kind such as "pdfs" or "images", or a pattern such as "*.pdf"; '
@@ -51,6 +56,12 @@ WHAT = {
     "system.status": ("say free memory, battery and CPU", "no details"),
     "system.lock": ("lock the PC", "no details"),
     "task.wait": ("wait between steps", "seconds: 1 to 60"),
+    "screen.type": ("type words in an app's window, where the cursor is or into its search or address bar",
+                    'app: the app\'s name, or "" for the app just opened or in front; text: the words; field: "", "search" or '
+                    '"address"; enter: "yes" to press Enter after typing into a search or address bar, else "no"'),
+    "screen.press": ("press keys in an app", 'app; keys: such as "tab", "ctrl+t", "alt+left", "pagedown" or "enter"'),
+    "screen.click": ("click a button, link or tab by the name shown on it", "app; target: the name on it"),
+    "screen.read": ("say which buttons, links and boxes an app's window shows", "app"),
 }
 EXAMPLE = ('Order: put all the pdfs in Kairu-files into a folder called pdfs\n'
            '{"steps": [{"action": "files.find", "details": {"what": "*.pdf", "when": ""}}, '
@@ -58,6 +69,9 @@ EXAMPLE = ('Order: put all the pdfs in Kairu-files into a folder called pdfs\n'
            'Order: open github and search for python tutorials\n'
            '{"steps": [{"action": "web.open", "details": {"url": "github.com"}}, '
            '{"action": "web.search", "details": {"query": "python tutorials"}}]}\n'
+           'Order: open notepad and write a shopping list with milk and eggs\n'
+           '{"steps": [{"action": "apps.open", "details": {"name": "Notepad"}}, '
+           '{"action": "screen.type", "details": {"app": "Notepad", "text": "Shopping list: milk, eggs", "field": "", "enter": "no"}}]}\n'
            'Order: make me a sandwich\n{"steps": []}')
 
 
@@ -126,6 +140,16 @@ def parse(text: str, usable_actions) -> list[tuple[str, dict]]:
     return plan
 
 
+def _app(details: dict) -> str:
+    app = details.get("app", "")
+    return "the browser" if app == "browser" else app or "the app in front"
+
+
+def _where(details: dict) -> str:
+    field = {"search": "the search bar of ", "address": "the address bar of "}.get(details.get("field", ""), "")
+    return field + _app(details)
+
+
 def describe(action: str, details: dict) -> str:
     """One short line for a step: what you will see before it runs. Details are shown as they are: they are data."""
     d = details
@@ -148,6 +172,13 @@ def describe(action: str, details: dict) -> str:
         "system.status": lambda: "say the free RAM, battery and CPU",
         "system.lock": lambda: "lock the PC",
         "task.wait": lambda: f"wait {d['seconds']} seconds",
+        "screen.type": lambda: (f'type "{d["text"]}" in {_where(d)}{" and press Enter" if d.get("enter") == "yes" else ""}'),
+        "screen.press": lambda: f"press {d['keys']} in {_app(d)}",
+        "screen.click": lambda: f'click "{d["target"]}" in {_app(d)}',
+        "screen.read": lambda: f"read {_app(d)}'s window",
+        "screen.confirm": lambda: {"type": lambda: f'type "{d["what"]}" in {_where(d)}{" and press Enter" if d.get("enter") == "yes" else ""}',
+                                   "press": lambda: f"press {d['what']} in {_app(d)}",
+                                   "click": lambda: f'click "{d["what"]}" in {_app(d)}'}[d["verb"]]() + " (needs your PIN)",
     }
     try:
         return lines[action]()

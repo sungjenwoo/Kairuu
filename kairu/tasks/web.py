@@ -26,6 +26,8 @@ SITES = {
     "google docs": "https://docs.google.com/", "linkedin": "https://www.linkedin.com/", "reddit": "https://www.reddit.com/",
     "stack overflow": "https://stackoverflow.com/", "stackoverflow": "https://stackoverflow.com/",
     "whatsapp web": "https://web.whatsapp.com/", "leetcode": "https://leetcode.com/", "google news": "https://news.google.com/",
+    "instagram": "https://www.instagram.com/", "facebook": "https://www.facebook.com/", "twitter": "https://x.com/",
+    "flipkart": "https://www.flipkart.com/", "amazon": "https://www.amazon.in/", "gemini": "https://gemini.google.com/",
 }  # no name an installed app also has (Outlook, Claude, ChatGPT, News): "open Outlook" still opens the app
 TOP_LEVEL = ("com|org|net|in|io|dev|co|edu|gov|ai|app|me|info|uk|us|ca|au|de|fr|jp|tv|gg|so|xyz|site|online|tech|blog|ac|"
              "res|nic|int|mil|biz|cloud|page|ly|to|fm|sh|ws|eu|nl|se|no|fi|it|es|ch|be|at|nz|sg|ae|lk|pk|bd|np|ru|br|mx")
