@@ -1,4 +1,5 @@
 """How a question gets what the web says: it asks Guardian for one search, then one read of the top pages.
+Deep research (look_into) does that for up to three search queries, one after the other.
 
 The brain (kairu/brain/) only thinks and answers, and never searches or fetches anything itself. When it says a
 question needs fresh facts, this Orchestration part (ADR-011) runs in that same question's process and asks Guardian
@@ -21,6 +22,9 @@ from kairu.research import quarantine
 from kairu.research.store import ResearchStore
 
 MOST_PAGES = 3
+MOST_QUERIES = 3  # deep research: the searches one question may ask for
+DEEP_SECONDS = 70  # ... and no new search starts after this long, so the report is written within a question's time
+DEEP_PAUSE_SECONDS = 1.5  # between two searches, so DuckDuckGo is not asked too fast
 MOST_FROM_ONE_SITE = 2
 SEARCH_WAIT_SECONDS = 14  # the action's own 8 s, and Python starting on a slow PC
 READ_WAIT_SECONDS = 13
@@ -41,23 +45,43 @@ def log(text: str) -> None:
     print(f"research: {text}", file=sys.stderr, flush=True)
 
 
-def _top_pages(results: list[dict]) -> list[str]:
-    """The addresses to read: the first ones, at most two from one site, so one site cannot fill all three."""
+def _top_pages(results: list[dict], seen=frozenset()) -> list[str]:
+    """The addresses to read: the first ones, at most two from one site, so one site cannot fill all three.
+
+    seen: pages an earlier search of the same question already read; they are not read twice."""
     urls, sites = [], {}
     for item in results:
         site = urlsplit(item["url"]).hostname
-        if sites.get(site, 0) < MOST_FROM_ONE_SITE and len(urls) < MOST_PAGES:
+        if item["url"] not in seen and sites.get(site, 0) < MOST_FROM_ONE_SITE and len(urls) < MOST_PAGES:
             urls.append(item["url"])
             sites[site] = sites.get(site, 0) + 1
     return urls
 
 
 class Research:
-    def __init__(self, data_dir, request=None, poll: float = POLL_SECONDS):
-        self.data_dir, self.poll = str(data_dir), poll
+    def __init__(self, data_dir, request=None, poll: float = POLL_SECONDS, pause: float = DEEP_PAUSE_SECONDS):
+        self.data_dir, self.poll, self.pause = str(data_dir), poll, pause
         self.request = request or (lambda message: channel.request(self.data_dir, message, timeout=15))
 
-    def look_up(self, query: str) -> Found:
+    def look_into(self, queries: list[str]) -> list[Found]:
+        """Deep research: one look_up for each of a few search queries, one after the other, each page read once.
+
+        Every search and read is still its own Guardian action. A stop ends it at once: nothing more is asked for."""
+        founds, seen, deadline = [], set(), time.monotonic() + DEEP_SECONDS
+        for number, query in enumerate(queries[:MOST_QUERIES]):
+            if number:
+                if time.monotonic() > deadline:
+                    log(f"deep research: out of time after {number} searches; going on with what they found")
+                    break
+                time.sleep(self.pause)
+            found = self.look_up(query, frozenset(seen))
+            founds.append(found)
+            if found.stopped:
+                break
+            seen.update(page.get("asked") or page.get("url") for page in found.pages)
+        return founds
+
+    def look_up(self, query: str, seen=frozenset()) -> Found:
         job = secrets.token_hex(8)
         store = ResearchStore(self.data_dir)
         recent = "w" if JUST_NOW.search(query) else ""
@@ -72,7 +96,9 @@ class Research:
         if not results:
             return Found(problem=found.get("problem") or "the search found nothing")
         results = quarantine.rank(results, query, quarantine.asked_day(query, time.time()))
-        urls = _top_pages(results)
+        urls = _top_pages(results, seen)
+        if not urls:  # deep research: an earlier search already read every page this one found
+            return Found(results)
         details = {"job": job, **{f"url{number}": url for number, url in enumerate(urls, 1)}}
         outcome, problem = self._run("research.web_read", details, READ_WAIT_SECONDS)
         if outcome == "halted":

@@ -15,6 +15,7 @@ class FakeProviders:
     def __init__(self):
         self.requests: list[dict] = []  # {"provider", "path", "authorization", "body"}
         self.answers: dict[str, str] = {}
+        self.script: dict[str, list[str]] = {}  # provider -> answers given first, one for each request, in order
         self.status: dict[str, tuple[int, dict, dict]] = {}  # provider -> (HTTP status, headers, JSON body)
         self.delay = 0.0
         self._lock = threading.Lock()
@@ -39,8 +40,10 @@ class FakeProviders:
                     time.sleep(fake.delay)
                 status, headers, data = fake.status.get(provider) or (200, {}, None)
                 if data is None:
+                    with fake._lock:
+                        scripted = fake.script[provider].pop(0) if fake.script.get(provider) else None
                     data = {"id": "x", "object": "chat.completion", "choices": [{"index": 0, "message": {
-                        "role": "assistant", "content": fake.answers.get(provider, f"An answer from {provider}.")}}],
+                        "role": "assistant", "content": scripted or fake.answers.get(provider, f"An answer from {provider}.")}}],
                         "usage": {"prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150}}
                     if provider == "groq":
                         headers = {"x-ratelimit-limit-requests": "1000", "x-ratelimit-remaining-requests": "988",
