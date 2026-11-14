@@ -45,6 +45,8 @@ NOT_RUNNING = "Guardian is not running."
 PERSONAL_SEARCH = "Not searched yet: "  # kairu/tasks/actions.py starts a personal search's refusal with this
 JOINS = re.compile(r"\s*(?:,|;|\band then\b|\bthen\b|\band\b)\s*", re.IGNORECASE)
 JOINS_KEPT = re.compile(r"(\s*(?:,|;|\band then\b|\bthen\b|\band\b)\s*)", re.IGNORECASE)
+CONTINUING = re.compile(r"^(?:(?:and )?then|now|ok(?:ay)?|also|and)\b[ ,]*", re.IGNORECASE)  # "now type ...", "then search"
+CONTINUE_SECONDS = 300  # an order within this long of the last one carries on in the same app ("open Chrome" ... "type ...")
 MOST_PIECES = 12  # an order split into more pieces than this is matched the simple way, without trying other splits
 POLITE = re.compile(router.POLITE.pattern, re.IGNORECASE)
 A_PC_ORDER = re.compile(r"(?:open|close|quit|start|launch|run|stop|kill|tidy|clean|clear|move|copy|paste|cut|delete|remove|rename|make|create|"
@@ -87,6 +89,7 @@ def tidy(order: str) -> str:
     """The order without "Kairu, please" in front and punctuation at the end, in your own capitals (file names keep theirs)."""
     text = " ".join(order.split()).strip(" .!?,;:")
     text = POLITE.sub("", text, count=1).strip(" .!?,;:")
+    text = CONTINUING.sub("", text, count=1).strip(" .!?,;:") or text
     return re.sub(r"\s+please$", "", text, flags=re.IGNORECASE)
 
 
@@ -141,8 +144,9 @@ def _segments(pieces, skills) -> list | None:
     return go(0, [])
 
 
-def understand(order: str, skills) -> Task:
-    """What this order means. Rules only: the same words always give the same task."""
+def understand(order: str, skills, app: str | None = None) -> Task:
+    """What this order means. Rules only: the same words always give the same task. `app`: the app the last order worked
+    in, so a screen step that names no app carries on there ("open Chrome", then "on the search bar type Instagram")."""
     text = tidy(order)
     if not text:
         return Task(says="")
@@ -163,9 +167,9 @@ def understand(order: str, skills) -> Task:
                     break
             several = found if all(found) else None
         if several and len(several) > 1:
-            return Task(handled(tuple(_step(found) for found in several)))
+            return Task(handled(tuple(_step(found) for found in several), app))
     if whole:
-        return Task(handled((_step(whole),)))
+        return Task(handled((_step(whole),), app))
     route = router.route(order)
     if route.kind == "cloud" and A_PC_ORDER.match(text) and not order.rstrip().endswith("?"):
         if PLAN_WORDS.search(text) and not NOT_FOR_A_PLAN.search(text):
@@ -174,12 +178,12 @@ def understand(order: str, skills) -> Task:
     return Task(question=order.strip())  # L0 rules, requests Guardian answers by its tier, L4, and everything said to the brain
 
 
-def handled(steps: tuple[Step, ...]) -> tuple[Step, ...]:
+def handled(steps: tuple[Step, ...], app: str | None = None) -> tuple[Step, ...]:
     """A task's steps, handled as one task: a screen step with no app works in the app the step before it opened or used
     ("open Chrome, then in the search bar type Instagram"); a site's name means the browser it is open in; "press enter" right
     after typing into a search or address bar is that bar's Enter. Only fills in and joins: it never adds a step or a tier."""
     out: list[Step] = []
-    app = None  # the app of the newest step that named one
+    # app: the app of the newest step that named one (to begin with, the app the last order worked in)
     for step in steps:
         details = dict(step.details)
         if step.action in screen.ACTIONS:
@@ -205,6 +209,21 @@ def handled(steps: tuple[Step, ...]) -> tuple[Step, ...]:
             app = screen.BROWSER
         out.append(step)
     return tuple(out)
+
+
+def app_of(steps: tuple[Step, ...]) -> str | None:
+    """The app these steps ended up working in, for the next order to carry on in (None: they named none)."""
+    app = None
+    for step in handled(steps):
+        if step.action in screen.ACTIONS and step.details.get("app"):
+            app = step.details["app"]
+        elif step.action in ("apps.open", "apps.arrange") and step.details.get("name"):
+            app = screen.BROWSER if screen.program_of(step.details["name"]) == screen.BROWSER else step.details["name"]
+        elif step.action in ("web.open", "web.search", "web.search_private"):
+            app = screen.BROWSER
+        elif step.action in ("apps.close",):
+            app = None
+    return app
 
 
 def _is_enter(keys: str) -> bool:
@@ -241,6 +260,7 @@ class TaskCore:
         self.progress = progress
         self.plan_approver = plan_approver or (lambda decision, text: self.approver(decision))
         self.skills, self.refused = skill_list.check(skill_list.SKILLS, policy.load(cfg.policy_path).rules)
+        self.working_in: tuple[str, float] | None = None  # (the app the last order worked in, when): only a name, never a right
 
     def handle(self, order: str) -> str:
         """The one function for every way in: an order, and one short line back."""
@@ -250,7 +270,12 @@ class TaskCore:
             return NOT_RUNNING
         if state.get("mode") == "safe":
             return f"Safe Mode ({state.get('safe_reason')}): nothing runs until you resume with `kairu resume`."
-        task = understand(order, self.skills)
+        recent = self.working_in if self.working_in and time.monotonic() - self.working_in[1] < CONTINUE_SECONDS else None
+        task = understand(order, self.skills, recent[0] if recent else None)
+        if task.steps:
+            worked_in = app_of(task.steps)
+            if worked_in is not None:
+                self.working_in = (worked_in, time.monotonic())
         if task.plan:
             return self._plan(task.plan)
         if task.says or not (task.steps or task.question):

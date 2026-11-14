@@ -76,7 +76,7 @@ def core_for(program, approver=None):
 def test_open_chrome_then_type_instagram_in_the_search_bar(program_with_pin, desk):
     open_chrome(desk)  # on the pretend PC, the window is already there for the step after apps.open
     reply = core_for(program_with_pin).handle("open Chrome, then in the search bar type Instagram")
-    assert reply == 'Opened Chrome. Typed "Instagram" in Chrome in the page\'s search box.'
+    assert reply == 'Opened Chrome. Typed "Instagram" in Chrome in the search bar.'
     assert started(program_with_pin.data_dir)[-2:] == ["apps.open", "screen.type"]
     assert calls(desk)[-3:] == ["front chrome", "field chrome search", "type chrome Instagram"]
     assert "Instagram" not in logged(program_with_pin.data_dir)
@@ -85,7 +85,7 @@ def test_open_chrome_then_type_instagram_in_the_search_bar(program_with_pin, des
 def test_type_and_press_enter_is_one_step_in_the_address_bar(program_with_pin, desk):
     open_chrome(desk)
     reply = core_for(program_with_pin).handle("in the address bar of chrome type instagram.com and press enter")
-    assert reply == 'Typed "instagram.com" in Chrome in the address bar and pressed Enter.'
+    assert reply == 'Typed "instagram.com" in Chrome in the search bar and pressed Enter.'
     assert started(program_with_pin.data_dir)[-1:] == ["screen.type"]
 
 
@@ -158,3 +158,17 @@ def test_a_stop_ends_typing_within_a_second_and_the_rest_never_runs(program_with
     worker.join(timeout=10)
     assert time.monotonic() - stopped_at < 5 and said and "stopped" in said[0].lower()
     assert "press notepad ctrl+s" not in calls(desk) and "typed" not in state(desk)
+
+
+def test_open_chrome_then_type_then_search_as_three_orders(program_with_pin, desk):
+    """Omesh's way: one order at a time, each carrying on from the last."""
+    core = core_for(program_with_pin)
+    assert core.handle("open Chrome") == "Opened Chrome."
+    open_chrome(desk)  # Chrome's window comes up; the bar is still in front of it, as it is while you type the next order
+    data = state(desk)
+    data["windows"] = [data["windows"][1], data["windows"][0], *data["windows"][2:]]
+    (desk / "pc.json").write_text(json.dumps(data))
+    assert core.handle("on search bar type Instagram") == 'Typed "Instagram" in Chrome in the search bar.'
+    assert core.handle("search") == "Searched in Chrome."
+    assert calls(desk)[-1] == "press chrome enter"
+    assert started(program_with_pin.data_dir)[-3:] == ["apps.open", "screen.type", "screen.press"]  # no card, no PIN

@@ -140,6 +140,12 @@ the step before opened ("open Notepad and type hello"); after `web.open` it is K
 app in front (never the bar or the workspace). "press enter" right after typing into a search or address bar is that bar's
 Enter. Said as separate orders ("open Chrome", then "type Instagram in the search bar") it works too: Chrome is in front.
 
+**Carrying on, one order at a time.** Kairu remembers the app your last order worked in, for 5 minutes, so you can give a
+task step by step: "open Chrome" → "on the search bar type Instagram" (typed in that Chrome) → "search" (its Enter). A
+bare "search", "search it", "do the search", "go" or "enter" is the search bar's Enter; "now", "then" and "okay" in front
+are fine. Naming another app ("type hi in Notepad") moves the task there, and closing the app forgets it. It remembers only
+an app's name, never a right: every step still goes to Guardian.
+
 **Which apps.** Typing, keys and plain clicks are Medium in the safe apps (`SAFE_APPS` in kairu/tasks/screen.py): Chrome,
 Edge, Firefox, Brave, Opera, Vivaldi, Notepad, WordPad, File Explorer, Word, Excel, PowerPoint, OneNote, Spotify, Paint and
 Sticky Notes. In any other app, every step asks for `yes` and your PIN first (App Master Plan: unknown apps start at High).
@@ -172,8 +178,10 @@ words (a password, PIN, OTP, key, card or ID number); and any address but http o
   files" stays words.
 - Your words stay out of the audit log (all five are `private`), and Ctrl+Alt+K ends a step at once, typing included.
 
-**Speed.** A step waits up to 10 seconds for a just-opened app's window. Finding a page's search box, a button or a window's
-names starts Windows' PowerShell once, about 1 to 3 seconds. Typing itself is about 50 letters a second.
+**Speed.** In a browser, the search bar is the address bar (Ctrl+L), and "search" checks where the keyboard is with one
+direct Windows call, so typing and searching take well under a second after the step starts. A step waits up to 10 seconds
+for a just-opened app's window. A click, reading a window, or a search box in an app that isn't a browser starts Windows'
+PowerShell once, about 1 to 3 seconds.
 
 ### The hand test (you, about 10 minutes, on your own laptop)
 
@@ -181,7 +189,9 @@ Restart Guardian and the bar first, so they know the new skills (`kairu guardian
 quit`, `kairu bar`). Close Chrome. Then, in the bar:
 
 1. `open Chrome, then in the search bar type Instagram`: Chrome opens and "Instagram" appears in its search bar.
-2. `press enter`: Google (or Instagram) opens. No card: the cursor was in a search bar.
+2. `search`: Google (or Instagram) opens. No card: the cursor was in the search bar.
+2b. One order at a time: `open Chrome`, then `on search bar type Instagram`, then `search`: the same, with each order
+    carrying on in that Chrome. Then click into a text box on the page yourself and say `press enter`: the card asks first.
 3. `open a new tab`, then `type github.com in the address bar and press enter`: GitHub opens in the new tab.
 4. `go back`, `refresh`, `scroll down`, `close this tab`: each happens in Chrome.
 5. `open Notepad and type hello from Kairu and press enter`, then `type second line`: two lines in Notepad, no card.

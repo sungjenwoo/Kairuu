@@ -155,7 +155,7 @@ class StandIn:
     def focus_field(self, window: Window, field: str, browser: bool) -> str:
         boxes = self._controls(window, "box")
         if browser:
-            where = "in the address bar" if field == "address" or not boxes else "in the page's search box"
+            where = "in the search bar"
         elif window.app == "explorer":
             where = "in the address bar" if field == "address" else "in the search box"
         elif not boxes:
@@ -389,17 +389,12 @@ class Windows:
         return hands.command_line_of(hands.pid_of(window.handle))
 
     def focus_field(self, window: Window, field: str, browser: bool) -> str:
-        """Put the cursor in the search or address bar. Where it went, in words."""
+        """Put the cursor in the search or address bar. Where it went, in words. A browser's search bar is its address bar
+        (Ctrl+L): instant, with no UI Automation."""
         from kairu import hands
-        if browser and field == "address":
-            self.press(window, "ctrl+l")
-            return "in the address bar"
         if browser:
-            if hands.uia("search", window, page=True).get("found"):
-                self.press(window, "ctrl+a")
-                return "in the page's search box"
             self.press(window, "ctrl+l")
-            return "in the address bar"
+            return "in the search bar"
         if window.app == "explorer":
             self.press(window, "ctrl+l" if field == "address" else "ctrl+e")
             return "in the address bar" if field == "address" else "in the search box"
@@ -439,8 +434,11 @@ class Windows:
         time.sleep(0.15)
 
     def focus_is_search(self, window: Window) -> bool:
-        """True when the cursor is in a search or address box of this window: there Enter is a search, not a send."""
+        """True when the cursor is in a search or address box of this window: there Enter is a search, not a send. In a
+        browser: the keyboard is in the browser's own bar, not in the page (a direct Windows call, no UI Automation)."""
         from kairu import hands
+        if window.app in ("chrome", "msedge", "brave", "opera", "vivaldi"):
+            return hands.keyboard_in_browser_bar(window.handle)
         return bool(hands.uia("focused", window).get("search"))
 
     def find_control(self, window: Window, name: str) -> str | None:

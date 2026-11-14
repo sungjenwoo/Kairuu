@@ -117,6 +117,27 @@ def wait_front(hwnd: int, seconds: float) -> bool:
     return in_front(hwnd)
 
 
+def keyboard_in_browser_bar(hwnd: int) -> bool:
+    """True when a Chromium browser's keyboard focus is in its own top bar (the address and search bar), not in the page.
+    The page is a child window (Chrome_RenderWidgetHostHWND); the browser's own bar belongs to the top window itself."""
+    import ctypes
+    from ctypes import wintypes
+
+    class GuiInfo(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("flags", wintypes.DWORD), ("hwndActive", wintypes.HWND),
+                    ("hwndFocus", wintypes.HWND), ("hwndCapture", wintypes.HWND), ("hwndMenuOwner", wintypes.HWND),
+                    ("hwndMoveSize", wintypes.HWND), ("hwndCaret", wintypes.HWND), ("rcCaret", wintypes.RECT)]
+
+    user32 = _user32()
+    thread = user32.GetWindowThreadProcessId(hwnd, None)
+    info = GuiInfo(cbSize=ctypes.sizeof(GuiInfo))
+    if not thread or not ctypes.WinDLL("user32").GetGUIThreadInfo(thread, ctypes.byref(info)) or not info.hwndFocus:
+        return False
+    name = ctypes.create_unicode_buffer(64)
+    ctypes.WinDLL("user32").GetClassNameW(info.hwndFocus, name, 64)
+    return name.value != "Chrome_RenderWidgetHostHWND" and user32.GetAncestor(info.hwndFocus, 2) == hwnd
+
+
 def command_line_of(pid: int) -> str:
     """A process's command line (NtQueryInformationProcess, ProcessCommandLineInformation); "" if Windows does not say."""
     import ctypes

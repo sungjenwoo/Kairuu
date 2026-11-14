@@ -335,10 +335,11 @@ def _press(system, app: str, keys: str, confirmed: bool) -> str:
         raise Refusal(f"Refused: Kairu never presses {keys.title()}.")
     if not confirmed and target.app not in SAFE_APPS:
         raise _needs_pin(f"{_name(target)} isn't on Kairu's safe list yet.")
-    if not confirmed and tier == "high" and not (keys == "enter" and system.focus_is_search(target.window)):
+    searching = keys == "enter" and target.app not in NEW_LINE_APPS and system.focus_is_search(target.window)
+    if not confirmed and tier == "high" and not searching:
         raise _needs_pin(f"{keys.title()} may send, submit or delete something in {_name(target)}.")
     system.press(target.window, keys)
-    return f"Pressed {keys.title()} in {_name(target)}."
+    return f"Searched in {_name(target)}." if searching else f"Pressed {keys.title()} in {_name(target)}."
 
 
 def _click(system, app: str, target_name: str, confirmed: bool) -> str:

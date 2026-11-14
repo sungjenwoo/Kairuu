@@ -190,13 +190,13 @@ def desk(tmp_path, monkeypatch):
 def test_type_in_chromes_search_bar(desk):
     screen.type_text(desk.data_dir, JOB, "Chrome", "instagram", "search", "no")
     reply = desk.said()
-    assert reply.ok and reply.text == 'Typed "instagram" in Chrome in the page\'s search box.'
+    assert reply.ok and reply.text == 'Typed "instagram" in Chrome in the search bar.'
     assert desk.calls() == ["front chrome", "field chrome search", "type chrome instagram"]
 
 
 def test_type_and_press_enter_in_the_address_bar(desk):
     screen.type_text(desk.data_dir, JOB, "chrome", "instagram.com", "address", "yes")
-    assert desk.said().text == 'Typed "instagram.com" in Chrome in the address bar and pressed Enter.'
+    assert desk.said().text == 'Typed "instagram.com" in Chrome in the search bar and pressed Enter.'
     assert desk.calls()[-1] == "press chrome enter"
 
 
@@ -348,7 +348,7 @@ def test_enter_in_a_search_bar_you_typed_into_is_a_search(desk):
     screen.type_text(desk.data_dir, JOB, "chrome", "instagram", "search", "no")
     assert desk.said().ok
     screen.press(desk.data_dir, JOB, "chrome", "enter")
-    assert desk.said().text == "Pressed Enter in Chrome." and desk.calls()[-1] == "press chrome enter"
+    assert desk.said().text == "Searched in Chrome." and desk.calls()[-1] == "press chrome enter"
     screen.press(desk.data_dir, JOB, "whatsapp", "enter")  # not on the safe list: still the card
     assert desk.said().text.startswith(screen.NEEDS_PIN)
 
@@ -356,3 +356,30 @@ def test_enter_in_a_search_bar_you_typed_into_is_a_search(desk):
 def test_the_windows_key_is_understood_and_then_refused():
     assert steps_of("press windows r") == [("screen.press", {"keys": "windows r", "app": ""})]
     assert screen.key_tier(screen.keys_of("windows r"), "") == "never"
+
+
+# --- carrying on: one order after another, in the same app ---------------------------------------------------
+
+@pytest.mark.parametrize("said", ["search", "search it", "now search", "then search", "press search", "hit the search button",
+                                  "go", "enter", "do the search"])
+def test_search_on_its_own_is_the_search_bars_enter(said):
+    assert steps_of(said) == [("screen.press", {"keys": "enter", "app": ""})]
+
+
+@pytest.mark.parametrize("said", ["on search bar type instagram", "now on the search bar type instagram",
+                                  "then in search bar type instagram", "type instagram on the search bar"])
+def test_typing_in_the_search_bar_said_as_its_own_order(said):
+    assert steps_of(said) == [("screen.type", {"field": "search", "text": "instagram", "app": "", "enter": "no"})]
+
+
+def test_an_order_carries_on_in_the_app_the_last_order_worked_in():
+    first = core.understand("open Chrome", USABLE)
+    app = core.app_of(first.steps)
+    assert app == "Chrome"
+    second = core.understand("on search bar type Instagram", USABLE, app)
+    assert [(step.action, step.details["app"]) for step in second.steps] == [("screen.type", "Chrome")]
+    third = core.understand("search", USABLE, core.app_of(second.steps))
+    assert [(step.action, step.details) for step in third.steps] == [("screen.press", {"keys": "enter", "app": "Chrome"})]
+    assert core.app_of(core.understand("open youtube", USABLE).steps) == "browser"
+    assert core.app_of(core.understand("close chrome", USABLE).steps) is None
+    assert core.understand("type hi in notepad", USABLE, "Chrome").steps[0].details["app"] == "notepad"  # named wins

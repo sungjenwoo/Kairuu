@@ -85,7 +85,10 @@ SKILLS = (
         (rf"paste(?: it| this| that| the text)?{IN_APP}", {"keys": "ctrl+v"}), (r"cut(?: it| this| that| the text)?", {"keys": "ctrl+x"}),
         (rf"zoom in{IN_APP}", {"keys": "ctrl+plus"}), (rf"zoom out{IN_APP}", {"keys": "ctrl+minus"}),
         (rf"save (?:it|this|the file|the document|my work){IN_APP}", {"keys": "ctrl+s"}),
-        (rf"find on (?:the |this )?page{IN_APP}", {"keys": "ctrl+f"}))),
+        (rf"find on (?:the |this )?page{IN_APP}", {"keys": "ctrl+f"}),
+        # carrying on after typing into a search bar: "search" on its own is that bar's Enter
+        (r"(?:search|search it|search that|search this|search now|search for it|do the search|start the search|"
+         r"(?:press|hit|click|tap) (?:the )?search(?: button)?|go|go ahead|enter|submit the search)", {"keys": "enter"}))),
     Skill("files.rename", "kairu.tasks.actions:rename", _phrases(
         r"rename [\"'“]?(?P<old>.+?)[\"'”]? (?:to|as) [\"'“]?(?P<new>.+?)[\"'”]?")),
     Skill("task.undo", "kairu.tasks.actions:undo", _phrases(r"undo(?: that| it| the last (?:one|change|rename))?")),
