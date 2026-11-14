@@ -69,6 +69,9 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     "mission.stop": Executor("kairu.missions.actions:stop", _takes(card=float), ("data_dir",)),
     "mission.continue": Executor("kairu.missions.actions:resume", _takes(card=float, skip=bool), ("data_dir",)),
     "mission.remove": Executor("kairu.missions.actions:remove", _takes(card=float), ("data_dir",)),
+    # Kairu's memory (stage M1, MEMORY.md): a question asks for these; they change only data/memory.db
+    "memory.remember": Executor("kairu.memory.actions:remember", _takes(text=str, job=str, source=str), ("data_dir",)),
+    "memory.forget": Executor("kairu.memory.actions:forget", _takes(what=str, job=str), ("data_dir",)),
     # Live web research (stage R1, RESEARCH.md): a question asks for these; each ends with a stop
     "research.web_search": Executor("kairu.research.search:main", _takes(query=str, job=str, recent=str), ("data_dir", "brain")),
     "research.web_read": Executor("kairu.research.pages:main", _takes(job=str, url1=str, url2=str, url3=str), ("data_dir",)),

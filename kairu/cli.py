@@ -1365,6 +1365,10 @@ def _ask_dry_run(cfg, question: str) -> int:
               "question.")
     elif route.kind == "team":
         print("  Team mode is not built yet (Phase G): Kairu says so. Nothing is sent.")
+    elif route.kind == "memory":
+        what = {"remember": "Guardian is asked to keep this line (memory.remember)", "recall": "It only reads",
+                "forget": "Guardian is asked to delete the lines about these words (memory.forget)"}[route.name]
+        print(f"  Kairu's memory, on this PC ({route.name}). {what}. Nothing is sent.")
     else:
         verdict = route.privacy
         first = Gateway(cfg.data_dir, cfg.brain_settings()).first_ready()
