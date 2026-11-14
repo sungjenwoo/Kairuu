@@ -31,6 +31,19 @@ def test_the_newest_kairu_file_in_downloads_is_found(tmp_path):
     assert phone.newest_app(tmp_path / "missing") is None
 
 
+def test_a_browsers_second_copy_is_found_when_it_is_the_newest(tmp_path):
+    import os
+    import time
+    old, new = tmp_path / "kairu-phone.zip", tmp_path / "kairu-phone (1).zip"
+    old.write_bytes(b"x")
+    new.write_bytes(b"x")
+    os.utime(old, (time.time() - 100, time.time() - 100))
+    assert phone.newest_app(tmp_path) == new
+    (tmp_path / "kairu-phone (1).exe").write_bytes(b"x")
+    os.utime(new, (time.time() - 50, time.time() - 50))
+    assert phone.newest_app(tmp_path) == new
+
+
 def test_the_one_apk_inside_githubs_zip_is_unpacked_by_its_name_only(tmp_path):
     archive = tmp_path / "kairu-phone.zip"
     with zipfile.ZipFile(archive, "w") as z:

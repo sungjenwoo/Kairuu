@@ -34,6 +34,55 @@ class Session(context: Context) {
     private fun add(line: ChatLine) {
         store.addChat(line)
         lines.add(line)
+        if (speakNext && line.who == "kairu" && contactsAsk.value == null) {  // D6: after a spoken order, the answer is spoken
+            speakNext = false
+            speak(line.text)
+        }
+    }
+
+    // --- D6: speaking the answer to a spoken order ----------------------------------------------------------
+
+    private var speakNext = false
+    private var voice: android.speech.tts.TextToSpeech? = null
+    private var ready = false
+    private var pending: String? = null
+
+    /** The next answer from Kairu (on the phone or from the PC) is spoken aloud, once. */
+    fun speakNextAnswer() {
+        speakNext = true
+        if (voice == null) voice = android.speech.tts.TextToSpeech(app) { status ->
+            ready = status == android.speech.tts.TextToSpeech.SUCCESS
+            if (ready) {
+                voice?.language = java.util.Locale("en", "IN")
+                pending?.let { speak(it) }
+            }
+            pending = null
+        }
+    }
+
+    /** D6: goes up by one each time a spoken answer has finished, so the chat screen can listen again (talk in a loop). */
+    val spoken = mutableStateOf(0)
+
+    private fun speak(text: String) {
+        val short = text.take(300)  // Tenmin: the answer first, and short
+        if (!ready) { pending = short; return }
+        voice?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+            override fun onStart(id: String?) {}
+            override fun onDone(id: String?) { android.os.Handler(android.os.Looper.getMainLooper()).post { spoken.value += 1 } }
+            @Deprecated("Deprecated in Java") override fun onError(id: String?) {}
+        })
+        voice?.speak(short, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "kairu")
+    }
+
+    /** "You're welcome", spoken, at the end of a spoken conversation; the mic is not opened again. */
+    fun sayBye() {
+        add(ChatLine("you", "thank you", now()))
+        add(ChatLine("kairu", "You're welcome.", now()))  // spoken by add(), as the answer to "thank you"
+    }
+
+    fun close() {
+        voice?.shutdown()
+        voice = null
     }
 
     // --- pairing ----------------------------------------------------------------------------------------
@@ -104,6 +153,11 @@ class Session(context: Context) {
             add(ChatLine("kairu", said, now()))
             return null
         }
+        if (!mission) com.kairu.phone.brain.PhoneSkill.parse(words)?.let { skill ->  // D7: a skill on the phone itself
+            add(ChatLine("you", words, now()))
+            add(ChatLine("kairu", onPhone(skill), now()))
+            return null
+        }
         return withContext(Dispatchers.IO) {
             try {
                 // D3: anything but "status" is an order for the PC's task core, which also answers questions
@@ -123,6 +177,112 @@ class Session(context: Context) {
             } catch (error: RelayError) {
                 "Not sent: ${error.message}."
             }
+        }
+    }
+
+    /** D7: a skill that needs a contact's number waits here while Android asks for the Contacts permission. */
+    val contactsAsk = mutableStateOf<com.kairu.phone.brain.PhoneSkill?>(null)
+
+    /** After the owner answered Android's Contacts question: run the waiting skill, or say why not. */
+    fun contactsAnswered(granted: Boolean) {
+        val skill = contactsAsk.value ?: return
+        contactsAsk.value = null
+        add(ChatLine("kairu", if (granted) onPhone(skill) else "Without Contacts I can't find names. Say the number instead.", now()))
+    }
+
+    /** One contact's number by (part of) their name, from the phone's own contacts; or what to say instead. */
+    private fun numberOf(name: String): Pair<String?, String> {
+        val found = LinkedHashMap<String, String>()  // contact name -> first number
+        app.contentResolver.query(
+            android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            arrayOf(android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER),
+            "${android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?", arrayOf("%$name%"), null,
+        )?.use { rows ->
+            while (rows.moveToNext() && found.size <= 5) {
+                val who = rows.getString(0) ?: continue
+                val number = rows.getString(1) ?: continue
+                found.putIfAbsent(who, number)
+            }
+        }
+        val exact = found.keys.filter { it.equals(name, ignoreCase = true) }
+        return when {
+            found.isEmpty() -> null to "I couldn't find \"$name\" in your contacts."
+            exact.size == 1 -> found.getValue(exact[0]) to exact[0]
+            found.size == 1 -> found.values.first() to found.keys.first()
+            else -> null to "I found ${found.keys.take(5).joinToString(", ")}. Say the full name."
+        }
+    }
+
+    /** D7: start the app that does it, with the work ready; the owner presses Send or Call. What to tell the owner. */
+    private fun onPhone(skill: com.kairu.phone.brain.PhoneSkill): String {
+        val named = skill is com.kairu.phone.brain.PhoneSkill.CallName || skill is com.kairu.phone.brain.PhoneSkill.SmsName ||
+            skill is com.kairu.phone.brain.PhoneSkill.WhatsAppName
+        if (named && app.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            contactsAsk.value = skill  // the chat screen asks Android, then contactsAnswered() runs it
+            return "To find names I need to read your contacts. Allow it on the next screen (asked once)."
+        }
+        if (named) {
+            val name = when (skill) {
+                is com.kairu.phone.brain.PhoneSkill.CallName -> skill.name
+                is com.kairu.phone.brain.PhoneSkill.SmsName -> skill.name
+                is com.kairu.phone.brain.PhoneSkill.WhatsAppName -> skill.name
+                else -> ""
+            }
+            val (number, who) = numberOf(name)
+            number ?: return who
+            val ready = when (skill) {
+                is com.kairu.phone.brain.PhoneSkill.CallName -> com.kairu.phone.brain.PhoneSkill.Dial(number)
+                is com.kairu.phone.brain.PhoneSkill.SmsName -> com.kairu.phone.brain.PhoneSkill.Sms(number, skill.text)
+                is com.kairu.phone.brain.PhoneSkill.WhatsAppName ->
+                    com.kairu.phone.brain.PhoneSkill.WhatsAppTo(com.kairu.phone.brain.PhoneSkill.international(number), skill.text)
+                else -> return "?"
+            }
+            return "$who: " + onPhone(ready)
+        }
+        val (intent, said) = when (skill) {
+            is com.kairu.phone.brain.PhoneSkill.Say -> return skill.text
+            is com.kairu.phone.brain.PhoneSkill.CallName, is com.kairu.phone.brain.PhoneSkill.SmsName,
+            is com.kairu.phone.brain.PhoneSkill.WhatsAppName -> return "?"
+            is com.kairu.phone.brain.PhoneSkill.WhatsAppTo ->
+                android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse("https://wa.me/${skill.number}?text=${android.net.Uri.encode(skill.text)}"))
+                    .setPackage("com.whatsapp") to "Your text is ready in that WhatsApp chat. Press Send if it's right."
+            is com.kairu.phone.brain.PhoneSkill.OpenApp -> (app.packageManager.getLaunchIntentForPackage(skill.pkg)
+                ?: return "${skill.label} isn't on this phone.") to "Opened ${skill.label}."
+            is com.kairu.phone.brain.PhoneSkill.Camera ->
+                android.content.Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA) to "Opened the camera."
+            is com.kairu.phone.brain.PhoneSkill.Settings ->
+                android.content.Intent(android.provider.Settings.ACTION_SETTINGS) to "Opened Settings."
+            is com.kairu.phone.brain.PhoneSkill.Dial ->
+                android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:${skill.number}")) to
+                    "The number is ready in your dialer. Press Call if it's right."
+            is com.kairu.phone.brain.PhoneSkill.Sms ->
+                android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:${skill.number}"))
+                    .putExtra("sms_body", skill.text) to "Your message is ready in Messages. Press Send if it's right."
+            is com.kairu.phone.brain.PhoneSkill.WhatsApp ->
+                android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(android.content.Intent.EXTRA_TEXT, skill.text).setPackage("com.whatsapp") to
+                    "Your text is ready in WhatsApp. Pick the chat, then press Send."
+            is com.kairu.phone.brain.PhoneSkill.Alarm ->
+                android.content.Intent(android.provider.AlarmClock.ACTION_SET_ALARM)
+                    .putExtra(android.provider.AlarmClock.EXTRA_HOUR, skill.hour)
+                    .putExtra(android.provider.AlarmClock.EXTRA_MINUTES, skill.minute)
+                    .putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, skill.label) to
+                    "Alarm set for ${"%d:%02d".format(skill.hour, skill.minute)}${if (skill.label != "Kairu") ": ${skill.label}" else ""}."
+            is com.kairu.phone.brain.PhoneSkill.Timer ->
+                android.content.Intent(android.provider.AlarmClock.ACTION_SET_TIMER)
+                    .putExtra(android.provider.AlarmClock.EXTRA_LENGTH, skill.seconds)
+                    .putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, skill.label) to
+                    "Timer set for ${if (skill.seconds % 60 == 0) "${skill.seconds / 60} min" else "${skill.seconds} s"}" +
+                    (if (skill.label != "Kairu") ": ${skill.label}." else ".")
+        }
+        return try {
+            app.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            said
+        } catch (error: android.content.ActivityNotFoundException) {
+            "No app on this phone can do that."
+        } catch (error: SecurityException) {
+            "Android didn't allow that."
         }
     }
 

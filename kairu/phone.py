@@ -19,7 +19,7 @@ import zipfile
 from pathlib import Path
 
 LONGEST_APP = 200 * 1024 * 1024
-APP_NAME = re.compile(r"kairu-phone[-.\w]*\.(apk|zip)$", re.IGNORECASE)
+APP_NAME = re.compile(r"kairu-phone[-.\w]*(?: \(\d{1,3}\))?\.(apk|zip)$", re.IGNORECASE)  # "kairu-phone (1).zip": a browser's second copy
 ADDRESS = re.compile(r"^[A-Za-z0-9.\-:\[\]]+:\d{1,5}$")
 PAIRING_CODE = re.compile(r"^\d{6}$")
 
