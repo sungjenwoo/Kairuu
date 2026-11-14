@@ -106,6 +106,10 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     "web.open": Executor("kairu.tasks.actions:web_open", _takes(job=str, url=str), ("data_dir",)),
     "web.search": Executor("kairu.tasks.actions:web_search", _takes(job=str, query=str), ("data_dir",)),
     "web.search_private": Executor("kairu.tasks.actions:web_search_private", _takes(job=str, query=str), ("data_dir",)),
+    # Kairu's browser eyes and asking an AI website (ASK.md): only the sites in kairu/tasks/ask_ai.py, only in Kairu's own profile
+    "web.read_page": Executor("kairu.tasks.ask_ai:read_page", _takes(job=str, app=str), ("data_dir",)),
+    "web.ask": Executor("kairu.tasks.ask_ai:ask", _takes(job=str, site=str, question=str), ("data_dir",), single=True),
+    "web.ask_private": Executor("kairu.tasks.ask_ai:ask_private", _takes(job=str, site=str, question=str), ("data_dir",), single=True),
     "task.wait": Executor("kairu.tasks.actions:wait", _takes(job=str, seconds=str), ("data_dir",)),
     "task.plan": Executor("kairu.tasks.actions:record_plan",
                           _takes(job=str, plan=str, approved=str, request=str, source=str), ("data_dir",)),

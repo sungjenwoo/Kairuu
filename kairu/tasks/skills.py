@@ -11,7 +11,7 @@ from types import MappingProxyType
 from typing import Mapping
 
 from kairu.policy import Rule, Tier
-from kairu.tasks import web
+from kairu.tasks import ask_ai, web
 
 I = re.IGNORECASE
 LEVEL = r"(?P<setting>\d{1,3})(?: ?%| percent)?"
@@ -120,6 +120,15 @@ SKILLS = (
         (rf"(?:find|look for|where (?:is|are)) (?:me )?(?:all )?(?:the |my )?(?:files? (?:called|named) )?{Q}{FIND_WHAT}{Q}(?: files?)?{WHEN}{IN_THE_FOLDER}", {"when": ""}),
         (r"(?:list|show)(?: me)? (?:the |my |all )?(?:my )?files(?: in (?:the |my )?(?:work folder|kairu-files))?", {"what": "", "when": ""}),
         (r"what(?:'s| is) in (?:the |my )?(?:work folder|kairu-files)", {"what": "", "when": ""}))),
+    # Asking an AI website, and reading a page (ASK.md): before web.open and the hands ("ask claude ..." is never "open ...")
+    Skill("web.ask", "kairu.tasks.ask_ai:ask", _phrases(
+        rf"ask (?P<site>{ask_ai.SITE_WORDS})(?: ai)?(?:,|:| about| this| that| to tell me| to explain| to)? {Q}(?P<question>.+?){Q}",
+        rf"ask {Q}(?P<question>.+?){Q} (?:to|on|in|from|with|using) (?P<site>{ask_ai.SITE_WORDS})(?: ai)?",
+        rf"(?:what|how) does (?P<site>{ask_ai.SITE_WORDS})(?: ai)? (?:say|think) about {Q}(?P<question>.+?){Q}")),
+    Skill("web.read_page", "kairu.tasks.ask_ai:read_page", _phrases(
+        (rf"read (?:me )?(?:the |this |that )?(?:web ?)?page(?: to me| aloud)?{IN_APP}", {"app": ""}),
+        (rf"what does (?:the |this |that )?(?:web ?)?page say{IN_APP}", {"app": ""}),
+        (rf"what(?:'s| is) on (?:the |this |that )?(?:web ?)?page{IN_APP}", {"app": ""}))),
     Skill("web.open", "kairu.tasks.actions:web_open", _phrases(
         rf"(?:open|go to|visit) (?:up )?{URL}(?: website| site| in (?:the |my |kairu's )?browser"
         rf"| (?:in|on|using) (?:google )?chrome| (?:in|on|using) (?:microsoft )?edge)?")),
