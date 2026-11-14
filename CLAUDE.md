@@ -4,6 +4,7 @@ Kairu's Guardian safety core: policy tiers, approvals with a PIN, emergency stop
 hash-chained audit log with an anchor. How it works and how to run it: GUARDIAN.md.
 Guardian protection (Phase J: monitors that watch and alert, never act): PROTECTION.md.
 Kairu Gate & Link and Mission Mode (Phase C: the phone's messages are requests only): LINK.md.
+The Tenmin "Ask Anything" use case, run on the laptop in one page (research, deep research, memory, hands, asking AI websites): TENMIN.md.
 Kairu's brain and Mission Cards (Phase B: the Model Gateway, free cloud AI, the privacy filter): BRAIN.md.
 Live web research (stage R1: search and page reads as Guardian actions, page text as quoted data; R2: deep research on request): RESEARCH.md.
 Kairu's memory (stage M1: lines you told Kairu to remember, on this PC only, answered by rules with no AI): MEMORY.md.
