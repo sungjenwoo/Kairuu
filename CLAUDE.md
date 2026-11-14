@@ -7,6 +7,7 @@ Kairu Gate & Link and Mission Mode (Phase C: the phone's messages are requests o
 Kairu's brain and Mission Cards (Phase B: the Model Gateway, free cloud AI, the privacy filter): BRAIN.md.
 Live web research (stage R1: search and page reads as Guardian actions, page text as quoted data): RESEARCH.md.
 The Kairu bar and task core (Sprint Days 1 and 4: typed orders, PC, file and web skills, free-form plans, each step decided by Guardian): BAR.md.
+Asking an AI website and reading a page (on Kairu's hands: only four sites, only Kairu's own browser profile): ASK.md.
 Kairu's light voice (Sprint Day 2: the small offline model, "Kairu" and Ctrl+Alt+V, spoken orders through the task core): VOICE.md.
 The Kairu App workspace (W1: projects and missions in one window, orders through the task core, Guardian's card; W2: files panel and file skills, voice, Ember Glow): WORKSPACE.md.
 The Kairu phone app (Phase D: Kotlin in phone/, built on GitHub, installed with `kairu phone install`): PHONE.md.
@@ -98,6 +99,11 @@ Shadows (Phase H, Shadow v0: a temporary helper on a friend's laptop that comes 
   the Shadow leaves; its changes come home only as a branch and a pull request after Kairu's own check passed on exactly those
   files, and nothing on the owner's PC installs or merges them. Lessons are words: kept only after the owner's yes, never a rule.
   The `kairu` command and the Guardian program still never load PyNaCl. Shadow tests use the stand-in relay and folders on the PC.
+- Asking an AI website and reading a page (kairu/tasks/ask_ai.py, ASK.md): web.ask types only into the sites in SITES, at
+  their fixed addresses, and only in a browser window started with Kairu's own profile (data/browser-profile), never the
+  owner's own browser; a page that asks for a sign-in is never typed into; a secret is never typed; personal words are
+  web.ask_private (High). The page's answer and web.read_page's words are quoted data (orders and secrets left out),
+  shown to the owner and passed to no AI. ask_ai.py makes no key press itself: it uses the hands, and keeps their rules.
 - Kairu's hands (kairu/tasks/screen.py, kairu/hands.py; BAR.md "Handling a task", ADR-040 proposed) hold no authority: each
   step is a Guardian action (screen.read Low; screen.type, screen.press, screen.click Medium, and only in SAFE_APPS;
   screen.confirm High). Only kairu/hands.py makes key presses or clicks, only kairu/tasks/pc.py imports it, and every one

@@ -31,7 +31,8 @@ def test_your_words_are_kept_as_a_hash_wherever_they_are_details():
                                                                        "task.order",  # D3
                                                                        "shadow.create", "pack.run",  # Phase H
                                                                        "screen.read", "screen.type", "screen.press",  # PC4 hands
-                                                                       "screen.click", "screen.confirm"}
+                                                                       "screen.click", "screen.confirm",
+                                                                       "web.read_page", "web.ask", "web.ask_private"}  # ASK.md
 
 
 def test_every_action_guardian_can_run_is_in_the_policy():
