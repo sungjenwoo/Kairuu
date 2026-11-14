@@ -220,6 +220,11 @@ def _parser() -> argparse.ArgumentParser:
     setup = voice.add_parser("setup", help="download the offline speech model, Piper and the voices, each SHA-256 checked")
     setup.add_argument("--model", choices=VOICE_MODELS, help="a Vosk model instead (the fallback, voice.engine: vosk)")
     voice.add_parser("status", help="the voice switch, the model, the key, and Windows' microphone setting")
+    from kairu.config import VOICE_STYLES, VOICE_VOICES
+    hear = voice.add_parser("try", help="hear how Kairu says an answer in each style (you run it; nothing is sent or kept)")
+    hear.add_argument("--style", choices=VOICE_STYLES, help="only this style (default: all four, one after the other)")
+    hear.add_argument("--voice", choices=VOICE_VOICES, help="another voice than voice.voice in config.yaml")
+    hear.add_argument("--voices", action="store_true", help="every voice instead, one after the other, to pick the one you like")
     commands.add_parser("usage", help="each free provider's questions today, its free limit, and every switch")
     provider = commands.add_parser("provider", help="the free AI providers").add_subparsers(
         dest="provider_command", required=True)
@@ -1367,7 +1372,8 @@ def _ask_dry_run(cfg, question: str) -> int:
         print("  Team mode is not built yet (Phase G): Kairu says so. Nothing is sent.")
     elif route.kind == "memory":
         what = {"remember": "Guardian is asked to keep this line (memory.remember)", "recall": "It only reads",
-                "forget": "Guardian is asked to delete the lines about these words (memory.forget)"}[route.name]
+                "forget": "Guardian is asked to delete the lines about these words (memory.forget)",
+                "talks": "It only reads your talk history"}[route.name]
         print(f"  Kairu's memory, on this PC ({route.name}). {what}. Nothing is sent.")
     else:
         verdict = route.privacy
@@ -1503,9 +1509,14 @@ def _workspace(args, cfg) -> int:
     return 0 if started else 1
 
 
+TRY_LINE = "The capital of Japan is Tokyo. Want to know more about it?"
+
+
 def _voice(args, cfg) -> int:
-    """`kairu voice setup` (you run it; never a Kairu action) and `kairu voice status`."""
+    """`kairu voice setup` and `kairu voice try` (you run them; never a Kairu action) and `kairu voice status`."""
     from kairu.voice import models
+    if args.voice_command == "try":
+        return _voice_try(args, cfg)
     key = args.model if args.voice_command == "setup" and args.model else cfg.voice_model
     model = models.MODELS[key]
     whisper = models.WHISPERS.get(models.WHISPER_ENGINES.get(cfg.voice_engine, ""))  # None: the engine is Vosk
@@ -1547,8 +1558,35 @@ def _voice(args, cfg) -> int:
               f"{state(lambda: models.ready(cfg.data_dir, key))}")
     print(f"  speaks: Piper {models.PIPER_RELEASE}: {state(lambda: models.piper_ready(cfg.data_dir).parent)}")
     print(f"          voice {cfg.voice_voice}, {voice.label}: {state(lambda: models.voice_ready(cfg.data_dir, cfg.voice_voice)[0])}")
+    print(f"          style {cfg.voice_style} (voice.style; `kairu voice try` lets you hear each)")
     print(f"  key:    Ctrl+Alt+{cfg.voice_key} starts listening; the mic button in the bar switches the mic on and off")
     print(f"  mic:    {blocked or 'Windows lets desktop apps use the microphone'}")
+    return 0
+
+
+def _voice_try(args, cfg) -> int:
+    """Say one fixed line in each style, so you can hear them and pick voice.style. It plays here, from this command, like
+    `kairu voice setup` downloads: an owner command. Kairu's own answers are still only ever said by voice.speak."""
+    from kairu.voice import models, speak
+    if getattr(args, "voices", False):
+        style = args.style or cfg.voice_style
+        for number, (key, voice) in enumerate(models.VOICES.items(), 1):
+            mark = " (yours now)" if key == cfg.voice_voice else ""
+            print(f"{number:2}. {key}{mark}: {voice.label}", flush=True)
+            if speak.main(TRY_LINE, str(cfg.data_dir), key, style) == speak.FAILED:
+                print("    It could not be said: is it set up (`kairu voice setup`)?")
+            time.sleep(0.6)
+        print("To keep one: voice: <name> under voice: in config.yaml, then restart Guardian.")
+        return 0
+    styles = [args.style] if args.style else list(speak.STYLES) + [speak.PLAIN]
+    voice = args.voice or cfg.voice_voice
+    for style in styles:
+        print(f"{style}{' (the default)' if style == speak.DEFAULT_STYLE else ''}: {TRY_LINE}", flush=True)
+        if speak.main(TRY_LINE, str(cfg.data_dir), voice, style) == speak.FAILED:
+            print("It could not be said: is the voice set up (`kairu voice setup`)?")
+            return 1
+        time.sleep(0.6)
+    print(f"To keep one: voice.style: <style> under voice: in config.yaml (now: {cfg.voice_style}), then restart Guardian.")
     return 0
 
 

@@ -290,7 +290,7 @@ VOICES = {
     "us-libritts-6694": _speaker("us-libritts-6694", "US English, male (LibriTTS-R speaker 6694)", LIBRITTS_R, 90),
     "us-libritts-3490": _speaker("us-libritts-3490", "US English, male (LibriTTS-R speaker 3490)", LIBRITTS_R, 435),
 }
-DEFAULT_VOICE = "indian-svbi"  # config.VOICE_VOICES lists the same keys, this one first
+DEFAULT_VOICE = "uk-jenny"  # config.VOICE_VOICES lists the same keys, this one first (indian-svbi until 14 Nov 2026)
 PIPER_MARK, VOICE_FOLDER = "kairu-piper.json", "piper-voices"
 
 

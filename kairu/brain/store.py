@@ -33,6 +33,9 @@ CONTEXT_MINUTES = 10
 SOURCES_MINUTES = 60
 EVENT_DAYS = 30
 USAGE_DAYS = 90
+TALK_DAYS = 30  # your talks are kept this long ...
+MOST_TALKS = 300  # ... and at most this many, the oldest going first
+LONGEST_TALK = 400  # characters of an answer kept
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS answers (
@@ -81,6 +84,12 @@ CREATE TABLE IF NOT EXISTS events (
     provider TEXT NOT NULL,
     kind     TEXT NOT NULL,             -- answered_after_switch, limit, key, unreachable, refused, pause, resume
     note     TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS talks (     -- your talks with Kairu at the PC (MEMORY.md "Talk history"): on this PC only
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    at       REAL NOT NULL,
+    question TEXT NOT NULL,
+    answer   TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS state (
     key   TEXT PRIMARY KEY,
@@ -200,6 +209,29 @@ class BrainStore:
     def forget_context(self, source: str) -> None:
         with self.connect() as db:
             db.execute("DELETE FROM context WHERE source = ?", (source,))
+
+    # --- your talks (MEMORY.md "Talk history"): kept on this PC, sent nowhere, never in the audit log --------------
+
+    def keep_talk(self, question: str, answer: str, now: float | None = None) -> None:
+        now = time.time() if now is None else now
+        with self.connect() as db:
+            db.execute("INSERT INTO talks (at, question, answer) VALUES (?, ?, ?)",
+                       (now, " ".join(question.split())[:300], " ".join(answer.split())[:LONGEST_TALK]))
+            db.execute("DELETE FROM talks WHERE at < ? OR id NOT IN (SELECT id FROM talks ORDER BY id DESC LIMIT ?)",
+                       (now - TALK_DAYS * 86400, MOST_TALKS))
+
+    def talks(self, since: float = 0, until: float | None = None) -> list[dict]:
+        """Your talks between these times, oldest first."""
+        until = time.time() + 1 if until is None else until
+        with self.connect() as db:
+            db.execute("DELETE FROM talks WHERE at < ?", (time.time() - TALK_DAYS * 86400,))
+            rows = db.execute("SELECT at, question, answer FROM talks WHERE at >= ? AND at < ? ORDER BY id",
+                              (since, until)).fetchall()
+        return [{"at": row[0], "question": row[1], "answer": row[2]} for row in rows]
+
+    def forget_talks(self) -> int:
+        with self.connect() as db:
+            return db.execute("DELETE FROM talks").rowcount
 
     # --- the pages the last answer used -----------------------------------------------------------
 

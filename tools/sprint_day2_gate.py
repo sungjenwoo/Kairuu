@@ -4,7 +4,7 @@ On Windows, in your Guardian folder, with voice on, the model set up and the bar
     .venv-guardian\\Scripts\\python tools\\sprint_day2_gate.py              all 11 steps (about 20 minutes)
     .venv-guardian\\Scripts\\python tools\\sprint_day2_gate.py --step 6     only that step
 
-    1  Enter keeps Kairu's voice as it is (indian-svbi by default); or type p to hear each of Kairu's voices say one line
+    1  Enter keeps Kairu's voice as it is (uk-jenny by default; indian-svbi before 14 Nov 2026); or type p to hear each of Kairu's voices say one line
        and pick one by number: it is saved as voice.voice, only its file stays downloaded, and Guardian and the bar start again
     2  the mic starts off; Ctrl+Alt+V and the mic button start listening with "Go ahead, I'm listening"
     3  "Kairu, open Chrome and set volume to 30", hands-free: both steps through Guardian, in order, and no speech

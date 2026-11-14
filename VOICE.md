@@ -124,6 +124,28 @@ The Tenmin tests use replies written the way the free models answer, not recorde
 Tenmin step, with real AI answers, is the real check**. If you say yes there, the gate keeps those three replies (text only,
 to public questions it chose) in `tests_kairu/tenmin_real_replies.json`, as test inputs for later.
 
+## How Kairu sounds (voice v2, 14 Nov 2026)
+
+On your word of 14 Nov ("no need to wait for RAM, make it complete" and "change the voice, I don't like it"), built on Piper,
+with no new download and no new program:
+
+- **A new voice by default: `uk-jenny`** (British English, female). `indian-svbi`, the voice before, is still there if you
+  want it back. **`kairu voice try --voices`** says one line in each of the 16 voices, numbered, so you can pick the one you
+  like; put its name as `voice:` under `voice:` in config.yaml and restart Guardian.
+- **Tenmin's delivery, `voice.style`** (warm by default): Kairu says the answer a little brighter and quicker, takes a short
+  breath, then asks the one follow-up question warmer and slower, the way a teacher asks. It uses Piper's own three dials
+  (speed, how much the tone moves, how much each sound's length varies), each part its own run of Piper, one at a time.
+  `lively` is quicker and brighter, `calm` slower and softer, `plain` is Piper as before. **`kairu voice try`** says the same
+  line in all four, so you can hear the difference; `--style calm` only that one.
+- Nothing else changed: the same rules, the same memory limits (one Piper at a time), the same Tenmin words.
+
+**Honest limits.** Piper is a small offline voice: the styles make it livelier, but it still won't sound like a real person,
+as Tenmin's voice does. A voice that sounds truly human needs a bigger neural voice model (Kokoro, for example: Apache-2.0,
+about 90 MB, but it uses espeak-ng, the GPL part we kept out with piper-tts, and needs onnxruntime). That is a decision for
+you (a new download and a new program), and it could not be downloaded and pinned from the machine this was built on; say
+GO and it is the next step. Always listening for "Kairu" from the moment the PC starts also stays a decision for you: today's
+rule is that the mic is off at every start until you switch it on.
+
 ## How it works
 
 ```

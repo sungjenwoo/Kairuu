@@ -36,7 +36,7 @@ def main(data_dir: str, question: str, ask: str, source: str, brain: dict | None
         from kairu.memory.conduct import Keeper
         keeper, route = Keeper(data_dir), result.route
         text = keeper.remember(route.query, source) if route.name == "remember" else keeper.forget(route.query)
-        result = Result(ANSWERED, "L0", text, seconds=gateway.now() - started)
+        result = Result(ANSWERED, "L0", text, seconds=gateway.now() - started, route=route)
     if result.status == SEARCH:
         from kairu.research.conduct import Research
         if result.route.deep:  # "research deeply ...": the brain names the searches, Guardian runs each, the brain reports
@@ -45,6 +45,7 @@ def main(data_dir: str, question: str, ask: str, source: str, brain: dict | None
         else:
             result = gateway.from_the_web(question, Research(data_dir).look_up(result.search), source, result.route, started)
     _keep(data_dir, ask, source, result)
+    _remember_talk(data_dir, question, source, result, brain)
 
 
 def private(data_dir: str, question: str, provider: str, ask: str, source: str, brain: dict | None = None,
@@ -72,6 +73,17 @@ def _check(ask: str, source: str) -> None:
     if not ASK_ID.fullmatch(ask) or not SOURCE.fullmatch(source):
         print("brain: an answer id is 16 hex digits, and a source is pc, a device id or mission:N", file=sys.stderr)
         raise SystemExit(1)
+
+
+def _remember_talk(data_dir: str, question: str, source: str, result: Result, brain: dict | None) -> None:
+    """Your talk history (MEMORY.md "Talk history"): an answer at the PC goes into brain.db, on this PC only, unless
+    brain.talk_history is off in config.yaml. Nothing of it is sent anywhere or written to the audit log."""
+    if source != "pc" or result.status != ANSWERED or not (brain or {}).get("talk_history", True):
+        return
+    from kairu.memory import talks
+    kind = result.route.kind if result.route else ""
+    if talks.kept(question, result.text, result.level, kind):
+        BrainStore(data_dir).keep_talk(question, result.text)
 
 
 def _keep(data_dir: str, ask: str, source: str, result: Result) -> None:

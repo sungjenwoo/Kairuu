@@ -69,6 +69,9 @@ Shadows (Phase H, Shadow v0: a temporary helper on a friend's laptop that comes 
   ever added to anything sent to a cloud AI, a search or the phone. The brain only reads it; memory.remember and
   memory.forget are Guardian actions asked for by kairu/memory/conduct.py (`run`, `run_status`, `end` only). A secret is
   never kept. Lines never go into the audit log (hashes only).
+  The talk history (kairu/memory/talks.py, brain.db talks, MEMORY.md "Talk history"): only answered talks at the PC, never one
+  with a secret, 30 days and 300 at most; told only at the PC, by rules; never sent anywhere or written to the audit log;
+  "forget our talks" is memory.forget. brain.talk_history: false keeps none.
 - The task core (kairu/tasks/) and the bar (kairu/bar/) hold no authority: every step goes to Guardian with GuardianClient.run.
   No code fills or presses the bar's "yes" and PIN boxes. A skill missing from policy.yaml or Critical is refused at load. Window
   titles, file names and page text are data. tasks.work_folder is supplied by Guardian and only the owner changes it. Tests of the
@@ -80,7 +83,8 @@ Shadows (Phase H, Shadow v0: a temporary helper on a friend's laptop that comes 
   the PC or reaches the audit log (hashes only). The model, Piper and its voices come only from `kairu voice setup` (official
   sources, SHA-256 pinned), never a Kairu action, and are never committed. Piper is the MIT rhasspy/piper build run as a separate
   program; never the GPL piper-tts package. Every spoken answer follows Tenmin (kairu/brain/tenmin.py: answer first and short,
-  exactly one follow-up question); finished tasks stay quiet. The voice stays under 200 MB at rest and 400 MB while speaking.
+  exactly one follow-up question); finished tasks stay quiet. voice.style (warm, lively, calm, plain) is Guardian's setting, never a
+  request's; a style only changes Piper's own speed and tone dials for the answer and the question, one Piper at a time. The voice stays under 200 MB at rest and 400 MB while speaking.
   Voice tests use recorded sounds (KAIRU_TEST_MIC, KAIRU_TEST_VOICE), never a mic, and play nothing aloud.
 - The workspace (kairu/workspace/) holds no authority, like the bar: every order goes to the task core, and no code in the server
   or its page fills or presses the card's "yes" and PIN boxes; what was typed goes to GuardianClient.approve and is forgotten. The

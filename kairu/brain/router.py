@@ -22,6 +22,7 @@ from dataclasses import dataclass
 
 from kairu.brain import privacy
 from kairu.brain.privacy import Verdict
+from kairu.memory.talks import TALKS
 
 LEVELS = {  # level -> (what it is, its state in Phase B)
     "L0": ("fixed rules on this PC, no AI", "on"),
@@ -36,13 +37,14 @@ LEVELS = {  # level -> (what it is, its state in Phase B)
 class Route:
     level: str  # L0, L3 or L4 (L1 and L2 are off on the PC in Phase B)
     kind: str  # "rule" (L0 answers), "action" (handed to Guardian), "team" (L4, not built yet), "cloud" (L3), "memory" (L0)
-    name: str = ""  # the rule, or the policy action; for "memory": remember, forget or recall (its words are in query)
+    name: str = ""  # the rule, or the policy action; for "memory": remember, forget, recall or talks (its words are in query)
     privacy: Verdict | None = None  # for "cloud": what the filter found
     follow_up: bool = False  # "yes, tell me more": the answer before it is needed to understand it
     dated: bool = False  # the answer may have changed since the model learned it
     research: bool = False  # it needs fresh facts, or you said "search": the web comes first, when research is on
     query: str = ""  # for research: the words to search for (the Gateway writes out "today" as a date)
     deep: bool = False  # "research deeply ...": several searches and a short report with numbered sources (RESEARCH.md)
+    when: str = ""  # for "talks": today, yesterday or recent
 
 
 POLITE = re.compile(r"^(?:(?:hey|hi|ok|okay|hello)\s+)?(?:kairu[\s,:!.-]*)?(?:please\s+|pls\s+|plz\s+)?"
@@ -140,6 +142,25 @@ RECALL = re.compile(r"what do (?:you|u) (?:remember|know)(?: about me| of me)?|w
                     r"(?:show|list|tell)(?: me)? (?:what (?:you|u) remember|(?:your|my) memory|everything (?:you|u) remember)|"
                     r"(?:your|my) memory|what do (?:you|u) remember about (?P<words>(?!me$)\S.*)")
 
+# Your talk history (MEMORY.md "Talk history"): read on this PC, by rules
+WHEN = r"today|yesterday|earlier|before|last time|lately|recently|this morning|this evening|tonight"
+
+
+def _when(group: str) -> str:
+    return rf"(?: (?P<{group}>{WHEN}))?"
+
+
+TALKS_RECALL = re.compile(
+    r"what (?:did|have) i (?:ask|asked|say|said)(?: (?:you|to you|kairu))?" + _when("w1") + r"|"
+    r"what (?:did|have) we (?:talk|talked|speak|spoke|chat|chatted) about" + _when("w2") + r"|"
+    r"(?:show|list|tell)(?: me)? (?:my |our |the )?(?:talk|chat|conversation)s?(?: history)?" + _when("w3") + r"|"
+    r"(?:my |our |the )?(?:talk|chat|conversation) history|"
+    r"what (?:did|have) i (?:ask|asked)(?: you)? about (?P<about>\S.*)|"
+    r"what did (?:you|u) (?:say|tell me) about (?P<about2>\S.*)|"
+    r"did i (?:ever )?ask(?: you)? about (?P<about3>\S.*)")
+TALKS_FORGET = re.compile(r"(?:forget|delete|clear|erase|wipe) (?:all )?(?:of )?(?:our|my|the) (?:talks?|chats?|conversations?)"
+                          r"(?: history)?|(?:forget|delete|clear|erase|wipe) (?:the |our |my )?(?:talk|chat|conversation) history")
+
 # Deep research, on request only (RESEARCH.md "Deep research"): "research deeply X", "deep research on X", "research X in depth"
 DEEP = re.compile(r"(?:(?:do|make|run|start|give me) )?(?:(?:a|some) )?(?:deep|detailed|thorough|full|in-depth) research"
                   r"(?: (?:on|about|into|of|for))?\s+(?P<after>\S.*)|"
@@ -166,6 +187,14 @@ def route(question: str, previous: tuple[str, str] | None = None) -> Route:
         if re.match(pattern, text) and not re.match(r"(?:how|what|why|when|where|which|who|is|are|can i|should i|do i)\b",
                                                     text):
             return Route("L0", "action", name)
+    if TALKS_FORGET.fullmatch(text):
+        return Route("L0", "memory", "forget", query=TALKS)
+    talked = TALKS_RECALL.fullmatch(text)
+    if talked:
+        about = talked["about"] or talked["about2"] or talked["about3"] or ""
+        when = {"yesterday": "yesterday", "today": "today", "this morning": "today", "this evening": "today",
+                "tonight": "today"}.get(talked["w1"] or talked["w2"] or talked["w3"] or "", "recent")
+        return Route("L0", "memory", "talks", query=_as_said(question, about) if about else "", when=when)
     for name, pattern in (("remember", REMEMBER), ("forget", FORGET_ALL), ("forget", FORGET), ("recall", RECALL)):
         said = pattern.fullmatch(text)
         if said:  # the line is kept as you said it, capitals and all

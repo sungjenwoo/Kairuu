@@ -4,8 +4,8 @@ Piper (the MIT build of rhasspy/piper 2023.11.14-2, kairu/voice/models.py) runs 
 by this action, so an emergency stop ends it mid-word with everything else. Kairu never imports or links it. It reads the
 line as plain text (no markup), and its sound goes straight to Windows' own waveOut functions through ctypes, a little at a
 time, as each sentence is ready, with a short pause between sentences. Nothing is written: not the text, not the sound.
-The voice is voice.voice in Guardian's config.yaml, one of the three pinned in kairu/voice/models.py; a request never
-chooses it.
+The voice is voice.voice in Guardian's config.yaml, one of those pinned in kairu/voice/models.py, and how it is said is
+voice.style (warm, the default; lively; calm; plain): a request never chooses either.
 
 Until `kairu voice setup` has put Piper and the voice in place, Windows' own voice (SAPI's SpVoice, through COM) speaks
 instead, as plain text (SPF_IS_NOT_XML), so words in it can never change the voice or its volume.
@@ -17,6 +17,7 @@ While it speaks, the bar keeps the mic paused, so Kairu never hears itself.
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -33,12 +34,42 @@ IID_ISPVOICE = "{6C44DF74-72B9-4992-A1EC-EF996E0422D4}"
 SPEAK, RELEASE = 20, 2  # places in ISpVoice's table of functions
 
 
-def main(text: str, data_dir: str = "", voice_voice: str = ""):
+# Tenmin's expressive delivery (VOICE.md "How Kairu sounds", 14 Nov 2026): voice.style in Guardian's config.yaml.
+# Piper's own three dials, for each part of a spoken answer:
+#   length_scale  how slowly (1 is the voice's own pace; below 1 is quicker)
+#   noise_scale   how much the voice's pitch and tone move (the voice's own is 0.667; more is livelier, less is flatter)
+#   noise_w       how much the length of each sound varies (the voice's own is 0.8; more sounds less like a machine)
+# The answer is said brighter and a little quicker; then a breath; then the one follow-up question, warmer and slower,
+# as a teacher asks. "plain" is the voice exactly as Piper gives it, in one piece (as before 14 Nov).
+Delivery = tuple[float, float, float]  # length_scale, noise_scale, noise_w
+STYLES: dict[str, tuple[Delivery, Delivery, float]] = {  # style -> (the answer, the question, seconds of breath between)
+    "warm": ((0.95, 0.75, 0.90), (1.08, 0.62, 0.85), 0.35),
+    "lively": ((0.88, 0.80, 0.95), (0.98, 0.70, 0.90), 0.25),
+    "calm": ((1.05, 0.62, 0.80), (1.15, 0.55, 0.80), 0.45),
+}
+PLAIN = "plain"
+DEFAULT_STYLE = "warm"
+LAST_QUESTION = re.compile(r"^(?P<answer>.*?[.!])\s+(?P<question>[^.!?]*\?)$", re.DOTALL)
+
+
+def parts(line: str, style: str) -> list[tuple[str, Delivery | None]]:
+    """The pieces of a line to say, each with its delivery; the breath goes between them. Plain: the line, as it is."""
+    if style not in STYLES:
+        return [(line, None)]
+    answer, question, _ = STYLES[style]
+    split = LAST_QUESTION.match(line)
+    if not split:
+        return [(line, answer if not line.endswith("?") else question)]
+    return [(split["answer"].strip(), answer), (split["question"].strip(), question)]
+
+
+def main(text: str, data_dir: str = "", voice_voice: str = "", voice_style: str = PLAIN):
     line = " ".join(text.split())[:LONGEST]
     if not line:
         return None
+    style = voice_style if voice_style in STYLES else PLAIN
     if os.environ.get(TEST_VOICE):
-        _stand_in(Path(os.environ[TEST_VOICE]), line)
+        _stand_in(Path(os.environ[TEST_VOICE]), line, style)
         return None
     if sys.platform != "win32":
         print("voice.speak: Kairu's voice is built for Windows", file=sys.stderr, flush=True)
@@ -50,11 +81,16 @@ def main(text: str, data_dir: str = "", voice_voice: str = ""):
     except (models.NotSetUp, KeyError) as error:
         print(f"voice.speak: {error}; Windows' own voice speaks instead", file=sys.stderr, flush=True)
         return speak(line)
-    return say_with_piper(line, piper, onnx, config, speaker)
+    if style == PLAIN:
+        return say_with_piper(line, piper, onnx, config, speaker)
+    return say_with_piper(line, piper, onnx, config, speaker, style=style)
 
 
-def piper_command(piper: Path, onnx: Path, speaker: int | None) -> list[str]:
+def piper_command(piper: Path, onnx: Path, speaker: int | None, delivery: Delivery | None = None) -> list[str]:
     command = [str(piper), "--model", str(onnx), "--output-raw", "--sentence_silence", str(SENTENCE_PAUSE), "--quiet"]
+    if delivery:
+        length, noise, width = delivery
+        command += ["--length_scale", f"{length:.2f}", "--noise_scale", f"{noise:.2f}", "--noise_w", f"{width:.2f}"]
     return command + (["--speaker", str(speaker)] if speaker is not None else [])
 
 
@@ -62,10 +98,10 @@ def sample_rate(config: Path) -> int:
     return int(json.loads(Path(config).read_text(encoding="utf-8"))["audio"]["sample_rate"])
 
 
-def synthesize(line: str, piper: Path, onnx: Path, speaker: int | None):
+def synthesize(line: str, piper: Path, onnx: Path, speaker: int | None, delivery: Delivery | None = None):
     """Piper's sound for the line, 16-bit mono, piece by piece as it comes (the first piece within about a second)."""
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-    process = subprocess.Popen(piper_command(piper, onnx, speaker), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    process = subprocess.Popen(piper_command(piper, onnx, speaker, delivery), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, cwd=Path(piper).parent, creationflags=flags)
     try:
         process.stdin.write(line.encode("utf-8") + b"\n")
@@ -79,15 +115,22 @@ def synthesize(line: str, piper: Path, onnx: Path, speaker: int | None):
         process.stdout.close()
 
 
-def say_with_piper(line: str, piper: Path, onnx: Path, config: Path, speaker: int | None):
+def say_with_piper(line: str, piper: Path, onnx: Path, config: Path, speaker: int | None, style: str = PLAIN):
+    """Say the line. With a style, the answer and the follow-up question each in their own delivery, one Piper at a time
+    (the next starts when the last has finished making its sound, while that sound still plays), a breath between."""
     try:
-        out = WaveOut(sample_rate(config))
+        rate = sample_rate(config)
+        out = WaveOut(rate)
     except OSError as error:
         print(f"voice.speak: {error}", file=sys.stderr, flush=True)
         return FAILED
+    breath = STYLES[style][2] if style in STYLES else 0
     try:
-        for piece in synthesize(line, piper, onnx, speaker):
-            out.play(piece)
+        for number, (text, delivery) in enumerate(parts(line, style)):
+            if number and breath:
+                out.play(bytes(int(rate * breath) * 2))  # quiet: 16-bit zeros
+            for piece in synthesize(text, piper, onnx, speaker, delivery):
+                out.play(piece)
         out.wait()
     finally:
         out.close()
@@ -158,10 +201,10 @@ class WaveOut:
             self.handle = None
 
 
-def _stand_in(folder: Path, line: str) -> None:
+def _stand_in(folder: Path, line: str, style: str = PLAIN) -> None:
     """The tests' speaker. With echo.cue in its folder (naming one of the tests' recordings), the pretend mic hears that
     recording while this "speaks", as Kairu's own voice reaches a real microphone, so a test can show the paused mic never
-    hears it (kairu/voice/mic.py). Nothing but the line is written."""
+    hears it (kairu/voice/mic.py). Nothing but the line is written (the style changes only how Piper would say it)."""
     with open(folder / "spoken.log", "a", encoding="utf-8") as log:
         log.write(line + "\n")
     seconds, echo = min(3.0, 0.04 * len(line)), folder / "echo.cue"

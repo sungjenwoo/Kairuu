@@ -4,7 +4,8 @@ voice:
   enabled: false   # speech in and out is off: Guardian refuses every voice.* action; true turns on the light voice (VOICE.md)
   # model: small-en-us  # the offline speech model `kairu voice setup` downloads: small-en-us (default) or small-en-in
   # key: V              # Ctrl+Alt+this letter starts listening (not K, and not tasks.bar_key)
-  # voice: indian-svbi  # Kairu's voice (Piper): indian-svbi, uk-jenny or us-hfc-female; the gate test lets you pick
+  # voice: uk-jenny     # Kairu's voice (Piper), one of 16 (VOICE.md); `kairu voice try --voices` plays each so you can pick
+  # style: warm         # how Kairu says an answer: warm (default), lively, calm or plain (VOICE.md "How Kairu sounds")
 research:
   enabled: false   # web research is off: Guardian refuses every research.* action; true turns on live search (RESEARCH.md)
 
@@ -28,6 +29,7 @@ brain:                  # Kairu's brain (BRAIN.md): the Model Gateway, free clou
                         # train on prompts, without asking; false: every cloud send waits for "yes" and your PIN
   providers: [groq, cloudflare, openrouter]  # tried in this order; one at its free limit is skipped
   daily_cap: 0          # cloud questions a day, all providers together; 0: no cap (ADR-006)
+  talk_history: true    # Kairu keeps your talks at the PC on this PC only, 30 days (MEMORY.md "Talk history"); false: none
   # models:             # only if a provider retires the model Kairu uses: the model to use instead
   #   groq: openai/gpt-oss-120b
 
