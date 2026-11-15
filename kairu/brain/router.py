@@ -47,6 +47,11 @@ class Route:
     when: str = ""  # for "talks": today, yesterday or recent
 
 
+# "ask Claude X and summarise it" (ASK.md, 15 Nov 2026): the task core sends the AI website's answer here with this lead.
+# It is summarised like any cloud question (the privacy filter reads all of it), but never searched for and never kept
+# in the talk history: the answer is quoted page text (orders and secrets already left out), not your words.
+SUMMARY_LEAD = "Summarise this answer from an AI website."
+
 POLITE = re.compile(r"^(?:(?:hey|hi|ok|okay|hello)\s+)?(?:kairu[\s,:!.-]*)?(?:please\s+|pls\s+|plz\s+)?"
                     r"(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?|i\s+want\s+you\s+to\s+|i\s+need\s+you\s+to\s+|"
                     r"go\s+and\s+|just\s+)?")
@@ -179,6 +184,8 @@ def plain(question: str) -> str:
 
 def route(question: str, previous: tuple[str, str] | None = None) -> Route:
     """Where a question goes. previous: (question, answer) just before it, for a follow-up ("tell me more")."""
+    if question.startswith(SUMMARY_LEAD):
+        return Route("L3", "cloud", "summary", privacy=privacy.classify(question))
     text = plain(question)
     for name, pattern in RULES:
         if re.fullmatch(pattern, text):

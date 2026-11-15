@@ -2,7 +2,13 @@
 
 The mic is off when the bar starts, and so after every restart and sign-in. Only your own click on the mic button, or your
 own Ctrl+Alt+V, switches it on: mic_button() and listen_key() are called by the window's button and the hotkey, and nothing
-else in Kairu calls them (a test reads the code to check). No spoken order, Kairu action, phone message, web page or test
+else in Kairu calls them (a test reads the code to check). The one exception is your own setting voice.listen_at_start in
+config.yaml (your GO of 15 Nov 2026): then the bar itself calls listen_at_start() when it starts and when you unlock the PC,
+and the mic listens for "Kairu" only (no session opens by itself). Nothing else can call it, and it reads only config.yaml.
+
+voice.barge_in (your GO of 15 Nov 2026): while Kairu speaks, the bar tells the listener what it is saying, and the listener
+keeps hearing (Whisper only). What it hears of Kairu's own words is left out; when you talk over Kairu, the listener says
+"barge" and the bar ends voice.speak at once. Without it, the listener hears silence while Kairu speaks, as before. No spoken order, Kairu action, phone message, web page or test
 switch can turn it on: the listener (voice.listen) hears nothing unless this bar accepts its session token, and the bar
 makes a token only when you switch the mic on. The mic goes off on an emergency stop, when the PC locks or sleeps, when
 Guardian ends the listener, and when you click the button again.
@@ -35,6 +41,8 @@ WELCOME = "You're welcome."
 NO_VOICE_APPROVALS = "Type it in the card: I never take a yes or a PIN by voice."
 START_SECONDS = 20  # the listener must reach the bar within this (Python, the model, the mic)
 SPEAK_SECONDS = 20
+AT_START_TRIES = 24  # voice.listen_at_start: Guardian may start a little after the bar; it is asked every 5 s for 2 minutes
+AT_START_WAIT = 5.0
 QUIET_BEFORE_SPEAKING = 0.6  # you have been silent this long
 ECHO_TAIL = 0.4  # the mic stays paused this long after Kairu has spoken, for the last sound in the room
 NOT_CAUGHT = "Sorry, I didn't catch that. Could you say it again?"
@@ -67,6 +75,8 @@ class VoiceControl:
         self._lock = threading.Lock()
         self._orders: queue.SimpleQueue = queue.SimpleQueue()
         self._closed = threading.Event()
+        self._speaking = ""  # voice.barge_in: what Kairu is saying now, for the listener to leave out
+        self._barge = threading.Event()  # you talked over Kairu: voice.speak ends
         self.server: link.Server | None = None  # the voice link: claimed when the mic switches on, let go when it is off
         self._threads = [threading.Thread(target=self._serve, name="kairu-voice-link", daemon=True),
                          threading.Thread(target=self._work, name="kairu-voice-orders", daemon=True)]
@@ -90,7 +100,30 @@ class VoiceControl:
             self._want_session = True
             self.ui.show()
 
-    def _switch_on(self) -> None:
+    def listen_at_start(self, why: str = "") -> None:
+        """voice.listen_at_start (your setting in config.yaml): the bar calls this when it starts and when you unlock the
+        PC. The mic listens for "Kairu"; no session opens by itself. Guardian may not be up yet: asked again for 2 minutes."""
+        if not getattr(self.cfg, "voice_listen_at_start", False) or self._closed.is_set():
+            return
+        trying = threading.Thread(target=self._at_start, name="kairu-voice-at-start", daemon=True)
+        self._threads = [thread for thread in self._threads if thread.is_alive()] + [trying]
+        trying.start()
+
+    def _at_start(self) -> None:
+        for _ in range(AT_START_TRIES):
+            if self._closed.is_set() or self.state != "off":
+                return
+            try:
+                state = self.client.status()
+            except channel.ChannelError:
+                self._closed.wait(AT_START_WAIT)
+                continue
+            if state.get("mode") == "safe":
+                return  # after a stop the mic stays off until you resume and switch it on yourself
+            self._switch_on(session=False, show=False)
+            return
+
+    def _switch_on(self, session: bool = True, show: bool = True) -> None:
         with self._lock:
             if self.state != "off" or self._closed.is_set():
                 return
@@ -106,10 +139,11 @@ class VoiceControl:
                 if problem:
                     self.ui.say(problem)
                     return
-            self.state, self._token, self._want_session, self._end = "starting", secrets.token_hex(16), True, False
+            self.state, self._token, self._want_session, self._end = "starting", secrets.token_hex(16), session, False
         self.ui.mic_shown(True)
-        self.ui.show()
-        self.ui.say("Starting the mic…")
+        if show:
+            self.ui.show()
+            self.ui.say("Starting the mic…")
         starter = threading.Thread(target=self._start_listener, args=(self._token,), name="kairu-voice-start", daemon=True)
         self._threads = [thread for thread in self._threads if thread.is_alive()] + [starter]  # close() waits for it too
         starter.start()
@@ -219,6 +253,9 @@ class VoiceControl:
             answer = {"paused": self.paused, "session": want, "end": False}
             if reply:
                 answer["reply"] = reply  # only when Kairu has just asked: listen for the answer, without "Kairu"
+            speaking = getattr(self, "_speaking", "") if self.paused and getattr(self.cfg, "voice_barge_in", False) else ""
+            if speaking:
+                answer["speaking"] = speaking  # voice.barge_in: what Kairu is saying, for the listener to leave out
             line.send(answer)
 
     def _listener_gone(self) -> None:
@@ -240,6 +277,8 @@ class VoiceControl:
                 self.ui.say(str(event["problem"]))
             else:
                 self.mic_off(str(event["problem"]))
+        elif "barge" in event:
+            self._barge.set()  # you talked over Kairu: speak() ends voice.speak now
         elif "heard" in event:
             self.ui.heard(str(event["heard"]))
         elif "wake" in event:
@@ -315,6 +354,8 @@ class VoiceControl:
         self.ui.say(reply)
         if task.question and not task.steps and not NOT_AN_ANSWER.match(reply):
             self.speak(tenmin.spoken(reply, text))
+        elif task.summarise and reply.startswith(task_core.IN_SHORT) and not NOT_AN_ANSWER.match(reply[len(task_core.IN_SHORT):]):
+            self.speak(tenmin.spoken(reply.split("\n\n")[0], text))  # "ask Claude X and summarise it": the summary is said
         elif len(task.steps) == 1 and task.steps[0].action in SPOKEN_STEPS and SAYS.match(reply):
             self.speak(tenmin.spoken(reply, text))  # what the page answered is an answer, not a finished task: said, with who says it
 
@@ -325,19 +366,26 @@ class VoiceControl:
         deadline = time.monotonic() + 3
         while (self.talking or time.monotonic() - self._last_talk < QUIET_BEFORE_SPEAKING) and time.monotonic() < deadline:
             time.sleep(0.05)
+        barge = self.__dict__.setdefault("_barge", threading.Event())  # also for a control made without __init__ (tests)
+        barge.clear()
+        self._speaking = line
         self.paused = True
         try:
             run = self.client.run(Action("voice.speak", {"text": line}))
             ends = time.monotonic() + SPEAK_SECONDS
             while self.client.run_status(run["run"])["outcome"] is None and time.monotonic() < ends:
+                if barge.is_set():  # voice.barge_in: you talked over Kairu, so it stops talking
+                    self.client.end(run["run"])  # the answer stays in the bar; only the speaking ends
+                    break
                 time.sleep(0.05)
         except Refused:
             pass  # shown already; the voice is only a second way to say it
         finally:
-            time.sleep(ECHO_TAIL)
+            time.sleep(0 if barge.is_set() else ECHO_TAIL)
             if self.state == "on" and line.rstrip().endswith("?"):
                 self._want_reply = REPLY_SECONDS  # Kairu asked: your answer needs no "Kairu" for a few seconds
             self.paused = False
+            self._speaking = ""
 
     def close(self) -> None:
         """The mic off, and every thread of the voice ended (they hold the task core, which holds the bar's card)."""

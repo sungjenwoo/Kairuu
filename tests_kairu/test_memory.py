@@ -143,7 +143,7 @@ def remembered(data_dir):
 
 
 @pytest.mark.parametrize("question, answer", [
-    ("what is my sister's name?", f"You told me:\n- my sister likes chess\n- {SISTER}"),
+    ("what is my sister's name?", f"You told me:\n- {SISTER}\n- my sister likes chess"),  # the line with more of your words first
     ("Kairu, when is my exam", "You told me: my exam is on 20 Nov."),
     ("do you remember my exam date?", "You told me: my exam is on 20 Nov."),
 ])
@@ -152,6 +152,56 @@ def test_a_question_about_something_of_yours_is_answered_on_this_pc_and_nothing_
     result = gate(remembered, transport).ask(question, "pc")
     assert (result.status, result.level, result.text, result.note) == (ANSWERED, "L0", answer, "from Kairu's memory")
     assert transport.sent == [] and BrainStore(remembered).context("pc") is None
+
+
+# --- smarter matching (M3, 15 Nov 2026): related words, word endings, questions about someone you told Kairu about -----
+
+@pytest.fixture
+def people(data_dir):
+    store = MemoryStore(data_dir)
+    for line in (SISTER, "my mother was born on 5 June", "Ravi works at Infosys", "Anu lives in Kukatpally", "I like tea",
+                 "my sister likes chess"):
+        store.add(line, "pc")
+    return data_dir
+
+
+@pytest.mark.parametrize("question, answer", [
+    ("who is Anu", f"You told me:\n- Anu lives in Kukatpally\n- {SISTER}"),
+    ("when is my mom's birthday", "You told me: my mother was born on 5 June."),
+    ("when is mummy's birthday", "You told me: my mother was born on 5 June."),
+    ("where does Anu live", "You told me: Anu lives in Kukatpally."),
+    ("where does Ravi work", "You told me: Ravi works at Infosys."),
+    ("what does my sister like", "You told me: my sister likes chess."),
+    ("who is Ravi?", "You told me: Ravi works at Infosys."),
+    ("what is my favourite drink", "I don't have that exactly. The closest I remember:\n- my sister likes chess\n- I like tea"),
+])
+def test_memory_matches_related_words_on_this_pc_and_nothing_is_sent(people, question, answer):
+    transport = Transport()
+    result = gate(people, transport).ask(question, "pc")
+    assert (result.status, result.level, result.text) == (ANSWERED, "L0", answer)
+    assert transport.sent == []
+
+
+@pytest.mark.parametrize("question", ["who is the prime minister of India", "what is the capital of France",
+                                      "tell me about black holes", "what is the weather today", "who is Modi"])
+def test_a_general_question_is_never_answered_from_memory(people, question):
+    assert recall.about_me(people, question) == ""
+
+
+def test_my_dads_birthday_is_never_answered_with_my_mothers(people):
+    assert recall.about_me(people, "when is my dad's birthday") == ""
+
+
+def test_forget_never_uses_the_loose_match(people):
+    store = MemoryStore(people)
+    assert store.related("my favourite drink") and store.find("my favourite drink") == []
+    assert [fact["text"] for fact in store.find("my mom")] == ["my mother was born on 5 June"]
+
+
+def test_related_words_are_in_one_group_only():
+    from kairu.memory.store import RELATED
+    every = [word for group in RELATED.values() for word in group]
+    assert len(every) == len(set(every))
 
 
 def test_what_kairu_does_not_remember_goes_on_as_before(remembered):

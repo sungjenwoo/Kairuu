@@ -33,6 +33,10 @@ VOICE.md lists them; the gate test lets you hear each and pick); voice.style is 
 the answer bright, a breath, then the follow-up question warmer and slower), lively, calm, or plain (as it is);
 voice.tts is which voice engine speaks: kokoro (the default: human-sounding; `kairu voice setup` and `pip install -e .[kokoro]`,
 else Piper speaks) or piper; voice.kokoro_voice is Kokoro's voice (af_heart by default; `kairu voice try --voices` plays each).
+voice.listen_at_start (true/false, default false; your GO of 15 Nov 2026): the bar switches the mic on by itself when it
+starts and when you unlock the PC, listening for "Kairu" (never a session without it). Off: the mic is off at every start.
+voice.barge_in (true/false, default false; your GO of 15 Nov 2026): while Kairu speaks, it still listens (Whisper only),
+and stops talking when you talk over it; what it hears of its own voice is left out.
 """
 
 import os
@@ -48,7 +52,8 @@ FEATURES = ("voice", "research")
 DEFAULT_RELAY = "https://ntfy.sh"
 RELAY = re.compile(r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*")  # scheme, host, port, path; nothing else
 PROVIDER_NAMES = ("groq", "cloudflare", "openrouter")  # kairu/brain/providers.py describes each
-VOICE_ENGINES = ("whisper-base.en", "whisper-tiny.en", "vosk")  # kairu/voice/models.py ENGINES, the same; the first is the default
+VOICE_ENGINES = ("whisper-base.en", "whisper-tiny.en", "whisper-large-v3-turbo", "whisper-distil-large-v3", "whisper-medium.en",
+                 "whisper-small.en", "vosk")  # kairu/voice/models.py ENGINES, the same; the first is the default
 VOICE_ENGINE_NAMES = {"whisper": "whisper-base.en"}  # what "whisper" alone means (the default since 10 Nov 2026; tiny.en before)
 VOICE_TTS = ("kokoro", "piper")  # how Kairu speaks: Kokoro (human-sounding, when set up) or Piper; the first is the default
 KOKORO_VOICES = ("af_heart", "af_bella", "af_nicole", "af_sarah", "af_aoede", "af_kore", "af_nova", "af_sky", "af_alloy",
@@ -104,6 +109,8 @@ class Config:
     voice_style: str = "warm"
     voice_tts: str = "kokoro"
     voice_kokoro: str = "af_heart"
+    voice_listen_at_start: bool = False
+    voice_barge_in: bool = False
 
     @property
     def work_folder(self) -> Path:
@@ -200,8 +207,14 @@ def load(path: Path | None = None) -> Config:
 
 def _voice(path, section, bar_key: str) -> dict:
     section = section or {}
-    if set(section) - {"enabled", "engine", "model", "key", "voice", "style", "tts", "kokoro_voice"}:
-        raise ConfigError(f"{path}: voice takes only enabled, engine, model, key, voice, style, tts and kokoro_voice")
+    if set(section) - {"enabled", "engine", "model", "key", "voice", "style", "tts", "kokoro_voice", "listen_at_start", "barge_in"}:
+        raise ConfigError(f"{path}: voice takes only enabled, engine, model, key, voice, style, tts, kokoro_voice, listen_at_start and barge_in")
+    switches = {}
+    for name in ("listen_at_start", "barge_in"):
+        value = section.get(name, False)
+        if not isinstance(value, bool):
+            raise ConfigError(f"{path}: voice.{name} must be true or false")
+        switches[f"voice_{name}"] = value
     engine = section.get("engine", VOICE_ENGINES[0])
     engine = VOICE_ENGINE_NAMES.get(engine, engine) if isinstance(engine, str) else engine
     if engine not in VOICE_ENGINES:
@@ -227,7 +240,7 @@ def _voice(path, section, bar_key: str) -> dict:
     if kokoro not in KOKORO_VOICES:
         raise ConfigError(f"{path}: voice.kokoro_voice must be one of {', '.join(KOKORO_VOICES)}")
     return {"voice_model": model, "voice_engine": engine, "voice_key": key.upper(), "voice_voice": voice, "voice_style": style,
-            "voice_tts": tts, "voice_kokoro": kokoro}
+            "voice_tts": tts, "voice_kokoro": kokoro, **switches}
 
 
 def _bar_key(path, section) -> str:

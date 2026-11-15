@@ -42,6 +42,9 @@ MOST_SECONDS = 12.0  # an utterance longer than this is heard in parts
 NOISE_FRAMES = 150  # the room's noise: the quietest tenth of the last 3 s
 SESSION_SECONDS = 30.0
 REPLY_SECONDS = 8.0  # after Kairu asks its follow-up question: this long for your answer, then quiet
+ECHO_GRACE = 1.5  # voice.barge_in: an utterance that ends this soon after Kairu stopped speaking may still be its echo
+ECHO_SHARE = 0.6  # of the words heard, this share or more are words Kairu was saying: it is Kairu's own voice, left out
+BARGE_WORDS = frozenset({"wait", "stop", "enough", "quiet", "hold", "pause", "shush", "sorry", "no", "excuse", "hey", "listen", "on", "me", "a", "sec", "second", "minute"})
 ASKED_SECONDS = 20.0  # an answer to "Did you mean 30?" this soon after it
 
 PROMPT = "Kairu, Notepad, Chrome."  # Whisper's prompt: how the names are spelled (the only hint before 10 Nov 2026)
@@ -56,7 +59,8 @@ NO_SPEECH_UNSURE = 0.3  # and above this when Whisper was not sure of the words 
 # orders 0.00-0.07; keyboard taps that base.en wrote as "Pup, pup, pup" 0.84, a loud hiss it wrote as "I'm sorry." 0.53
 # (log-probability -1.88), one tiny.en wrote as "Okay." 0.43. Whisper's own rule is the same shape (0.6 with -1.0).
 MOST_TOKENS = 48  # an order is short; more than this is Whisper running on
-THREADS = 2  # as fast as 4 on the owner's PC, and less memory
+THREADS = 2  # as fast as 4 on the owner's PC, and less memory (tiny.en and base.en)
+BIG_THREADS = 4  # the bigger models (small.en up to large-v3-turbo) are much faster with 4
 
 # faster-whisper's package loads these for decoding sound files (PyAV) and downloading models (huggingface_hub), which the
 # listener never does: the sound comes from memory, and `kairu voice setup` downloads. Stood in for while it loads.
@@ -200,7 +204,9 @@ def transcriber(folder):
     if os.environ.get(TEST_WHISPER):
         from kairu.voice import mic
         return StandInWhisper(os.environ[TEST_WHISPER], os.environ.get(mic.TEST_MIC, "."))
-    return Whisper(folder)
+    name = str(folder).lower()
+    big = any(size in name for size in ("large", "medium", "small"))
+    return Whisper(folder, threads=min(BIG_THREADS, os.cpu_count() or 2) if big else THREADS)
 
 
 # --- "Kairu" in Whisper's words ---------------------------------------------------------------------------------------
@@ -251,6 +257,7 @@ class WhisperHearing:
         self.heard_at = None  # when Whisper's words for the last utterance were ready (time.time())
         self.whisper_runs = 0
         self._asked = None  # (the order to say instead, when) after "Did you mean 30?"
+        self._echo: tuple[set, float] | None = None  # voice.barge_in: (the words Kairu is saying, until when)
         self._waiting = 0  # utterances handed to Whisper and not heard yet
         self._results: queue.SimpleQueue = queue.SimpleQueue()
         self._work: queue.SimpleQueue | None = None
@@ -312,6 +319,19 @@ class WhisperHearing:
             events.append({"quiet": True})
         return events
 
+    def set_echo(self, speaking: str) -> None:
+        """voice.barge_in: what Kairu is saying now ("" when it is quiet). Its words are left out for ECHO_GRACE after."""
+        if speaking:
+            self._echo = (set(tokens(speaking)), self.clock + ECHO_GRACE)
+        elif self._echo:
+            self._echo = (self._echo[0], min(self._echo[1], self.clock + ECHO_GRACE))
+
+    def _echoing(self) -> set | None:
+        if self._echo and self.clock <= self._echo[1] + END_CHUNKS * 0.1:
+            return self._echo[0]
+        self._echo = None
+        return None
+
     def close(self) -> None:
         if self._work is not None:
             self._work.put(None)
@@ -342,6 +362,16 @@ class WhisperHearing:
     # --- what was heard, made into events, the same way as Vosk's ----------------------------------------
 
     def _utterance(self, heard: Heard, events: list[dict]) -> None:
+        spoken = self._echoing()
+        if spoken is not None:  # Kairu was speaking (voice.barge_in)
+            words = tokens(heard.text)
+            if not words or sum(word in spoken for word in words) >= ECHO_SHARE * len(words):
+                return  # Kairu's own voice from the speakers: never an order, never shown
+            first, _ = split_wake(heard.text)
+            if heard.sure and (first or len(words) >= 2 or words[0] in BARGE_WORDS):
+                events.append({"barge": True})  # you talked over Kairu: the bar ends voice.speak
+                if len(words) <= 3 and set(words) <= BARGE_WORDS - {"stop", "no"}:
+                    return  # "wait", "hold on": only to stop Kairu talking, never an order ("stop" is still the stop)
         woke, said = split_wake(heard.text)
         if not said and not woke:
             return

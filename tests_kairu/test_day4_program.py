@@ -234,7 +234,7 @@ def test_open_github_opens_kairus_browser_profile(program_with_pin, owner, desk)
     assert core_for(program_with_pin, owner).handle("open github.com") == "Opened github.com in Kairu's browser."
     [call] = calls(desk)
     profile = program_with_pin.data_dir.resolve() / "browser-profile"
-    assert call == f"browse {BROWSER} --user-data-dir={profile} --no-first-run --no-default-browser-check https://github.com"
+    assert call == f"browse {BROWSER} --user-data-dir={profile} --no-first-run --no-default-browser-check --force-renderer-accessibility https://github.com"
 
 
 def test_open_javascript_is_refused_and_starts_nothing(program_with_pin, owner, desk):

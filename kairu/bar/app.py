@@ -380,7 +380,8 @@ class Bar:
             self.say(f"The mic can't be used: {error}.")
             return
         voice = self.voice  # not the bar: the watch's thread must never hold the window
-        self.watch = SessionWatch(lambda why: voice.mic_off(f"Mic off: {why}."))
+        self.watch = SessionWatch(lambda why: voice.mic_off(f"Mic off: {why}."), voice.listen_at_start)
+        voice.listen_at_start("the bar started")  # only with voice.listen_at_start: true in config.yaml (VOICE.md)
 
     def _mic_clicked(self) -> None:
         """The mic button's own command: your click."""

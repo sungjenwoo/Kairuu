@@ -543,3 +543,37 @@ tests_kairu/voice/  the recorded test sounds (Windows' own voices; make.ps1 make
 tools/sprint_day2_gate.py   the gate test
 tools/hearing_test.py       which engine hears you best (nothing is written to disk)
 ```
+
+
+## The top hearing model, listening from the start, and barge-in (15 Nov 2026)
+
+Your GO of 15 Nov 2026: "I want the top hearing one", "barge-in" and "listen from PC start".
+
+**The top hearing model.** `voice.engine` can now be `whisper-large-v3-turbo` (the most accurate that still answers
+quickly on a laptop CPU; about 1.6 GB on disk, about 1 GB of memory while it runs), `whisper-distil-large-v3` (English
+only, faster), `whisper-medium.en` or `whisper-small.en`. This ends the old "voice under 200 MB at rest" rule, with your
+OK. Every file is still pinned (a commit and each file's SHA-256), in `kairu/voice/whisper_pins.json`:
+
+```
+py -3.12 tools\pin_whisper.py     # once: reads Hugging Face's own file list at one commit; downloads no model
+git add kairu\voice\whisper_pins.json   # review it like code, in a pull request
+notepad config.yaml               # under voice:   engine: whisper-large-v3-turbo
+py -3.12 -m kairu voice setup     # downloads exactly the pinned files, each SHA-256 checked
+py -3.12 -m kairu guardian quit; py -3.12 -m kairu guardian run
+```
+
+Without a pin, setup refuses and says how to make one. The bigger models run with 4 threads (base.en and tiny.en keep 2).
+If large-v3-turbo is too slow on your PC (`kairu voice check` shows the time), use `whisper-distil-large-v3`.
+
+**Listening from the start** (`voice.listen_at_start: true`, off unless you set it). The bar switches the mic on by itself
+when it starts and when you unlock the PC or sign in, and listens for "Kairu" only: no session opens by itself, the bar does
+not pop up. It waits up to 2 minutes for Guardian. It still goes off when the PC locks or sleeps, on every stop, and it never
+comes back on by itself after an emergency stop (Safe Mode): you resume and switch it on yourself. Only the bar's start and
+your unlock call it (a test reads the code to check).
+
+**Barge-in** (`voice.barge_in: true`, off unless you set it; Whisper engines only). While Kairu speaks, the bar tells the
+listener what it is saying and the listener keeps hearing. What sounds like Kairu's own words (60 % or more of the words
+heard are words it is saying) is left out, so it never takes its own voice as an order. When you talk over it ("wait",
+"hold on", "Kairu, what time is it", any two or more words Whisper is sure of), Kairu stops talking at once; the answer stays
+in the bar. "wait" and "hold on" only stop it; an order goes on as an order. "Kairu, stop" is still the emergency stop.
+Laptop speakers close to the mic can still fool the echo rule: if Kairu stops itself, use headphones or set it back to false.

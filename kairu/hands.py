@@ -201,7 +201,7 @@ def uia(mode: str, window: Window, name: str = "", page: bool = False) -> dict:
            "KAIRU_UIA_PAGE": "1" if page else "0"}
     try:
         done = subprocess.run([str(program), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", UIA_SCRIPT],
-                              capture_output=True, text=True, timeout=UIA_SECONDS, env=env,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=UIA_SECONDS, env=env,
                               creationflags=subprocess.CREATE_NO_WINDOW)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise PcProblem(f"Windows' UI Automation did not answer ({type(error).__name__})") from None
@@ -216,6 +216,7 @@ def uia(mode: str, window: Window, name: str = "", page: bool = False) -> dict:
 
 UIA_SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false  # a page's words in any language, as UTF-8 (15 Nov 2026)
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 $AE = [System.Windows.Automation.AutomationElement]
