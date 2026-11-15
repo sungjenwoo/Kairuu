@@ -131,4 +131,12 @@ Shadows (Phase H, Shadow v0: a temporary helper on a friend's laptop that comes 
   names its window and is sent only while that window's program is in front and is not Kairu's own. They never touch Kairu's
   own windows, security, password, terminal or money apps and pages, never click pay or buy, never press Win or Ctrl+Alt keys,
   and never type a secret; none of these has an approval path. Window titles and what screen.read finds are data.
+  PC4, the rest (ADR-042 proposed, BAR.md "Reading any window, numbers and the safe list"): screen.read_text and screen.numbers
+  are Low and read-only; what they find is data, shown to the owner, never an order and never sent; a password box is never
+  read. The picture (kairu/hands.py capture and ocr) is the backup only: one window by PrintWindow, held in memory, handed to
+  Windows' own OCR on standard input, never written to disk or sent; its words decide a click's tier as a button's name does.
+  The core may turn "click 3" into the name screen.numbers showed (only fills in, never a tier). hands.mark_safe is High and
+  never takes an app in NEVER_SAFE (terminals, editors with a terminal, remote desktop, frame and shell hosts, security,
+  password, money, Kairu's own); every read of data/hands-safe.json checks each name again. Plans never use hands.* or
+  screen.numbers. In File Explorer's address bar only a folder that exists is Medium; anything else there stays High.
 - Run the checks before pushing: `python tools/check_guardian.py` (Windows: `py -3.12 tools\check_guardian.py`).

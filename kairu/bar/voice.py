@@ -47,8 +47,9 @@ QUIET_BEFORE_SPEAKING = 0.6  # you have been silent this long
 ECHO_TAIL = 0.4  # the mic stays paused this long after Kairu has spoken, for the last sound in the room
 NOT_CAUGHT = "Sorry, I didn't catch that. Could you say it again?"
 REPLY_SECONDS = 8  # after Kairu asks a question aloud, with the mic on: it listens this long for your answer (VOICE.md)
-SPOKEN_STEPS = ("web.ask", "web.ask_private", "web.read_page")  # ASK.md: their reply is an answer, so it is spoken
-SAYS = re.compile(r"(?:Claude|ChatGPT|Gemini|Perplexity|This page) says: \S")  # only a real answer, never a refusal
+SPOKEN_STEPS = ("web.ask", "web.ask_private", "web.read_page", "screen.read_text")  # their reply is an answer, so it is spoken
+# only a real answer, never a refusal ("Notepad shows: ..." is screen.read_text's, PC4)
+SAYS = re.compile(r"(?:Claude|ChatGPT|Gemini|Perplexity|This page) says: \S|[A-Z][\w .'-]{0,40} shows: \S")
 MIC_ELSEWHERE = "The mic is on in another Kairu window (the bar or the workspace). Switch it off there first."
 QUESTION = re.compile(r"(?:what|who|whom|whose|when|where|why|how|which|is|are|was|were|am|can|could|would|will|should|shall|do|"
                       r"does|did|has|have|had|tell|search|find|look|explain|define|give|show|say|translate|calculate|check)\b")

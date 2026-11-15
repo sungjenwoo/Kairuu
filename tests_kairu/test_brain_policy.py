@@ -32,6 +32,7 @@ def test_your_words_are_kept_as_a_hash_wherever_they_are_details():
                                                                        "shadow.create", "pack.run",  # Phase H
                                                                        "screen.read", "screen.type", "screen.press",  # PC4 hands
                                                                        "screen.click", "screen.confirm",
+                                                                       "screen.read_text", "screen.numbers",  # PC4, the rest
                                                                        "memory.remember", "memory.forget",  # M1
                                                                        "web.read_page", "web.ask", "web.ask_private"}  # ASK.md
 

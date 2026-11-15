@@ -63,8 +63,9 @@ class Runner:
         self._watcher = threading.Thread(target=self._watch, name="kairu-stop-watcher", daemon=True)
         self._watcher.start()
 
-    def run(self, action: Action | str, target: str, approval: Approval | None = None, **kwargs) -> Run:
-        """Run target ("module:function", called with kwargs) as `action`, if Guardian authorizes it."""
+    def run(self, action: Action | str, target: str, /, approval: Approval | None = None, **kwargs) -> Run:
+        """Run target ("module:function", called with kwargs) as `action`, if Guardian authorizes it. `action` and `target` are
+        positional only, so an action's own detail may be called "target" (screen.click's: the button's name)."""
         action = Action(action) if isinstance(action, str) else action
         with self._lock:  # a stop cannot slip between the authorization and the start
             if self._closed.is_set():

@@ -254,6 +254,36 @@ def app_of(steps: tuple[Step, ...]) -> str | None:
     return app
 
 
+def numbered(steps: tuple[Step, ...], data_dir: str) -> tuple[Step, ...] | str:
+    """"click 3", "click the third one", "click it" after "show numbers": the name screen.numbers showed, in that app. Only
+    fills in a name that window showed, as the core fills in an app: the click still goes to Guardian, and a careful name
+    still gets the PIN card with the name itself on it. A text back instead of steps: what to tell you; nothing runs."""
+    out: list[Step] = []
+    for step in steps:
+        pointed = screen.number_of(step.details.get("target", "")) if step.action == "screen.click" else None
+        if pointed is None:
+            out.append(step)
+            continue
+        number, always = pointed
+        shown = screen.shown_numbers(data_dir)
+        if shown is None:
+            if not always:  # no numbers on show: "3" or "last" is a button's own name, as before
+                out.append(step)
+                continue
+            return 'Say "show numbers" first, then "click" and the number of what to click.'
+        app, names = shown
+        if number == 0 and len(names) != 1:
+            return f'Which one? Say "click" and its number, 1 to {len(names)}.'
+        number = {0: 1, -1: len(names)}.get(number, number)
+        if not 1 <= number <= len(names):
+            return f"I showed numbers 1 to {len(names)}."
+        given = screen.program_of(step.details.get("app", ""))
+        if given and given != app and not (given == screen.BROWSER and app in screen.BROWSERS):
+            return f'Those numbers were for {app}. Say "show numbers in {step.details.get("app", "")}" first.'
+        out.append(Step(step.action, {**step.details, "target": names[number - 1], "app": app}, step.warning))
+    return tuple(out)
+
+
 def _is_enter(keys: str) -> bool:
     try:
         return screen.keys_of(keys) == "enter"
@@ -301,6 +331,10 @@ class TaskCore:
         recent = self.working_in if self.working_in and time.monotonic() - self.working_in[1] < CONTINUE_SECONDS else None
         task = understand(order, self.skills, recent[0] if recent else None)
         if task.steps:
+            steps = numbered(task.steps, self.cfg.data_dir)
+            if isinstance(steps, str):
+                return steps
+            task = Task(steps, task.question, task.says, task.plan, task.summarise)
             worked_in = app_of(task.steps)
             if worked_in is not None:
                 self.working_in = (worked_in, time.monotonic())
@@ -386,7 +420,7 @@ class TaskCore:
         return ""
 
     def _run_step(self, step: Step, job: str | None = None, granted=None) -> tuple[bool, str]:
-        refused = self.outside(step)
+        refused = self.outside(step) or _never_safe(step)
         if refused:
             return False, refused
         if step.warning and not self.confirmer(step.warning):
@@ -549,6 +583,7 @@ LABELS = {
     "web.search_private": "search Google (personal words)",
     "web.ask": "ask an AI website in Kairu's browser", "web.ask_private": "ask an AI website (personal words)",
     "web.read_page": "read the page in the browser",
+    "screen.numbers": "number what you can click", "hands.safe_list": "say which apps are safe",
 }
 
 
@@ -577,6 +612,15 @@ def _screen_checked(step: Step) -> Step:
     if step.action in screen.VERBS and screen.needs_pin_now(step.action, step.details):
         return Step("screen.confirm", screen.confirm_details(step.action, step.details), step.warning)
     return step
+
+
+def _never_safe(step: Step) -> str:
+    """An app that may never go on the safe list is refused here, before any PIN card (only a quick refusal: the skill checks
+    again, with the app's real program, inside Guardian's action)."""
+    if step.action != "hands.mark_safe":
+        return ""
+    why = screen.never_safe_why(screen.program_of(step.details.get("app", "")))
+    return f"Refused: {why}" if why and not why.startswith("that isn't") else ""
 
 
 def _searched_privately(step: Step) -> Step:

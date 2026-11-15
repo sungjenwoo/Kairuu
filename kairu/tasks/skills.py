@@ -12,6 +12,7 @@ from typing import Mapping
 
 from kairu.policy import Rule, Tier
 from kairu.tasks import ask_ai, web
+from kairu.tasks import screen as screen_names
 
 I = re.IGNORECASE
 LEVEL = r"(?P<setting>\d{1,3})(?: ?%| percent)?"
@@ -42,6 +43,12 @@ KEY_WORDS = (r"(?P<keys>(?:(?:ctrl|control|shift|alt|win|windows)(?: ?\+ ?| ))*(
              r"f1[0-2]|f[1-9]|plus|minus|windows|win|[a-z0-9]))")
 TARGET = r"[\"'“”]?(?P<target>[^\"“”]+?)[\"'“”]?"
 OPEN_KINDS = "txt|md|csv|json|pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf|png|jpe?g|gif|bmp|webp|mp3|wav|m4a|mp4|mkv|mov"  # "open notes.txt"
+# PC4, the rest (kairu/tasks/screen.py): File Explorer's own folders, apps Kairu knows by name, and "it"
+EXPLORER = r"(?:the )?(?:file explorer|windows explorer|explorer)"
+KNOWN_FOLDER = r"(?:my )?(?P<text>downloads?|documents|docs|desktop|pictures|photos|music|videos)"
+KNOWN_APP = "|".join(re.escape(name) for name in sorted(screen_names.PROGRAM_NAMES, key=len, reverse=True))
+READ_OUT = r"(?: to me| aloud| out loud| out)?"
+IT = r"(?:it|this|that|this one|that one|this window|that window|this app|that app|here|there|what(?:'s| is) there|what it says)"
 
 
 @dataclass(frozen=True)
@@ -89,6 +96,18 @@ SKILLS = (
         # carrying on after typing into a search bar: "search" on its own is that bar's Enter
         (r"(?:search|search it|search that|search this|search now|search for it|do the search|start the search|"
          r"(?:press|hit|click|tap) (?:the )?search(?: button)?|go|go ahead|enter|submit the search)", {"keys": "enter"}))),
+    # PC4: numbers for what you can click ("show numbers", then "click 3"), before files.show ("show ... in file explorer")
+    Skill("screen.numbers", "kairu.tasks.screen:numbers", _phrases(
+        (rf"show (?:me )?(?:the )?numbers(?: for (?:the )?(?:buttons|links|items|options))?{IN_APP}", {"app": ""}),
+        (rf"number (?:the |all the )?(?:buttons|links|items|options|things(?: i can click)?){IN_APP}", {"app": ""}),
+        (rf"(?:show|give) (?:me )?(?:the )?(?:buttons|links|items|options) with numbers{IN_APP}", {"app": ""}))),
+    # PC4: File Explorer's own folders by name ("go to Downloads in File Explorer"): its address bar, with the folder's path
+    Skill("screen.type", "kairu.tasks.screen:type_text", _phrases(
+        (rf"(?:go to|open|show(?: me)?|switch to) {THE}{KNOWN_FOLDER}(?: folder)? (?:in|on|using|with) {EXPLORER}",
+         {"field": "address", "enter": "yes", "app": "file explorer"}),
+        (rf"(?:in|on) {EXPLORER},? (?:go to|open|show(?: me)?) {THE}{KNOWN_FOLDER}(?: folder)?",
+         {"field": "address", "enter": "yes", "app": "file explorer"}),
+        (rf"(?:go to|switch to) {THE}{KNOWN_FOLDER}(?: folder)?", {"field": "address", "enter": "yes", "app": "file explorer"}))),
     Skill("files.rename", "kairu.tasks.actions:rename", _phrases(
         r"rename [\"'“]?(?P<old>.+?)[\"'”]? (?:to|as) [\"'“]?(?P<new>.+?)[\"'”]?")),
     Skill("task.undo", "kairu.tasks.actions:undo", _phrases(r"undo(?: that| it| the last (?:one|change|rename))?")),
@@ -114,7 +133,7 @@ SKILLS = (
         rf"(?:show|reveal) (?:me )?{THE}(?:file |folder )?{Q}{NAMED}{Q} in (?:its |the |a )?(?:folder|explorer|file explorer)",
         rf"open {THE}folder (?:of|for|with) {Q}{NAMED}{Q}")),
     Skill("files.open", "kairu.tasks.actions:open_file", _phrases(
-        rf"open (?:up )?{THE}(?:file|folder|document|doc) {Q}{NAMED}{Q}",
+        rf"open (?:up )?{THE}(?:file|folder|document|doc)(?! explorer\b) {Q}{NAMED}{Q}",  # "open file explorer" is the app (PC4)
         rf"open (?:up )?{Q}(?P<name>[^\\/:*?\"<>|“”]+?\.(?:{OPEN_KINDS})){Q}")),
     Skill("files.find", "kairu.tasks.actions:find_files", _phrases(
         (rf"(?:find|look for|where (?:is|are)) (?:me )?(?:all )?(?:the |my )?(?:files? (?:called|named) )?{Q}{FIND_WHAT}{Q}(?: files?)?{WHEN}{IN_THE_FOLDER}", {"when": ""}),
@@ -146,11 +165,36 @@ SKILLS = (
         rf"(?:type|write) {TEXT}")),
     Skill("screen.click", "kairu.tasks.screen:click", _phrases(
         rf"(?:click|double click|double-click|tap)(?: on)? {THE}{TARGET}(?: button| link| tab| option| menu| icon| item)?{IN_APP}",
-        rf"(?:press|hit|select|choose|tap) {THE}{TARGET} (?:button|link|tab|option|menu|icon|item){IN_APP}")),
+        rf"(?:press|hit|select|choose|tap) {THE}{TARGET} (?:button|link|tab|option|menu|icon|item){IN_APP}",
+        r"(?:choose|pick|select|open) (?P<target>(?:number|no\.?|option|item) \d{1,2})",  # PC4: after "show numbers"
+        r"(?:choose|pick|select) (?P<target>\d{1,2})",
+        r"(?:choose|pick|select|click|tap) (?:on )?(?:the )?(?P<target>(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|"
+        r"tenth|last|\d{1,2}(?:st|nd|rd|th))(?: one| item| option| button| link)?)")),
     Skill("screen.read", "kairu.tasks.screen:read", _phrases(
         r"what(?:'s| is) on (?:the |my )?screen", r"read (?:the |my |this )?(?:screen|window)",
         rf"what can i (?:click|press|do|see) (?:in|on) {THE}{APPN}(?: app| window)?",
         rf"read {THE}{APPN} window", rf"what(?:'s| is) (?:on|in) {THE}{APPN} window")),
+    # PC4: any window's words ("read Notepad", "what does Notepad say", "read it"): data, shown to you, never an order
+    Skill("screen.read_text", "kairu.tasks.screen:read_text", _phrases(
+        (rf"read (?:me )?{IT}{READ_OUT}", {"app": ""}),
+        rf"read (?:me )?{THE}(?P<app>{KNOWN_APP})(?: app)?{READ_OUT}",
+        rf"read (?:me )?(?:what(?:'s| is) (?:in|on|written in|typed in)|the (?:text|words|writing) (?:in|on|of)) {THE}{APPN}(?: app| window)?{READ_OUT}",
+        rf"what does {THE}{APPN}(?: app| window)? say",
+        rf"what(?:'s| is) (?:written|typed) (?:in|on) {THE}{APPN}(?: app| window)?",
+        rf"what files are (?:in|on|shown in) {THE}{APPN}(?: app| window)?",
+        (r"what does (?:it|this|that) say", {"app": ""}),
+        (r"what(?:'s| is) (?:written|typed) (?:here|there)", {"app": ""}))),
+    # PC4: the safe list from the bar (marking an app safe is High: your yes and PIN)
+    Skill("hands.safe_list", "kairu.tasks.screen:safe_list", _phrases(
+        r"(?:which|what) apps are (?:on (?:the |kairu's |your )?)?safe(?: list)?", r"(?:show|list|tell)(?: me)? (?:the |kairu's |your )?safe (?:list|apps)",
+        r"what(?:'s| is) on (?:the |kairu's |your )?safe list")),
+    Skill("hands.unmark_safe", "kairu.tasks.screen:unmark_safe", _phrases(
+        rf"unmark {THE}{APPN}(?: app)?(?: as safe| safe)?", rf"mark {THE}{APPN}(?: app)? (?:as )?(?:not safe|unsafe)",
+        rf"(?:take|remove) {THE}{APPN}(?: app)? (?:off|from) (?:the |kairu's |your )?safe (?:list|apps)",
+        rf"stop trusting {THE}{APPN}(?: app)?")),
+    Skill("hands.mark_safe", "kairu.tasks.screen:mark_safe", _phrases(
+        rf"mark {THE}{APPN}(?: app)? (?:as )?safe", rf"(?:make|set) {THE}{APPN}(?: app)? (?:a )?safe(?: app)?",
+        rf"add {THE}{APPN}(?: app)? to (?:the |kairu's |your )?safe (?:list|apps)")),
     Skill("task.wait", "kairu.tasks.actions:wait", _phrases(
         r"wait (?:for )?(?P<seconds>\d{1,3}) ?(?:seconds?|secs?|s)", (r"wait (?:for )?(?:a|one) (?:second|sec)", {"seconds": "1"}),
         (r"wait (?:for )?(?:a )?(?:few|couple of) seconds", {"seconds": "3"}), (r"wait (?:for )?(?:a|one) minute", {"seconds": "60"}))),
