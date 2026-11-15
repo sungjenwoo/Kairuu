@@ -38,6 +38,7 @@ SPEAK_SECONDS = 20
 QUIET_BEFORE_SPEAKING = 0.6  # you have been silent this long
 ECHO_TAIL = 0.4  # the mic stays paused this long after Kairu has spoken, for the last sound in the room
 NOT_CAUGHT = "Sorry, I didn't catch that. Could you say it again?"
+REPLY_SECONDS = 8  # after Kairu asks a question aloud, with the mic on: it listens this long for your answer (VOICE.md)
 SPOKEN_STEPS = ("web.ask", "web.ask_private", "web.read_page")  # ASK.md: their reply is an answer, so it is spoken
 SAYS = re.compile(r"(?:Claude|ChatGPT|Gemini|Perplexity|This page) says: \S")  # only a real answer, never a refusal
 MIC_ELSEWHERE = "The mic is on in another Kairu window (the bar or the workspace). Switch it off there first."
@@ -60,6 +61,7 @@ class VoiceControl:
         self._token: str | None = None
         self._run: int | None = None
         self._want_session = False
+        self._want_reply = 0
         self._end = False
         self._last_talk = 0.0
         self._lock = threading.Lock()
@@ -210,10 +212,14 @@ class VoiceControl:
                 self._last_talk = time.monotonic()
             self.session = bool(message.get("session"))
             want, self._want_session = self._want_session, False
+            reply, self._want_reply = (self._want_reply, 0) if not self.paused else (0, self._want_reply)
             if self._end or self.state == "off":
                 line.last({"end": True})
                 return
-            line.send({"paused": self.paused, "session": want, "end": False})
+            answer = {"paused": self.paused, "session": want, "end": False}
+            if reply:
+                answer["reply"] = reply  # only when Kairu has just asked: listen for the answer, without "Kairu"
+            line.send(answer)
 
     def _listener_gone(self) -> None:
         try:
@@ -247,6 +253,8 @@ class VoiceControl:
                 self.ui.say(NO_VOICE_APPROVALS)
                 return
             self._orders.put(("order", str(event["order"])))
+        elif "reply" in event:
+            self.session = True  # listening for your answer to Kairu's question (the mic was already on)
         elif "unclear" in event:
             self._orders.put(("say", str(event["unclear"])))
         elif "ignored" in event:
@@ -327,6 +335,8 @@ class VoiceControl:
             pass  # shown already; the voice is only a second way to say it
         finally:
             time.sleep(ECHO_TAIL)
+            if self.state == "on" and line.rstrip().endswith("?"):
+                self._want_reply = REPLY_SECONDS  # Kairu asked: your answer needs no "Kairu" for a few seconds
             self.paused = False
 
     def close(self) -> None:

@@ -51,10 +51,20 @@ kairu voice try            # the four styles: warm (default), lively, calm, plai
 Then, in the bar: ask two or three questions, and say "what did we talk about today", "what did I ask about tea",
 "forget our talks". VOICE.md "How Kairu sounds" and MEMORY.md "Talk history" have the details.
 
+## New on 15 Nov: Kokoro, the human-sounding voice
+
+```
+py -3.12 -m pip install -e .[kokoro]
+py -3.12 -m kairu voice setup
+py -3.12 -m kairu voice try --voices
+```
+
+Pick a voice, put `kokoro_voice: <name>` under `voice:` in config.yaml, restart Guardian. After Kairu asks its follow-up
+question, just answer: it listens 8 seconds without "Kairu". VOICE.md "Kokoro" has the details.
+
 ## What is not built yet
 
-- **A truly human-sounding voice**: Piper is livelier now, but still a small offline voice. A bigger neural voice (Kokoro)
-  needs your GO (a new download and program; VOICE.md "How Kairu sounds").
+- **A voice exactly like Tenmin's**: Kokoro is close, but Tenmin uses a bigger cloud voice; Kairu's stays on your PC.
 - **Always listening from the moment the PC starts**: today the mic is off at every start until you switch it on; changing
   that rule is your decision.
 - **"Ask Claude, then summarise it"**: an AI website's answer is shown to you, never passed to another AI.

@@ -25,7 +25,8 @@ import json
 from kairu.voice import words as w
 
 RATE = 16000
-SESSION_SECONDS = 30.0  # a session with no words for this long ends quietly
+SESSION_SECONDS = 30.0
+REPLY_SECONDS = 8.0  # after Kairu asks its follow-up question: this long for your answer, then quiet  # a session with no words for this long ends quietly
 WAKE_GAP = 0.1  # seconds between the parts of "Kairu" that still count as one word
 KAIRU_SECONDS = 2.0  # "Kairu", said slowly, is never longer than this
 LATE_STOP = 2.0  # "stop" this soon after a lone "Kairu" is "Kairu, stop", said with a pause
@@ -89,6 +90,7 @@ class Hearing:
         self.stopped = False
         self.clock = 0.0  # seconds of sound heard since this started (pauses not counted)
         self.last_word = 0.0
+        self._reply_from, self._reply_seconds = None, REPLY_SECONDS
         self.breath = 0
         self.talking = False
         self._wake_words: list[dict] = []  # the wake recognizer's words for the utterance going on
@@ -104,7 +106,24 @@ class Hearing:
             return []
         self.session = True
         self.last_word = self.clock
+        self._reply_from = None
         return [{"wake": True, "alone": True}]
+
+    def listen_for_reply(self, seconds: float = REPLY_SECONDS) -> list[dict]:
+        """Kairu has just asked its follow-up question, with the mic already on: listen for your answer, without "Kairu",
+        for this long (at most REPLY_SECONDS); once you speak, the session runs as usual. Never switches the mic on."""
+        if self.stopped:
+            return []
+        self.session = True
+        self.last_word = self.clock
+        self._reply_from, self._reply_seconds = self.clock, min(float(seconds), REPLY_SECONDS)
+        return [{"reply": True}]
+
+    def _quiet_after(self) -> float:
+        """SESSION_SECONDS, or the reply window's length while you have not spoken since Kairu asked."""
+        if self._reply_from is not None and self.last_word <= self._reply_from:
+            return self._reply_seconds
+        return SESSION_SECONDS
 
     def feed(self, sound: bytes) -> list[dict]:
         """A piece of sound (16-bit mono at RATE), and what it led to."""
@@ -120,7 +139,7 @@ class Hearing:
             self._utterance(json.loads(self.heard.Result()), events)
         else:
             self._partial(json.loads(self.heard.PartialResult()).get("partial", ""), events)
-        if self.session and not self.talking and self.clock - self.last_word > SESSION_SECONDS:
+        if self.session and not self.talking and self.clock - self.last_word > self._quiet_after():
             self.session = False
             events.append({"quiet": True})
         return events

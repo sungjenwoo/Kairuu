@@ -136,7 +136,8 @@ def test_a_voice_comes_from_hugging_face_only_with_both_files_sha_checked(tmp_pa
 
 def test_the_voice_is_chosen_by_guardians_config_never_by_a_request():
     spoken = executors.EXECUTORS["voice.speak"]
-    assert set(spoken.arguments) == {"text"} and spoken.supplied == ("data_dir", "voice_voice", "voice_style") and spoken.single
+    assert set(spoken.arguments) == {"text"} and spoken.supplied == ("data_dir", "voice_voice", "voice_style", "voice_tts",
+                                                                          "voice_kokoro") and spoken.single
     assert executors.argument_problem("voice.speak", spoken, {"text": "hi", "voice_voice": "uk-jenny"})
 
 

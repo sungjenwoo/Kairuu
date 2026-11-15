@@ -146,6 +146,44 @@ you (a new download and a new program), and it could not be downloaded and pinne
 GO and it is the next step. Always listening for "Kairu" from the moment the PC starts also stays a decision for you: today's
 rule is that the mic is off at every start until you switch it on.
 
+## Kokoro: the human-sounding voice (15 Nov 2026)
+
+On your GO of 15 Nov ("make it more like Tenmin"), Kairu speaks with **Kokoro**, a modern neural voice, instead of Piper.
+Piper stays as the fallback: if Kokoro is not set up, or its program does not start, Piper says the answer.
+
+**Set it up once (PowerShell, in the Kairu folder):**
+
+```
+py -3.12 -m pip install -e .[kokoro]       # Kokoro's program and its packages
+py -3.12 -m kairu voice setup              # downloads Kokoro's model and voices (about 115 MiB), SHA-256 checked
+py -3.12 -m kairu voice try --voices       # every Kokoro voice says one line: pick the one you like
+py -3.12 -m kairu voice try                # your voice in the four styles
+```
+
+Then, under `voice:` in config.yaml: `kokoro_voice: <the name>` (af_heart by default), and restart Guardian.
+`tts: piper` goes back to Piper.
+
+| | |
+| --- | --- |
+| Model | Kokoro-82M, int8 ONNX (`kokoro-v1.0.int8.onnx`, 88 MiB) and `voices-v1.0.bin` (27 MiB), from the official kokoro-onnx release `model-files-v1.0` on GitHub, each SHA-256 pinned in kairu/voice/models.py |
+| Voices | 27 English voices: American and British, women and men (`kairu voice try --voices`) |
+| Licences | Kokoro's weights: Apache-2.0. kokoro-onnx: MIT. onnxruntime: MIT. **phonemizer and espeak-ng: GPL-3.0**: they run only in Kokoro's own program (kairu/voice/kokoro_worker.py), as espeak-ng already does inside piper.exe; no other Kairu program loads them (a test reads the code) |
+| Memory | About 300 MB while Kokoro speaks (measured on the build machine), nothing at rest: its program starts for each answer and ends with it. The voice limit while speaking is 600 MB with Kokoro (your OK of 15 Nov), 400 MB with Piper |
+| Speed | On the 2-core build machine: 3.9 s of work for 3.3 s of speech, the model loaded each time. Your PC should be faster; `kairu voice try` shows how it feels |
+| Styles | The same four: Kokoro's one dial is speed, so the answer is said a little quicker and the follow-up question a little slower, with a breath between |
+
+**Honest limits.** Kokoro loads its model for every answer, so the first word comes about 1-3 seconds later than with Piper.
+It is still a voice made by a computer: much closer to a person than Piper, not yet exactly like Tenmin's. It speaks only
+English here.
+
+## Listening for your reply (15 Nov 2026)
+
+When Kairu ends with its follow-up question ("Want to know more about it?") and your mic is on, it now listens for your
+answer for **8 seconds without "Kairu"**. Say "yes" or ask the next thing, and the talk goes on as usual (30 seconds after
+your last word). Say nothing, and it goes quiet. This never switches the mic on: it works only when you switched it on
+yourself, and a stop, a lock or sleep still switches it off. Before, Kairu's own thinking and speaking used up the session's
+time, so after a long answer you often had to say "Kairu" again.
+
 ## How it works
 
 ```

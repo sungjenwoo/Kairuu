@@ -128,14 +128,14 @@ def test_guardian_supplies_the_style_and_a_request_never_can():
 def test_kairu_voice_try_says_one_line_in_each_style(monkeypatch, tmp_path):
     from kairu import cli
     heard = []
-    monkeypatch.setattr(speak, "main", lambda line, data_dir, voice, style: heard.append((line, voice, style)))
+    monkeypatch.setattr(speak, "main", lambda line, data_dir, voice, style, tts="piper", kokoro="": heard.append((line, voice, style)))
     monkeypatch.setattr(cli.time, "sleep", lambda seconds: None)
-    cfg = types.SimpleNamespace(voice_voice="uk-jenny", voice_style="warm", data_dir=tmp_path)
-    assert cli._voice_try(types.SimpleNamespace(style=None, voice=None), cfg) == 0
+    cfg = types.SimpleNamespace(voice_tts="piper", voice_kokoro="af_heart", voice_voice="uk-jenny", voice_style="warm", data_dir=tmp_path)
+    assert cli._voice_try(types.SimpleNamespace(style=None, voice=None, tts=None), cfg) == 0
     assert [style for _, _, style in heard] == ["warm", "lively", "calm", "plain"]
     assert {voice for _, voice, _ in heard} == {"uk-jenny"} and {line for line, _, _ in heard} == {cli.TRY_LINE}
     heard.clear()
-    cli._voice_try(types.SimpleNamespace(style="calm", voice="us-ryan"), cfg)
+    cli._voice_try(types.SimpleNamespace(style="calm", voice="us-ryan", tts=None), cfg)
     assert heard == [(cli.TRY_LINE, "us-ryan", "calm")]
 
 
@@ -143,10 +143,10 @@ def test_kairu_voice_try_voices_plays_every_voice_in_your_style(monkeypatch, tmp
     from kairu import cli
     from kairu.voice import models
     heard = []
-    monkeypatch.setattr(speak, "main", lambda line, data_dir, voice, style: heard.append((voice, style)))
+    monkeypatch.setattr(speak, "main", lambda line, data_dir, voice, style, tts="piper", kokoro="": heard.append((voice, style)))
     monkeypatch.setattr(cli.time, "sleep", lambda seconds: None)
-    cfg = types.SimpleNamespace(voice_voice="uk-jenny", voice_style="lively", data_dir=tmp_path)
-    assert cli._voice_try(types.SimpleNamespace(style=None, voice=None, voices=True), cfg) == 0
+    cfg = types.SimpleNamespace(voice_tts="piper", voice_kokoro="af_heart", voice_voice="uk-jenny", voice_style="lively", data_dir=tmp_path)
+    assert cli._voice_try(types.SimpleNamespace(style=None, voice=None, voices=True, tts=None), cfg) == 0
     assert [voice for voice, _ in heard] == list(models.VOICES) and {style for _, style in heard} == {"lively"}
 
 
@@ -165,8 +165,8 @@ def test_kairu_voice_try_voices_says_the_line_in_every_voice(monkeypatch, tmp_pa
     from kairu import cli
     from kairu.voice import models
     heard = []
-    monkeypatch.setattr(speak, "main", lambda line, data_dir, voice, style: heard.append((voice, style)))
+    monkeypatch.setattr(speak, "main", lambda line, data_dir, voice, style, tts="piper", kokoro="": heard.append((voice, style)))
     monkeypatch.setattr(cli.time, "sleep", lambda seconds: None)
-    cfg = types.SimpleNamespace(voice_voice="uk-jenny", voice_style="calm", data_dir=tmp_path)
-    assert cli._voice_try(types.SimpleNamespace(style=None, voice=None, voices=True), cfg) == 0
+    cfg = types.SimpleNamespace(voice_tts="piper", voice_kokoro="af_heart", voice_voice="uk-jenny", voice_style="calm", data_dir=tmp_path)
+    assert cli._voice_try(types.SimpleNamespace(style=None, voice=None, voices=True, tts=None), cfg) == 0
     assert [voice for voice, _ in heard] == list(models.VOICES) and {style for _, style in heard} == {"calm"}

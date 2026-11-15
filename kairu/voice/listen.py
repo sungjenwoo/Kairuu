@@ -119,6 +119,8 @@ def _hear(line, hearing, mic, data_dir: str):
             return None
         paused = bool(reply.get("paused"))
         events = hearing.start_session() if reply.get("session") and not hearing.session else []
+        if reply.get("reply") and not paused:  # Kairu just asked its follow-up question: listen for your answer a little
+            events += hearing.listen_for_reply(float(reply["reply"]))
         try:
             sound = mic.read()
         except microphone.MicProblem as error:

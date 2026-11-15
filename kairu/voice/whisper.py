@@ -41,6 +41,7 @@ LEAST_SPEECH_FRAMES = 12  # 0.24 s of loud frames at least, or it was a click, a
 MOST_SECONDS = 12.0  # an utterance longer than this is heard in parts
 NOISE_FRAMES = 150  # the room's noise: the quietest tenth of the last 3 s
 SESSION_SECONDS = 30.0
+REPLY_SECONDS = 8.0  # after Kairu asks its follow-up question: this long for your answer, then quiet
 ASKED_SECONDS = 20.0  # an answer to "Did you mean 30?" this soon after it
 
 PROMPT = "Kairu, Notepad, Chrome."  # Whisper's prompt: how the names are spelled (the only hint before 10 Nov 2026)
@@ -235,6 +236,7 @@ class WhisperHearing:
         self.talking = False
         self.clock = 0.0
         self.last_word = 0.0
+        self._reply_from, self._reply_seconds = None, REPLY_SECONDS
         self.breath = 0
         self.heard_at = None  # when Whisper's words for the last utterance were ready (time.time())
         self.whisper_runs = 0
@@ -253,7 +255,24 @@ class WhisperHearing:
             return []
         self.session = True
         self.last_word = self.clock
+        self._reply_from = None
         return [{"wake": True, "alone": True}]
+
+    def listen_for_reply(self, seconds: float = REPLY_SECONDS) -> list[dict]:
+        """Kairu has just asked its follow-up question, with the mic already on: listen for your answer, without "Kairu",
+        for this long (at most REPLY_SECONDS); once you speak, the session runs as usual. Never switches the mic on."""
+        if self.stopped:
+            return []
+        self.session = True
+        self.last_word = self.clock
+        self._reply_from, self._reply_seconds = self.clock, min(float(seconds), REPLY_SECONDS)
+        return [{"reply": True}]
+
+    def _quiet_after(self) -> float:
+        """SESSION_SECONDS, or the reply window's length while you have not spoken since Kairu asked."""
+        if self._reply_from is not None and self.last_word <= self._reply_from:
+            return self._reply_seconds
+        return SESSION_SECONDS
 
     def feed(self, sound: bytes) -> list[dict]:
         if self.stopped or not sound:
@@ -278,7 +297,7 @@ class WhisperHearing:
                     self._collect(events)
                 else:
                     self._work.put(utterance)
-        if self.session and not self.talking and not self._waiting and self.clock - self.last_word > SESSION_SECONDS:
+        if self.session and not self.talking and not self._waiting and self.clock - self.last_word > self._quiet_after():
             self.session = False
             events.append({"quiet": True})
         return events
