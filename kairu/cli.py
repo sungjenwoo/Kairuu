@@ -221,6 +221,8 @@ def _parser() -> argparse.ArgumentParser:
     setup.add_argument("--model", choices=VOICE_MODELS, help="a Vosk model instead (the fallback, voice.engine: vosk)")
     voice.add_parser("status", help="the voice switch, the model, the key, and Windows' microphone setting")
     from kairu.config import VOICE_STYLES, VOICE_VOICES
+    check = voice.add_parser("check", help="what your microphone and Whisper hear, and whether it wakes Kairu (you run it)")
+    check.add_argument("--seconds", type=float, default=15, help="how long to listen (3 to 60; default 15)")
     hear = voice.add_parser("try", help="hear how Kairu says an answer in each style (you run it; nothing is sent or kept)")
     hear.add_argument("--style", choices=VOICE_STYLES, help="only this style (default: all four, one after the other)")
     from kairu.config import KOKORO_VOICES, VOICE_TTS
@@ -1519,6 +1521,9 @@ def _voice(args, cfg) -> int:
     from kairu.voice import models
     if args.voice_command == "try":
         return _voice_try(args, cfg)
+    if args.voice_command == "check":
+        from kairu.voice import check
+        return check.run(cfg, args.seconds)
     key = args.model if args.voice_command == "setup" and args.model else cfg.voice_model
     model = models.MODELS[key]
     whisper = models.WHISPERS.get(models.WHISPER_ENGINES.get(cfg.voice_engine, ""))  # None: the engine is Vosk

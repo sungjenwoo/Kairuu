@@ -89,7 +89,10 @@ Shadows (Phase H, Shadow v0: a temporary helper on a friend's laptop that comes 
   exactly one follow-up question); finished tasks stay quiet. voice.style (warm, lively, calm, plain) is Guardian's setting, never a
   request's; a style only changes Piper's own speed and tone dials for the answer and the question, one Piper at a time. The voice stays under 200 MB at rest and 400 MB while
   speaking with Piper, 600 MB with Kokoro (raised by the owner, 15 Nov 2026). After Kairu asks a question aloud with the mic
-  already on, the listener takes your answer without "Kairu" for at most 8 seconds; that never switches the mic on.
+  already on, the listener takes your answer without "Kairu" for at most 8 seconds; that never switches the mic on. A
+  "Kairu" heard alone but unsure opens the same short window; an order heard unsure never wakes Kairu or runs.
+  `kairu voice check` (kairu/voice/check.py) is an owner command typed in PowerShell, never a Kairu action: it opens the mic
+  for at most 60 seconds, prints what Whisper heard on the screen, and writes, sends and runs nothing.
   Voice tests use recorded sounds (KAIRU_TEST_MIC, KAIRU_TEST_VOICE), never a mic, and play nothing aloud.
 - The workspace (kairu/workspace/) holds no authority, like the bar: every order goes to the task core, and no code in the server
   or its page fills or presses the card's "yes" and PIN boxes; what was typed goes to GuardianClient.approve and is forgotten. The

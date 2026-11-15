@@ -176,6 +176,31 @@ Then, under `voice:` in config.yaml: `kokoro_voice: <the name>` (af_heart by def
 It is still a voice made by a computer: much closer to a person than Piper, not yet exactly like Tenmin's. It speaks only
 English here.
 
+## Catching "Kairu" better, and the hearing check (15 Nov 2026)
+
+You said Kairu often did not catch "Kairu". Three causes were in the code, and are fixed:
+
+1. **Whisper had to be sure.** "Kairu" is a rare word, so the small Whisper model is often unsure of it, and an unsure
+   "Kairu" was dropped without a sign. Now **"Kairu" said alone** opens a short window even when Whisper is unsure: Kairu
+   says "Go ahead, I'm listening", and you say the order. An order heard unsure ("Kairu, delete ...") still never runs.
+2. **"Hey Kairu", "Okay Kairu", "Hi Kairu"** did not wake it (Kairu had to be the very first word). Now they do.
+3. **More of Whisper's spellings** count as "Kairu": Kaira, Kairi, Kaiyu, Kairos, Karoo, Kyra, Kira, Kyrie, Kayro, Cairou.
+
+**Best way to say it:** "Kairu" (short pause) "open Chrome". The pause lets Whisper hear the name on its own.
+
+**If it still misses you, run the check** (switch the bar's mic off first):
+
+```
+py -3.12 -m kairu voice check
+```
+
+Say "Kairu" a few times, as you normally do. For each one it prints how loud you were, what Whisper wrote, how sure it was,
+and whether that wakes Kairu, and why not. Send Claude the lines: they show whether the problem is the mic level (raise it in
+Settings > System > Sound > Input), the name Whisper writes, or the model. Nothing is written, sent or kept.
+
+**Still to decide (needs your OK):** Whisper **small.en**, a bigger and much better hearing model (about 3 times base.en's
+size). It would break today's rule that the voice stays under 200 MB at rest.
+
 ## Listening for your reply (15 Nov 2026)
 
 When Kairu ends with its follow-up question ("Want to know more about it?") and your mic is on, it now listens for your
