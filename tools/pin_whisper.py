@@ -1,4 +1,4 @@
-"""Pin the bigger Whisper hearing models (VOICE.md "The top hearing model"): you run this once, on a PC with internet.
+r"""Pin the bigger Whisper hearing models (VOICE.md "The top hearing model"): you run this once, on a PC with internet.
 
     py -3.12 tools\pin_whisper.py            all four: large-v3-turbo, distil-large-v3, medium.en, small.en
     py -3.12 tools\pin_whisper.py large-v3-turbo
