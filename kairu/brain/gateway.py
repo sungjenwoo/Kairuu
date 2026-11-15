@@ -52,6 +52,7 @@ from kairu.research import quarantine
 
 ANSWERED, NEEDS_APPROVAL, REFUSED, NOT_SENT = "answered", "needs_approval", "refused", "not_sent"
 SEARCH = "search"  # only between ask() and from_the_web(): this question needs the web first; never stored
+WEATHER = "weather"  # only between ask() and kairu/research/weather.py: Open-Meteo answers it; never stored
 MEMORY = "memory"  # only between ask() and kairu/memory/conduct.py: Guardian is asked to remember or forget; never stored
 LONGEST_QUESTION = 2000
 WAIT_SECONDS = 5  # a provider free again within this long is waited for, once
@@ -175,6 +176,8 @@ class Gateway:
             self.store.forget_context(source)
             return Result(REFUSED, "L3", f"Not sent: it has {verdict.why()}. Secrets never leave this PC, "
                                          "not even with your approval.", reasons=verdict.reasons, route=route)
+        if route.name == "weather" and self.settings.get("research") and not verdict.personal:
+            return Result(WEATHER, "L3", route=route, search=route.query)  # the place: kairu/brain/ask.py looks it up
         search = self.search_words(route.query) if route.research and self.settings.get("research") else ""
         if route.deep and not search:
             return Result(ANSWERED, "L3", DEEP_OFF, note="web research is off", route=route)

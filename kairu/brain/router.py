@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from kairu.brain import privacy
 from kairu.brain.privacy import Verdict
 from kairu.memory.talks import TALKS
+from kairu.research import weather
 
 LEVELS = {  # level -> (what it is, its state in Phase B)
     "L0": ("fixed rules on this PC, no AI", "on"),
@@ -207,6 +208,9 @@ def route(question: str, previous: tuple[str, str] | None = None) -> Route:
         if said:  # the line is kept as you said it, capitals and all
             words = said.groupdict().get("words") or ""
             return Route("L0", "memory", name, query=_as_said(question, words) if words else ("*" if name == "forget" else ""))
+    where = weather.place(question)
+    if where:  # "what's the weather in Hyderabad": Open-Meteo answers in a second (kairu/research/weather.py)
+        return Route("L3", "cloud", "weather", privacy=privacy.classify(question), dated=True, research=True, query=where)
     deep = DEEP.fullmatch(text)
     if deep:  # before team mode: deep research is built (the rest of L4 comes with Phase G)
         words = re.sub(r"[ ,]+(?:please|pls|plz)$", "", next(group for group in deep.groups() if group))[:LONGEST_QUERY].strip()

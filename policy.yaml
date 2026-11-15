@@ -228,6 +228,11 @@ actions:
     feature: research
     private: true
     description: Send a search query to a web search engine (the query leaves this PC)
+  research.weather:
+    tier: Medium
+    feature: research
+    private: true
+    description: Look up the weather for a place at Open-Meteo (only the place name leaves this PC)
   research.web_read:
     tier: Medium
     feature: research

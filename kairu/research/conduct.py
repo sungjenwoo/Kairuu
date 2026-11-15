@@ -28,6 +28,7 @@ DEEP_PAUSE_SECONDS = 1.5  # between two searches, so DuckDuckGo is not asked too
 MOST_FROM_ONE_SITE = 2
 SEARCH_WAIT_SECONDS = 14  # the action's own 8 s, and Python starting on a slow PC
 READ_WAIT_SECONDS = 13
+WEATHER_WAIT_SECONDS = 14  # the action's own two 5 s requests, and Python starting on a slow PC
 POLL_SECONDS = 0.1
 JUST_NOW = re.compile(r"\b(?:today|tonight|yesterday|tomorrow|latest|news|headlines?|scores?|scorecard|right now|"
                       r"this (?:morning|afternoon|evening|week)|last night)\b", re.IGNORECASE)
@@ -108,6 +109,16 @@ class Research:
             return Found(results)
         pages = (store.take(job, "pages") or {}).get("pages") or []
         return Found(results, [{**page, "asked": url} for page, url in zip(pages, urls)])
+
+    def weather(self, place: str) -> str:
+        """research.weather (kairu/research/weather.py): the short answer, or "" when Open-Meteo could not give one."""
+        from kairu.research import weather
+        job = secrets.token_hex(8)
+        outcome, problem = self._run("research.weather", {"place": place, "job": job}, WEATHER_WAIT_SECONDS)
+        if outcome != "finished":
+            log(f"the weather was not looked up: {problem or outcome}; asking the web instead")
+            return ""
+        return weather.answer(ResearchStore(self.data_dir).take(job, "weather") or {})
 
     def _run(self, action: str, details: dict, limit: float) -> tuple[str, str]:
         """Guardian runs it, and this waits: (its outcome, or "" with why not)."""

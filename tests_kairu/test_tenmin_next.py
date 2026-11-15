@@ -292,3 +292,127 @@ def test_ui_automation_answers_in_utf8_both_ways():
     from kairu.config import ROOT
     assert "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false" in hands.UIA_SCRIPT
     assert 'encoding="utf-8"' in (ROOT / "kairu" / "hands.py").read_text(encoding="utf-8")
+
+
+# --- found on the laptop, 15 Nov 2026: a big model's load must not end the listener --------------------------------
+
+class _Line:
+    def __init__(self, replies=None):
+        self.sent, self.replies = [], list(replies or [])
+
+    def send(self, message, timeout=5.0):
+        self.sent.append(message)
+
+    def receive(self, timeout=5.0):
+        return self.replies.pop(0) if self.replies else {"paused": False, "session": False, "end": False}
+
+
+def _slow(monkeypatch, seconds, result=None, error=None):
+    import time
+    from kairu.voice import listen
+
+    def hearing(place, engine):
+        time.sleep(seconds)
+        if error:
+            raise error
+        return result
+
+    monkeypatch.setattr(listen, "_hearing", hearing)
+    monkeypatch.setattr(listen, "LOADING_TICK", 0.05)
+    return listen
+
+
+def test_while_a_big_model_loads_the_bar_is_told_the_listener_is_still_here(monkeypatch):
+    listen = _slow(monkeypatch, 0.4, result="whisper")
+    line = _Line([{}, {"session": True}])
+    assert listen._load(line, "place", "whisper-large-v3-turbo") == ("whisper", "", True)
+    assert len(line.sent) >= 4 and all(message == {"events": [], "talking": False, "session": False} for message in line.sent)
+
+
+def test_the_bar_can_end_it_while_it_loads_and_a_model_that_cant_load_says_so(monkeypatch):
+    listen = _slow(monkeypatch, 0.3, result="whisper")
+    assert listen._load(_Line([{"end": True}]), "place", "whisper-large-v3-turbo") == (None, "", False)
+    listen = _slow(monkeypatch, 0.1, error=MemoryError("not enough memory"))
+    hearing, problem, _ = listen._load(_Line(), "place", "whisper-large-v3-turbo")
+    assert hearing is None and "MemoryError" in problem and "not enough memory" in problem
+
+
+# --- "whats the weather in hyd" answered in about a second (laptop test, 15 Nov 2026: "it must respond quick") ---------
+
+@pytest.mark.parametrize("said, where", [
+    ("whats the weather in hyd", "Hyderabad"), ("Kairu, what's the weather in Hyderabad today", "Hyderabad"),
+    ("how is the weather in bangalore", "Bengaluru"), ("weather in Chennai", "Chennai"), ("hyderabad weather", "Hyderabad"),
+    ("is it raining in vizag", "Visakhapatnam"), ("temperature in New Delhi now", "New Delhi"),
+    ("what is the temperature in warangal right now", "Warangal")])
+def test_a_weather_question_names_its_place(said, where):
+    from kairu.research import weather
+    assert weather.place(said) == where
+
+
+@pytest.mark.parametrize("said", ["what is the weather like tomorrow", "weather this week in hyd", "how is my weather app",
+                                  "what is weather", "who is the prime minister", "remember that the weather was nice"])
+def test_other_questions_are_not_taken(said):
+    from kairu.research import weather
+    assert weather.place(said) == ""
+
+
+def test_the_router_sends_it_to_open_meteo_and_the_gateway_never_to_an_ai():
+    from kairu.brain import router
+    route = router.route("whats the weather in hyd")
+    assert (route.kind, route.name, route.query, route.research) == ("cloud", "weather", "Hyderabad", True)
+
+
+FORECAST = {"place": {"name": "Hyderabad", "admin1": "Telangana", "latitude": 17.38, "longitude": 78.46},
+            "forecast": {"current": {"temperature_2m": 27.4, "apparent_temperature": 30.1, "relative_humidity_2m": 61,
+                                     "weather_code": 2, "wind_speed_10m": 9.2},
+                         "daily": {"temperature_2m_max": [31.2], "temperature_2m_min": [19.6],
+                                   "precipitation_probability_max": [10]}}}
+
+
+def test_the_action_keeps_only_numbers_and_names_and_the_answer_is_tenmins(tmp_path, monkeypatch):
+    from kairu.research import weather
+    from kairu.research.store import ResearchStore
+    pretend = tmp_path / "weather.json"
+    pretend.write_text(json.dumps(FORECAST), encoding="utf-8")
+    monkeypatch.setenv(weather.TEST_WEATHER, str(pretend))
+    weather.main(str(tmp_path), "Hyderabad", "a" * 16)
+    found = ResearchStore(str(tmp_path)).take("a" * 16, "weather")
+    assert found == {"name": "Hyderabad", "region": "Telangana", "temp": 27, "feels": 30, "humidity": 61, "wind": 9,
+                     "sky": "partly cloudy", "high": 31, "low": 20, "rain": 10}
+    said = weather.answer(found)
+    assert said == ("It's 27°C and partly cloudy in Hyderabad right now, feels like 30. Today: 20 to 31°C, 10% chance of rain."
+                    "\nWant tomorrow's forecast too?")
+
+
+def test_an_unknown_place_or_a_bad_request_gives_no_answer_and_the_web_is_asked(tmp_path, monkeypatch):
+    from kairu.research import weather
+    from kairu.research.store import ResearchStore
+    pretend = tmp_path / "weather.json"
+    pretend.write_text(json.dumps({"place": None}), encoding="utf-8")
+    monkeypatch.setenv(weather.TEST_WEATHER, str(pretend))
+    weather.main(str(tmp_path), "Nowhereville", "b" * 16)
+    assert weather.answer(ResearchStore(str(tmp_path)).take("b" * 16, "weather")) == ""
+    with pytest.raises(SystemExit):
+        weather.main(str(tmp_path), "https://evil.example", "c" * 16)
+
+
+def test_weather_is_a_medium_research_action_that_only_reaches_open_meteo():
+    from kairu import executors, policy
+    from kairu.config import ROOT
+    from kairu.research import weather
+    from tests_kairu.helpers import POLICY
+    rule = policy.load(POLICY).rules["research.weather"]
+    assert rule.tier.name == "MEDIUM" and "research.weather" in executors.EXECUTORS
+    assert weather.HOSTS == ("geocoding-api.open-meteo.com", "api.open-meteo.com")
+    text = (ROOT / "kairu" / "research" / "weather.py").read_text(encoding="utf-8")
+    assert text.count("urlopen(") == 1 and "not in HOSTS" in text
+
+
+def test_the_bigger_hearing_models_take_one_best_guess(monkeypatch):
+    from kairu.voice import whisper
+    made = []
+    monkeypatch.setattr(whisper, "Whisper", lambda folder, **kw: made.append((str(folder), kw)) or "w")
+    monkeypatch.delenv(whisper.TEST_WHISPER, raising=False)
+    whisper.transcriber("data/voice/faster-whisper-large-v3-turbo")
+    whisper.transcriber("data/voice/faster-whisper-base.en")
+    assert made[0][1]["beam"] == 1 and made[1][1] == {}

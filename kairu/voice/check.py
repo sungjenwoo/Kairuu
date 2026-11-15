@@ -71,9 +71,11 @@ def run(cfg, seconds: float = 15, say=print, clock=time.monotonic) -> int:
                 loudest = 0.0
             elif happened == "end":
                 utterances += 1
+                took = clock()
                 heard = hear(utterance)
+                took = clock() - took
                 say(f"- {dbfs(loudest)} dB, {len(utterance) / 2 / kw.RATE:.1f} s: Whisper heard {heard.text!r} "
-                    f"(sure: {'yes' if heard.sure else 'no'}, score {heard.score}) -> {verdict(heard)}")
+                    f"in {took:.1f} s (sure: {'yes' if heard.sure else 'no'}, score {heard.score}) -> {verdict(heard)}")
                 loudest = 0.0
     finally:
         mic.close()

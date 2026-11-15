@@ -261,3 +261,13 @@ kairu/research/
 tools/research_gate.py         the gate test, with pass and fail lines
 tests_kairu/fake_search.py     a stand-in for the web, on this PC (KAIRU_TEST_SEARCH): CI never searches the real web
 ```
+
+## The weather, in about a second (15 Nov 2026)
+
+"what's the weather in Hyderabad", "weather in hyd", "is it raining in vizag", "temperature in Chennai now" no longer go
+through a web search, three page reads and the AI (8-15 s on the laptop, often with yesterday's numbers). The new action
+`research.weather` (Medium, like a search; policy.yaml) asks **Open-Meteo** (free, no key, no account) for the place, then
+for the weather now and today's forecast. Only the place name leaves this PC. Kairu answers from the numbers alone, no AI:
+"It's 27°C and partly cloudy in Hyderabad right now, feels like 30. Today: 20 to 31°C, 10% chance of rain. Want tomorrow's
+forecast too?" If Open-Meteo can't answer, the question goes to the web as before. Tomorrow and the week still go to the
+web. `research.enabled: false` turns this off with the rest of research.

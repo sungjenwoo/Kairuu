@@ -49,7 +49,7 @@ ASKED_SECONDS = 20.0  # an answer to "Did you mean 30?" this soon after it
 
 PROMPT = "Kairu, Notepad, Chrome."  # Whisper's prompt: how the names are spelled (the only hint before 10 Nov 2026)
 VOCABULARY = ("Kairu, volume, brightness, open, close, Chrome, Notepad, what's open, search, weather, Google, find, move, "
-              "rename, delete, undo, thank you, stop, yes, no.")  # its hotwords: Kairu's order words, never a whole order
+              "rename, delete, undo, thank you, stop, yes, no, Hyderabad, Claude, remember.")  # its hotwords: Kairu's order words, never a whole order
 # On Piper's four Indian English voices (72 orders and sentences, 10 Nov 2026), tiny.en got 41 right with the prompt alone,
 # 53 with these words as its prompt, 56 with them as hotwords beside the prompt; none of the three invented an order. In
 # the owner's own voice (10 Nov 2026), base.en with this hint got 10 of 10 orders right, tiny.en with it 8 of 10.
@@ -206,7 +206,11 @@ def transcriber(folder):
         return StandInWhisper(os.environ[TEST_WHISPER], os.environ.get(mic.TEST_MIC, "."))
     name = str(folder).lower()
     big = any(size in name for size in ("large", "medium", "small"))
-    return Whisper(folder, threads=min(BIG_THREADS, os.cpu_count() or 2) if big else THREADS)
+    if not big:
+        return Whisper(folder)
+    # the bigger models: 4 threads, and one best guess instead of five (beam 1): they hear well enough without the beam,
+    # and it takes about a third off each sentence on a laptop CPU (the owner's "it must answer quickly", 15 Nov 2026)
+    return Whisper(folder, threads=min(BIG_THREADS, os.cpu_count() or 2), beam=1)
 
 
 # --- "Kairu" in Whisper's words ---------------------------------------------------------------------------------------

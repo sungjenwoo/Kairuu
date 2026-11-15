@@ -39,7 +39,7 @@ from kairu.voice import link
 GREETING = "Go ahead, I'm listening."
 WELCOME = "You're welcome."
 NO_VOICE_APPROVALS = "Type it in the card: I never take a yes or a PIN by voice."
-START_SECONDS = 20  # the listener must reach the bar within this (Python, the model, the mic)
+START_SECONDS = 60  # the listener must reach the bar within this (Python, the model, the mic; large-v3-turbo takes 8-15 s)
 SPEAK_SECONDS = 20
 AT_START_TRIES = 24  # voice.listen_at_start: Guardian may start a little after the bar; it is asked every 5 s for 2 minutes
 AT_START_WAIT = 5.0

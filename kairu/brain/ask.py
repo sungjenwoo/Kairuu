@@ -20,7 +20,7 @@ import re
 import sys
 import time
 
-from kairu.brain.gateway import ANSWERED, MEMORY, SEARCH, Gateway, Result
+from kairu.brain.gateway import ANSWERED, MEMORY, SEARCH, WEATHER, Gateway, Result
 from kairu.brain.store import Answer, BrainStore
 
 ASK_ID = re.compile(r"[0-9a-f]{16}")
@@ -37,6 +37,13 @@ def main(data_dir: str, question: str, ask: str, source: str, brain: dict | None
         keeper, route = Keeper(data_dir), result.route
         text = keeper.remember(route.query, source) if route.name == "remember" else keeper.forget(route.query)
         result = Result(ANSWERED, "L0", text, seconds=gateway.now() - started, route=route)
+    if result.status == WEATHER:  # Open-Meteo, in about a second; if it can't answer, the web as before
+        from kairu.research.conduct import Research
+        said = Research(data_dir).weather(result.search)
+        if said:
+            result = Result(ANSWERED, "L0", said, note="from Open-Meteo", seconds=gateway.now() - started, route=result.route)
+        else:
+            result = Result(SEARCH, "L3", route=result.route, search=gateway.search_words(question))
     if result.status == SEARCH:
         from kairu.research.conduct import Research
         if result.route.deep:  # "research deeply ...": the brain names the searches, Guardian runs each, the brain reports

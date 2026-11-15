@@ -18,6 +18,7 @@ saying ("speaking"): then Whisper keeps hearing the microphone, leaves out what 
 import array
 import os
 import sys
+import threading
 
 from kairu.voice import link, mic as microphone, models
 from kairu.worker import FAILED, REFUSED
@@ -25,6 +26,7 @@ from kairu.worker import FAILED, REFUSED
 # vosk's package loads these for its model downloader and subtitles, which Kairu never uses (`kairu voice setup` downloads,
 # kairu/voice/models.py): about 9 MiB, and the way to the network through urllib3 and ssl. They are stood in for while it loads.
 DOWNLOADER_ONLY = {"requests": (), "tqdm": ("tqdm",), "srt": (), "urllib.request": ("urlretrieve",)}
+LOADING_TICK = 0.5  # while the model loads, the listener tells the bar it is still here this often (the link's limit is 5 s)
 QUIET_CHUNKS = 30  # 3 seconds of a microphone that sends nothing at all
 QUIET_LEVEL = 2  # samples never above this: the microphone is off, at 0 % or blocked
 SILENT_MIC = ("The microphone sends only silence. Check it is on and its volume is up (Settings > System > Sound > Input), "
@@ -65,17 +67,46 @@ def _listen(line, data_dir: str, voice_model: str, voice_engine: str):
     except (models.NotSetUp, KeyError) as error:
         _tell(line, [{"problem": f"Voice is not ready: {error}."}])
         return FAILED
-    hearing = _hearing(place, voice_engine)
+    hearing, problem, session = _load(line, place, voice_engine)
+    if hearing is None:
+        if problem:
+            _tell(line, [{"problem": problem}])
+            return FAILED
+        return None  # the bar ended it while the model loaded
     try:
         mic = microphone.open_mic()
     except microphone.MicProblem as error:
         _tell(line, [{"problem": str(error)}])
         return FAILED
     try:
-        return _hear(line, hearing, mic, data_dir)
+        return _hear(line, hearing, mic, data_dir, session)
     finally:
         mic.close()
         getattr(hearing, "close", lambda: None)()
+
+
+def _load(line, place, voice_engine: str):
+    """(hearing, problem, session asked for): the model loads in a thread while the bar is told every LOADING_TICK that
+    the listener is still here. A big Whisper (large-v3-turbo) takes 8-15 s to load; the voice link drops a side that says
+    nothing for 5 s, which ended every listener before it started (laptop test, 15 Nov 2026)."""
+    loaded: dict = {}
+
+    def load():
+        try:
+            loaded["hearing"] = _hearing(place, voice_engine)
+        except Exception as error:  # a model that can't load is told to the bar, never a silent end
+            loaded["problem"] = f"The hearing model could not load ({type(error).__name__}: {error})"
+
+    loading = threading.Thread(target=load, name="kairu-voice-load", daemon=True)
+    loading.start()
+    session = False
+    while loading.is_alive():
+        reply = _tell(line, [], talking=False, session=False)
+        if reply.get("end"):
+            return None, "", False
+        session = session or bool(reply.get("session"))  # Ctrl+Alt+V pressed while loading: kept for when it is ready
+        loading.join(LOADING_TICK)
+    return loaded.get("hearing"), loaded.get("problem", ""), session
 
 
 def _hearing(place, voice_engine: str):
@@ -113,8 +144,8 @@ def load_vosk():
     return vosk
 
 
-def _hear(line, hearing, mic, data_dir: str):
-    events, paused, loudest, chunks = [{"ready": True}], False, 0, 0
+def _hear(line, hearing, mic, data_dir: str, session: bool = False):
+    events, paused, loudest, chunks = [{"ready": True}] + (hearing.start_session() if session else []), False, 0, 0
     while True:
         reply = _tell(line, events, talking=hearing.talking, session=hearing.session)
         if reply.get("end"):
