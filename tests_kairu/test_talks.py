@@ -104,6 +104,7 @@ def test_told_by_day_and_by_words(talked):
 # --- the Gateway and the ask action ------------------------------------------------------------------------------
 
 def test_asking_about_our_talks_is_answered_on_this_pc_and_nothing_is_sent(talked):
+    BrainStore(talked).keep_talk("what is green tea", "Tea made from unoxidised leaves.", time.time() - 1)  # today, whenever this runs
     transport = Transport()
     result = gate(talked, transport).ask("what did we talk about today", "pc")
     assert (result.status, result.level) == (ANSWERED, "L0") and "green tea" in result.text

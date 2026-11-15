@@ -26,7 +26,7 @@ import sys
 import threading
 import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from kairu.voice import words as w
 
@@ -120,6 +120,8 @@ class SpeechGate:
 class Heard:
     text: str
     sure: bool
+    score: float = field(default=0.0, compare=False)  # Whisper's lowest average log-probability (for `kairu voice check`)
+    dropped: int = field(default=0, compare=False)  # pieces dropped as noise (no_speech_prob), for `kairu voice check`
 
 
 def load_faster_whisper():
@@ -163,11 +165,12 @@ class Whisper:
         segments, _ = self.model.transcribe(
             samples, language="en", beam_size=self.beam, temperature=0.0, initial_prompt=self.hint or None, vad_filter=False,
             condition_on_previous_text=False, without_timestamps=True, max_new_tokens=MOST_TOKENS, hotwords=self.hotwords)
+        segments = list(segments)
         heard = [segment for segment in segments if not noise(segment)]
         text = " ".join(segment.text.strip() for segment in heard).strip()
-        sure = bool(heard) and min(segment.avg_logprob for segment in heard) >= SURE_LOGPROB and all(
-            segment.compression_ratio < 2.4 for segment in heard)
-        return Heard(text, sure)
+        score = min((segment.avg_logprob for segment in heard), default=0.0)
+        sure = bool(heard) and score >= SURE_LOGPROB and all(segment.compression_ratio < 2.4 for segment in heard)
+        return Heard(text, sure, round(score, 2), len(segments) - len(heard))
 
 
 class StandInWhisper:
@@ -203,7 +206,10 @@ def transcriber(folder):
 # --- "Kairu" in Whisper's words ---------------------------------------------------------------------------------------
 
 KAIRU_HEARD = frozenset({"kairu", "kyru", "kairo", "cairo", "kiru", "karu", "kyro", "kairou", "kyrou", "carew", "cairu",
-                         "kairoo", "kyroo", "kaeru", "kaoru", "kayru", "kiro", "kyle", "kai"})  # Whisper's spellings of it
+                         "kairoo", "kyroo", "kaeru", "kaoru", "kayru", "kiro", "kyle", "kai",
+                         # more of Whisper's spellings of it (15 Nov 2026: the owner said "Kairu" was often not caught)
+                         "kaira", "kairi", "kaiyu", "kairos", "karoo", "kyra", "kira", "kyrie", "kayro", "kairoh", "cairou"})
+GREETINGS = frozenset({"hey", "hi", "hello", "ok", "okay", "oh", "o", "yo", "hay"})  # "Hey Kairu", "Okay Kairu"
 KAIRU_END = frozenset({"ru", "roo", "rue", "rou", "ro"})
 
 
@@ -214,6 +220,10 @@ def tokens(text: str) -> list[str]:
 def split_wake(text: str) -> tuple[bool, list[str]]:
     """(did it begin with "Kairu", the words after it), for Whisper's whole sentences."""
     said = tokens(text)
+    if len(said) >= 2 and said[0] in GREETINGS:  # "hey Kairu ...": the greeting goes, never into an order
+        woke, rest = split_wake(" ".join(said[1:]))
+        if woke:
+            return True, rest
     if said and (said[0] in KAIRU_HEARD or difflib.SequenceMatcher(None, said[0], "kairu").ratio() >= 0.75):
         rest = said[1:]
         return True, rest[1:] if rest[:1] and rest[0] in KAIRU_END else rest  # "kai ru", "ky roo"
@@ -337,6 +347,13 @@ class WhisperHearing:
             return
         self.breath += 1
         self.last_word = self.clock
+        if not self.session and woke and not heard.sure and not said:
+            # "Kairu" alone, and Whisper not quite sure: open a short window (REPLY_SECONDS) and say "Go ahead". Nothing it
+            # half-heard ever becomes an order: only what you say next does, and silence closes it again.
+            self.session = True
+            self._reply_from, self._reply_seconds = self.clock, REPLY_SECONDS
+            events.append({"wake": True, "alone": True})
+            return
         if not self.session and (not woke or not heard.sure):
             return  # no "Kairu" (or Whisper not sure it heard one), no session: dropped, never shown or kept
         if woke and not self.session:
