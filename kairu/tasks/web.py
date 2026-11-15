@@ -86,7 +86,9 @@ def profile(data_dir) -> Path:
 
 
 def arguments(profile_folder: Path, url: str) -> list[str]:
-    """What the browser is given: Kairu's profile, no first-run pages, and the address last, as its own argument."""
+    """What the browser is given: Kairu's profile, no first-run pages, the page's words open to Windows' UI Automation
+    (Chrome and Edge otherwise often show it only their own bars, so "read this page" and "ask Claude" would read nothing),
+    and the address last, as its own argument. Only Kairu's own browser gets this; yours is never started with it."""
     if not url.startswith(("https://", "http://")) or re.search(r"[\s\"]", url):
         raise NotAnAddress("only a checked http or https address goes to the browser")
-    return [f"--user-data-dir={profile_folder}", "--no-first-run", "--no-default-browser-check", url]
+    return [f"--user-data-dir={profile_folder}", "--no-first-run", "--no-default-browser-check", "--force-renderer-accessibility", url]

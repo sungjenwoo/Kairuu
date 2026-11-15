@@ -72,11 +72,33 @@ question, **on this PC only** (data/brain.db), for 30 days, at most 300.
 4. **`data/memory.db` is a plain SQLite file** in Guardian's data folder, like `workspace.db` and `brain.db`. Anyone who
    can read your Windows user folder can read it. Sealing it like the AI keys is possible later, if you want it.
 
+## Smarter matching (stage M3, 15 Nov 2026, on the PC only)
+
+Your GO of 15 Nov: "local only". Still rules, no AI, nothing sent; the same question always finds the same lines.
+
+| You say | What Kairu finds |
+| --- | --- |
+| "who is Anu", "what do you know about Anu", "tell me about Anu" | Every line with "Anu" in it ("my sister's name is Anu", "Anu lives in Kukatpally") |
+| "when is my mom's birthday" / "mummy's birthday" | "my mother was born on 5 June": mom, mum, mummy, amma and mother are one word for memory; so are born and birthday |
+| "where does Anu live", "where does Ravi work", "what does my sister like" | The line with both words: lives/address/stay, works/job/office, likes/loves/favourite |
+| "what is my favourite drink" (no line has both) | "I don't have that exactly. The closest I remember: ... I like tea": told as the closest, never as the answer |
+
+- **Related words** (kairu/memory/store.py `RELATED`): family words in English, Hindi and Telugu (amma, nanna, akka, didi,
+  bhai, ammamma, thatha ...), birthday/born, exam/test, phone/mobile, address/lives, job/works, college/school,
+  like/love/favourite, doctor, meeting/appointment, deadline/due, medicine/tablet, wedding/anniversary. Endings come off
+  ("likes", "liked", "liking" are one word).
+- **A general question is never taken.** "who is X" is answered from memory only when a line has every telling word of
+  the question; "who is the prime minister" or "what is the capital of France" go on as before.
+- **"my dad's birthday" is never answered with your mother's.** A closest line must have the same person.
+- **Forgetting stays strict.** "forget about my mom" deletes the lines about your mother (mom = mother), but never a
+  "closest" line.
+
 ## Honest limits
 
 - **It keeps only what you tell it to.** It does not yet learn from your talks by itself, and it does not keep a history
   of past conversations: that is the next part (M2), and it needs your decision on what a talk's history may hold.
-- **It matches words, not meaning.** "what is my sister called" finds "my sister's name is Anu"; "who is Anu" does not.
+- **It matches words and related words, not meaning.** "who is Anu" finds "my sister's name is Anu" now (M3); "who is
+  the girl I told you about" does not. Real understanding needs a model on the PC (after the RAM upgrade).
   If it finds nothing, the question goes on as before (a personal one waits for your "yes" and PIN).
 - **Anyone at your PC can ask.** The bar has no your-voice-only check yet (VOICE.md), so a person who says "Kairu, what
   do you remember" hears the first line and sees the rest in the bar. Do not keep what a guest must not see.

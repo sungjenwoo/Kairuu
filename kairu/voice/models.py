@@ -107,9 +107,25 @@ def setup(data_dir, key: str, say=print, opener=None) -> Path:
 # is the default since the owner's hearing test (10 Nov 2026: 10 of 10 orders right in their voice, tiny.en 8 of 10); its
 # short peak of about 307 MiB, while it loads and with each sentence, is allowed by the owner (VOICE.md).
 
-ENGINES = ("whisper-base.en", "whisper-tiny.en", "vosk")  # voice.engine; the first is the default (config.VOICE_ENGINES)
-WHISPER_ENGINES = {"whisper-base.en": "base.en", "whisper-tiny.en": "tiny.en"}  # engine -> the Whisper model it hears with
+ENGINES = ("whisper-base.en", "whisper-tiny.en", "whisper-large-v3-turbo", "whisper-distil-large-v3", "whisper-medium.en",
+           "whisper-small.en", "vosk")  # voice.engine; the first is the default (config.VOICE_ENGINES)
+WHISPER_ENGINES = {"whisper-base.en": "base.en", "whisper-tiny.en": "tiny.en", "whisper-large-v3-turbo": "large-v3-turbo",
+                   "whisper-distil-large-v3": "distil-large-v3", "whisper-medium.en": "medium.en",
+                   "whisper-small.en": "small.en"}  # engine -> the Whisper model it hears with
 WHISPER_MARK = "kairu-whisper.json"
+
+# The bigger hearing models (your GO of 15 Nov 2026: "the top hearing one"). large-v3-turbo is the most accurate that still
+# answers quickly on a laptop CPU (Whisper large-v3's encoder with 4 decoder layers, multilingual, about 1.6 GB on disk,
+# about 1 GB of memory while it runs, int8); distil-large-v3 is English only and faster; medium.en and small.en are smaller
+# steps up from base.en. They break the old "voice under 200 MB at rest" rule, with your OK. Their files are pinned the
+# same way (a commit and each file's SHA-256), in whisper_pins.json beside this file: tools/pin_whisper.py writes it from
+# Hugging Face's own file list at one commit, and it is reviewed in a pull request like any code. Without a pin, setup
+# refuses and says how to make one; nothing unpinned is ever downloaded.
+BIG_REPOS = {"large-v3-turbo": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+             "distil-large-v3": "Systran/faster-distil-whisper-large-v3",
+             "medium.en": "Systran/faster-whisper-medium.en", "small.en": "Systran/faster-whisper-small.en"}
+PINS_FILE = Path(__file__).with_name("whisper_pins.json")
+BIG_FIRST = ("large-v3-turbo", "distil-large-v3", "medium.en", "small.en")  # the most accurate first: the order tools/pin_whisper.py pins them in
 
 
 @dataclass(frozen=True)
@@ -140,12 +156,50 @@ WHISPERS = {
 WHISPER = WHISPER_ENGINES[ENGINES[0]]  # base.en, the default engine's model
 
 
+def _pinned(pins_file: Path = PINS_FILE) -> dict:
+    """The bigger models whose files tools/pin_whisper.py pinned (whisper_pins.json); a model with a wrong entry is left out."""
+    try:
+        pins = json.loads(pins_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    found = {}
+    for key, repo in BIG_REPOS.items():
+        pin = pins.get(key) if isinstance(pins, dict) else None
+        try:
+            files = tuple((str(name), str(sha), int(size)) for name, sha, size in pin["files"])
+            commit = str(pin["commit"])
+        except (TypeError, KeyError, ValueError):
+            continue
+        names = {name for name, *_ in files}
+        good = (pin.get("repo") == repo and len(commit) == 40 and {"config.json", "model.bin"} <= names and all(
+            len(sha) == 64 and all(c in "0123456789abcdef" for c in sha) and size > 0 for _, sha, size in files) and all(
+            "/" not in name and "\\" not in name and not name.startswith(".") for name in names))
+        if good:
+            found[key] = Whisper(key, repo, commit, files)
+    return found
+
+
+WHISPERS.update(_pinned())
+
+
+def not_pinned(key: str) -> str:
+    """Why this Whisper model can't be set up yet ("" if it can)."""
+    if key in WHISPERS:
+        return ""
+    if key in BIG_REPOS:
+        return (f"Whisper {key} is not pinned yet: run `py -3.12 tools\\pin_whisper.py` once (it reads Hugging Face's file "
+                f"list for {BIG_REPOS[key]} and writes kairu\\voice\\whisper_pins.json), then `kairu voice setup` again")
+    return f"there is no Whisper model {key}"
+
+
 def whisper_mark(whisper: Whisper) -> dict:
     return {"repo": whisper.repo, "commit": whisper.commit, "sha256": [sha for _, sha, _ in whisper.files]}
 
 
 def whisper_ready(data_dir, key: str = WHISPER) -> Path:
     """The Whisper model's folder, if `kairu voice setup` (or the hearing test) put it there and checked it."""
+    if not_pinned(key):
+        raise NotSetUp(not_pinned(key))
     whisper = WHISPERS[key]
     place = whisper.folder(data_dir)
     try:
@@ -159,6 +213,8 @@ def whisper_ready(data_dir, key: str = WHISPER) -> Path:
 
 def setup_whisper(data_dir, key: str = WHISPER, say=print, opener=None) -> Path:
     """Download and check the Whisper model's files. Returns its folder. Raises SetupError; a bad file is deleted."""
+    if not_pinned(key):
+        raise SetupError(not_pinned(key))
     try:
         return whisper_ready(data_dir, key)
     except NotSetUp:

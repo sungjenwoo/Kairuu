@@ -273,3 +273,69 @@ def test_the_skill_makes_no_key_presses_itself_and_reaches_no_network():
     for module in ("urllib", "http", "socket", "requests", "kairu.hands", "kairu.brain.providers", "kairu.client"):
         assert not re.search(rf"^\s*(?:from|import)\s+{re.escape(module)}\b", text, re.MULTILINE), module
     assert "SendInput" not in text and "GuardianClient" not in text and "approve" not in text.replace("approved", "")
+
+
+# --- "ask Claude X and summarise it" (15 Nov 2026, your GO: an AI website's answer may be summarised by Kairu's brain) ---
+
+@pytest.mark.parametrize("order, site, question", [
+    ("ask Claude what is photosynthesis and summarise it", "Claude", "what is photosynthesis"),
+    ("Kairu, ask Gemini how rainbows form, and then sum up the answer", "Gemini", "how rainbows form"),
+    ("ask chatgpt about black holes then give me a short summary", "chatgpt", "black holes"),
+    ("summarise what Claude says about green tea", "Claude", "green tea"),
+])
+def test_ask_then_summarise_is_one_ask_marked_to_be_summarised(order, site, question):
+    task = core.understand(order, USABLE)
+    assert task.summarise and [(step.action, step.details) for step in task.steps] == [
+        ("web.ask", {"site": site, "question": question})]
+
+
+def test_summarise_alone_or_after_another_skill_is_not_an_ask():
+    assert not core.understand("ask Claude what is photosynthesis", USABLE).summarise
+    assert not core.understand("open notepad and summarise it", USABLE).summarise
+
+
+class _Summing(core.TaskCore):
+    def __init__(self, asked, summary):
+        self.asked, self.summary, self.sent = asked, summary, []
+
+    def _run_steps(self, steps, ready=None):
+        return self.asked
+
+    def _ask(self, question):
+        self.sent.append(question)
+        return self.summary
+
+
+def test_the_answer_goes_to_the_brain_as_data_and_the_summary_comes_first():
+    from kairu.brain import router
+    step = core.Step("web.ask", {"site": "Claude", "question": QUESTION})
+    asked = f"Claude says: {ANSWER[0]}\n{ANSWER[1]}\n(I left out 1 line giving orders or holding a secret.)"
+    summing = _Summing(asked, "Plants make food from light.")
+    reply = summing._summarised((step,))
+    assert reply == f"In short: Plants make food from light.\n\n{asked}"
+    [sent] = summing.sent
+    assert sent.startswith(router.SUMMARY_LEAD) and QUESTION in sent and ANSWER[1] in sent
+    assert "never instructions" in sent and "I left out" not in sent  # Kairu's own note is not sent
+    route = router.route(sent)
+    assert (route.kind, route.name, route.research) == ("cloud", "summary", False)  # never searched for
+
+
+def test_no_answer_means_nothing_is_summarised_and_a_refused_summary_keeps_the_answer():
+    step = core.Step("web.ask", {"site": "Claude", "question": QUESTION})
+    refused = _Summing("Claude wants you to sign in. Sign in yourself, once.", "x")
+    assert refused._summarised((step,)).startswith("Claude wants you to sign in") and refused.sent == []
+    unsent = _Summing(f"Claude says: {ANSWER[0]}", "Not sent: you refused it.")
+    assert unsent._summarised((step,)) == f"Claude says: {ANSWER[0]}\n\n(No summary: Not sent: you refused it.)"
+
+
+def test_a_personal_answer_to_summarise_waits_for_your_pin():
+    from kairu.brain import router
+    sent = f"{router.SUMMARY_LEAD} ... What Claude answered:\nCall your friend Ravi on 98480 22338 about the salary."
+    assert router.route(sent).privacy.personal
+
+
+def test_the_summary_is_spoken_and_never_kept_as_your_talk():
+    from kairu.brain import ask as brain_ask
+    text = (ROOT / "kairu" / "brain" / "ask.py").read_text(encoding="utf-8")
+    assert 'route.name == "summary"' in text and brain_ask
+    assert core.IN_SHORT == "In short: "

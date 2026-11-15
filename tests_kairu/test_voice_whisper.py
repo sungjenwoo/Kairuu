@@ -322,8 +322,12 @@ def test_whisper_is_asked_with_the_hint_and_no_way_to_guess():
 def test_whisper_is_the_default_engine_and_vosk_the_fallback(tmp_path):
     """Whisper base.en since the owner's hearing test (10 Nov 2026); tiny.en and Vosk stay choices in config.yaml."""
     assert config.load(tmp_path / "none.yaml").voice_engine == "whisper-base.en" == config.VOICE_ENGINES[0]
-    assert config.VOICE_ENGINES == models.ENGINES == ("whisper-base.en", "whisper-tiny.en", "vosk")
-    assert models.WHISPER == "base.en" and models.WHISPER_ENGINES == {"whisper-base.en": "base.en", "whisper-tiny.en": "tiny.en"}
+    assert config.VOICE_ENGINES == models.ENGINES == ("whisper-base.en", "whisper-tiny.en", "whisper-large-v3-turbo",
+                                                      "whisper-distil-large-v3", "whisper-medium.en", "whisper-small.en", "vosk")
+    assert models.WHISPER == "base.en" and models.WHISPER_ENGINES == {
+        "whisper-base.en": "base.en", "whisper-tiny.en": "tiny.en", "whisper-large-v3-turbo": "large-v3-turbo",
+        "whisper-distil-large-v3": "distil-large-v3", "whisper-medium.en": "medium.en", "whisper-small.en": "small.en"}
+    # the bigger ones (your GO of 15 Nov 2026) are pinned in whisper_pins.json: test_tenmin_next.py
     path = tmp_path / "config.yaml"
     for written, engine in (("whisper", "whisper-base.en"), ("whisper-tiny.en", "whisper-tiny.en"), ("whisper-base.en", "whisper-base.en")):
         path.write_text(f"voice:\n  engine: {written}\n")

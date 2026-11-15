@@ -15,11 +15,13 @@ SLEPT_SECONDS = 6.0  # a tick this late means the PC was asleep (or the bar was 
 WM_WTSSESSION_CHANGE, WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_CLOSE, WM_QUIT = 0x02B1, 0x0218, 0x0011, 0x0010, 0x0012
 LOCK_EVENTS = {0x2: "the PC was disconnected", 0x4: "the PC was disconnected", 0x6: "you signed out", 0x7: "the PC locked"}
 PBT_APMSUSPEND = 0x4
+BACK_EVENTS = {0x5: "you signed in", 0x8: "you unlocked the PC"}  # WTS_SESSION_LOGON, WTS_SESSION_UNLOCK
 
 
 class SessionWatch:
-    def __init__(self, on_change):
+    def __init__(self, on_change, on_back=None):
         self.on_change = on_change  # called with why, from a thread of its own
+        self.on_back = on_back  # called with why when you unlock or sign in again (voice.listen_at_start), or None
         self._closed = threading.Event()
         self._thread_id = 0
         self._threads = [threading.Thread(target=self._clock, name="kairu-bar-clock", daemon=True)]
@@ -36,9 +38,12 @@ class SessionWatch:
                 self._tell("the PC was asleep")
             last = now
 
-    def _tell(self, why: str) -> None:
+    def _tell(self, why: str, back: bool = False) -> None:
+        told = self.on_back if back else self.on_change
+        if told is None:
+            return
         try:
-            self.on_change(why)
+            told(why)
         except Exception as error:  # the watch goes on; the next change must still be told
             print(f"kairu bar: the session watch could not tell the bar ({type(error).__name__})", file=sys.stderr, flush=True)
 
@@ -72,6 +77,8 @@ class SessionWatch:
         def procedure(hwnd, message, wparam, lparam):
             if message == WM_WTSSESSION_CHANGE and wparam in LOCK_EVENTS:
                 self._tell(LOCK_EVENTS[wparam])
+            elif message == WM_WTSSESSION_CHANGE and wparam in BACK_EVENTS:
+                self._tell(BACK_EVENTS[wparam], back=True)
             elif message == WM_POWERBROADCAST and wparam == PBT_APMSUSPEND:
                 self._tell("the PC is going to sleep")
             elif message == WM_QUERYENDSESSION:

@@ -82,6 +82,8 @@ def _remember_talk(data_dir: str, question: str, source: str, result: Result, br
         return
     from kairu.memory import talks
     kind = result.route.kind if result.route else ""
+    if result.route and result.route.name == "summary":  # an AI website's answer, summarised: not your words, not kept
+        return
     if talks.kept(question, result.text, result.level, kind):
         BrainStore(data_dir).keep_talk(question, result.text)
 

@@ -62,10 +62,20 @@ py -3.12 -m kairu voice try --voices
 Pick a voice, put `kokoro_voice: <name>` under `voice:` in config.yaml, restart Guardian. After Kairu asks its follow-up
 question, just answer: it listens 8 seconds without "Kairu". VOICE.md "Kokoro" has the details.
 
-## What is not built yet
+## New on 15 Nov: what was left, built
+
+| Try | What you should see |
+| --- | --- |
+| remember that my sister's name is Anu, then: who is Anu | "You told me: my sister's name is Anu." (memory M3, MEMORY.md) |
+| remember that my mother was born on 5 June, then: when is mummy's birthday | "You told me: my mother was born on 5 June." |
+| ask Claude what is photosynthesis and summarise it | "In short: ..." then "Claude says: ..." (ASK.md) |
+| set `listen_at_start: true` under voice: in config.yaml, then `kairu bar quit`, `kairu bar` | The mic comes on by itself and waits for "Kairu" (again after you unlock the PC) |
+| set `barge_in: true`, ask a question by voice, and say "wait" while Kairu answers | Kairu stops talking; the answer stays in the bar |
+| `py -3.12 tools\pin_whisper.py`, then `engine: whisper-large-v3-turbo` under voice:, then `kairu voice setup` | The top hearing model (about 1.6 GB). Commit kairu\voice\whisper_pins.json. VOICE.md "The top hearing model" |
+
+## What is still not built
 
 - **A voice exactly like Tenmin's**: Kokoro is close, but Tenmin uses a bigger cloud voice; Kairu's stays on your PC.
-- **Always listening from the moment the PC starts**: today the mic is off at every start until you switch it on; changing
-  that rule is your decision.
-- **"Ask Claude, then summarise it"**: an AI website's answer is shown to you, never passed to another AI.
-- **Understanding meaning in memory**: "who is Anu" does not find "my sister's name is Anu".
+- **Your-voice-only**: anyone at the PC can still talk to Kairu and ask "what do you remember".
+- **Starting to speak while the AI is still writing**: not picked (15 Nov).
+- **Understanding meaning in memory**: related words work now ("who is Anu"); real meaning needs a model on the PC.

@@ -1527,6 +1527,10 @@ def _voice(args, cfg) -> int:
     key = args.model if args.voice_command == "setup" and args.model else cfg.voice_model
     model = models.MODELS[key]
     whisper = models.WHISPERS.get(models.WHISPER_ENGINES.get(cfg.voice_engine, ""))  # None: the engine is Vosk
+    unpinned = models.not_pinned(models.WHISPER_ENGINES[cfg.voice_engine]) if cfg.voice_engine in models.WHISPER_ENGINES else ""
+    if args.voice_command == "setup" and unpinned and not args.model:
+        print(f"Not set up: {unpinned}.")
+        return 1
     if args.voice_command == "setup":
         try:
             if whisper and not args.model:  # the engine's own model; --model sets up a Vosk one
@@ -1561,7 +1565,9 @@ def _voice(args, cfg) -> int:
     voice = models.VOICES[cfg.voice_voice]
     print("Kairu voice")
     print(f"  voice:  {'on' if cfg.voice_enabled else 'off (voice.enabled: false in config.yaml)'}")
-    if whisper:
+    if unpinned:
+        print(f"  hears:  {cfg.voice_engine}: {unpinned}")
+    elif whisper:
         print(f"  hears:  Whisper {whisper.key} (voice.engine: {cfg.voice_engine}, {whisper.mib:.1f} MiB): "
               f"{state(lambda: models.whisper_ready(cfg.data_dir, whisper.key))}")
     else:

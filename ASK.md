@@ -3,6 +3,11 @@
 Built on Kairu's hands (`task-handling-hands`, BAR.md "Handling a task"), on your GO of 14 Nov 2026 ("both": Kairu reads
 and clicks pages, and asks AI websites when told).
 
+**Fixed before the first Windows run (15 Nov 2026):** Kairu's browser now starts with `--force-renderer-accessibility`
+(without it Chrome often shows UI Automation only its own bars, so "read this page" would be empty), and the UI Automation
+script answers in UTF-8 (em-dashes, quotes and other languages were garbled). **If Kairu's browser is already open, close
+it once**, so it restarts with the new setting.
+
 **Not tried on Windows yet.** Everything here was built and tested on the pretend PC only (tests_kairu/test_ask_ai.py).
 The parts that touch a real browser (finding the page's question box, reading the page's words through Windows' UI
 Automation) have never met a real Chrome or a real AI website. Expect the gate test below to find things to fix.
@@ -14,6 +19,7 @@ Automation) have never met a real Chrome or a real AI website. Expect the gate t
 | "ask Claude what is photosynthesis" | Kairu's own browser opens claude.ai, Kairu types the question, presses Enter, waits, and shows "Claude says: ...". By voice it also says the first line and one follow-up question (Tenmin) |
 | "ask ChatGPT about black holes", "ask Gemini ...", "ask Perplexity ...", "what does Claude say about tea" | The same, on that site |
 | "ask Claude what I should tell my friend Ravi about his salary" | Personal words: the card asks for "yes" and your PIN first (`web.ask_private`) |
+| "ask Claude what is photosynthesis and summarise it", "summarise what ChatGPT says about tea" | The same, then Kairu's own brain summarises the answer: "In short: ..." first, then what the site said. By voice it says the short version |
 | "read this page", "what does the page say" | The words of the page in the browser in front, shown in the bar (the first 1,500 characters) |
 
 **First, once for each site:** say "open claude.ai" (it opens in Kairu's browser), and **sign in yourself**. Kairu's browser
@@ -52,7 +58,10 @@ shows a sign-in box, it types nothing and tells you.
    hands' rule is that Enter where it may send needs "yes" and your PIN; here Enter sends a question to an AI, which I
    treated as a search, not a message to a person. **If you want every question to an AI website to need your PIN, say so**:
    it is a one-line change of the tier.
-3. **The AI's answer is never passed to Kairu's brain or another AI.** "Ask Claude, then summarise" is not built.
+3. **Accepted 15 Nov 2026: "ask Claude, then summarise" is built.** Only when you ask for it ("... and summarise it"), the
+   answer as shown to you (orders and secrets already left out) goes to `brain.ask`, marked as page text, never
+   instructions. The privacy filter reads all of it: personal words wait for "yes" and your PIN, a secret never goes. It is
+   never searched for and never kept in your talk history. `web.ask` stays Medium (your choice: no PIN for public words).
 4. **`ask-ai.last`** in the data folder holds only the time of the last question, for the 15-second pace.
 
 ## The gate test (you, about 15 minutes, after `task-handling-hands` is merged)

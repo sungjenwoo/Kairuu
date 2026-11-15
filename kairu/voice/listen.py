@@ -10,7 +10,9 @@ task core, which sends each step to Guardian. The one thing it does itself is "K
 Ctrl+Alt+K and the bar's Stop button, written straight to Guardian's database, which ends every action, this one too.
 
 Sound stays in memory, a tenth of a second at a time; no sound and no words are written anywhere. While Kairu speaks, the
-bar says "paused", and this hears silence instead of the microphone.
+bar says "paused", and this hears silence instead of the microphone. With voice.barge_in the bar also says what Kairu is
+saying ("speaking"): then Whisper keeps hearing the microphone, leaves out what is Kairu's own voice, and tells the bar
+"barge" when you talk over it (kairu/voice/whisper.py). Vosk always hears silence while Kairu speaks.
 """
 
 import array
@@ -118,6 +120,10 @@ def _hear(line, hearing, mic, data_dir: str):
         if reply.get("end"):
             return None
         paused = bool(reply.get("paused"))
+        speaking = reply.get("speaking") if isinstance(reply.get("speaking"), str) else ""
+        barge = paused and bool(speaking) and hasattr(hearing, "set_echo")
+        if hasattr(hearing, "set_echo"):
+            hearing.set_echo(speaking if barge else "")
         events = hearing.start_session() if reply.get("session") and not hearing.session else []
         if reply.get("reply") and not paused:  # Kairu just asked its follow-up question: listen for your answer a little
             events += hearing.listen_for_reply(float(reply["reply"]))
@@ -131,7 +137,7 @@ def _hear(line, hearing, mic, data_dir: str):
             loudest = max(loudest, max(map(abs, array.array("h", sound)), default=0))
             if chunks == QUIET_CHUNKS and loudest <= QUIET_LEVEL:
                 events.append({"problem": SILENT_MIC, "soft": True})
-        if paused:
+        if paused and not barge:
             sound = bytes(len(sound))  # Kairu is speaking: it hears silence, never itself
         heard = hearing.feed(sound)
         events += heard
