@@ -84,13 +84,35 @@ def type_in(box, text):
     box.insert(0, text)
 
 
-def test_it_is_borderless_always_on_top_top_centre_about_560_by_48_and_starts_hidden(bar):
+def test_it_is_borderless_always_on_top_at_the_bottom_centre_where_the_pill_is_and_starts_hidden(bar):
+    """The Ember Glow look (owner's GO, 15 Nov 2026): no strip at the top of the screen; a dark rounded bar, 560 wide,
+    at the bottom centre, 46 above the taskbar, where the pill is."""
+    from kairu.bar.app import FROM_BOTTOM
     root = bar.root
     assert root.overrideredirect() and root.attributes("-topmost") and root.state() == "withdrawn" and not bar.visible
     bar.show()
     root.update()
-    assert root.state() == "normal" and bar.visible and root.winfo_width() == 560 and 48 <= root.winfo_height() <= 60
-    assert abs(root.winfo_x() - (root.winfo_screenwidth() - 560) // 2) <= 1 and root.winfo_y() == 8
+    left, top, right, bottom = bar._work_area(root)
+    assert root.state() == "normal" and bar.visible and root.winfo_width() == 560 and 60 <= root.winfo_height() <= 72
+    assert abs(root.winfo_x() - (left + right - 560) // 2) <= 1
+    assert abs(root.winfo_y() + root.winfo_height() - (bottom - FROM_BOTTOM)) <= 1
+    assert not bar.reply_line.winfo_ismapped()  # no empty line above the one you type in
+    bar.say("Done.")
+    root.update()
+    assert bar.reply_line.winfo_ismapped() and abs(root.winfo_y() + root.winfo_height() - (bottom - FROM_BOTTOM)) <= 1  # grew upwards
+
+
+def test_saying_kairu_does_not_pop_the_bar_up_and_a_problem_shows_on_the_pill(bar):
+    noted = []
+    bar.pill.note = noted.append
+    bar._show_quietly()
+    bar.root.update()
+    assert not bar.visible and bar.root.state() == "withdrawn"
+    bar.say("The mic can't be used: Guardian refused voice.listen.")
+    assert noted == ["The mic can't be used: Guardian refused voice.listen."] and not bar.visible
+    bar.show()
+    bar.say("Done.")
+    assert len(noted) == 1  # with the bar open, its own line shows it
 
 
 def test_it_has_a_text_box_a_reply_line_a_red_stop_and_a_hide_button(bar):
@@ -406,6 +428,48 @@ def test_a_second_bar_says_one_is_running_and_a_crash_of_the_bar_leaves_guardian
         except subprocess.TimeoutExpired:
             first.kill()
         first.stdout.close()
+
+
+def _a_bar_runs(data_dir) -> bool:
+    """A bar holds its place under this account, looked at without taking it (taking it, even for a moment, could make the
+    bar being started say "already running")."""
+    if sys.platform != "win32":
+        return (data_dir / "bar.lock").exists() and time.sleep(1) is None
+    import ctypes
+    from kairu import winpipe
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenMutexW.restype, kernel32.OpenMutexW.argtypes = ctypes.c_void_p, (ctypes.c_ulong, ctypes.c_int, ctypes.c_wchar_p)
+    handle = kernel32.OpenMutexW(0x00100000, False, f"Local\\KairuBar-{winpipe.current_user_sid()}")  # SYNCHRONIZE
+    if not handle:
+        return False
+    kernel32.CloseHandle(ctypes.c_void_p(handle))
+    return True
+
+
+def test_kairu_bar_right_after_kairu_bar_quit_waits_for_the_old_bar_and_starts(screen, config, config_path):
+    """`kairu bar quit` then `kairu bar` at once: the new bar must not delete the old one's quit note, or the old bar (and
+    its old code) runs on and the new one says "already running"."""
+    from kairu.bar.app import QUIT_FILE
+    first = subprocess.Popen([sys.executable, "-m", "kairu.bar.app", "--config", str(config_path)], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    second = None
+    try:
+        wait_for(lambda: first.poll() is not None or _a_bar_runs(config.data_dir), timeout=30)
+        assert first.poll() is None, first.stdout.read()
+        (config.data_dir / QUIT_FILE).write_text("")
+        second = subprocess.Popen([sys.executable, "-m", "kairu.bar.app", "--config", str(config_path)], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        first.wait(10)
+        time.sleep(2)
+        assert second.poll() is None, second.stdout.read()  # the new bar runs
+    finally:
+        (config.data_dir / QUIT_FILE).write_text("")
+        for bar in (first, second):
+            if bar is None:
+                continue
+            try:
+                bar.wait(10)
+            except subprocess.TimeoutExpired:
+                bar.kill()
+            bar.stdout.close()
 
 
 def test_install_makes_a_sign_in_task_with_normal_rights(config_path):

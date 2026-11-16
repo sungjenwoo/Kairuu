@@ -33,7 +33,8 @@ SILENT_MIC = ("The microphone sends only silence. Check it is on and its volume 
               "and that Windows lets desktop apps use it.")
 
 
-def main(session: str, data_dir: str, voice_model: str, voice_engine: str = "vosk"):
+def main(session: str, data_dir: str, voice_model: str, voice_engine: str = "vosk", voice_live_every: float = 0.0,
+         voice_fast: bool = False, voice_only_mine: bool = False):
     try:
         line = link.connect(data_dir)
     except link.LinkError as error:
@@ -48,7 +49,7 @@ def main(session: str, data_dir: str, voice_model: str, voice_engine: str = "vos
         if not accepted:
             print("voice.listen: the Kairu bar did not switch this mic on; it stays off", file=sys.stderr, flush=True)
             return REFUSED
-        return _listen(line, data_dir, voice_model, voice_engine)
+        return _listen(line, data_dir, voice_model, voice_engine, voice_live_every, voice_fast, voice_only_mine)
     except link.LinkError as error:
         print(f"voice.listen: {error}; the mic is off", file=sys.stderr, flush=True)
         return None
@@ -61,13 +62,15 @@ def _tell(line, events: list[dict], **state) -> dict:
     return line.receive()
 
 
-def _listen(line, data_dir: str, voice_model: str, voice_engine: str):
+def _listen(line, data_dir: str, voice_model: str, voice_engine: str, live_every: float = 0.0, fast: bool = False,
+            only_mine: bool = False):
     try:
         place = models.hearing_ready(data_dir, voice_engine, voice_model)
     except (models.NotSetUp, KeyError) as error:
         _tell(line, [{"problem": f"Voice is not ready: {error}."}])
         return FAILED
-    hearing, problem, session = _load(line, place, voice_engine)
+    lane = (data_dir, voice_model, fast, only_mine) if fast or only_mine else None
+    hearing, problem, session = _load(line, place, voice_engine, live_every, lane)
     if hearing is None:
         if problem:
             _tell(line, [{"problem": problem}])
@@ -85,7 +88,7 @@ def _listen(line, data_dir: str, voice_model: str, voice_engine: str):
         getattr(hearing, "close", lambda: None)()
 
 
-def _load(line, place, voice_engine: str):
+def _load(line, place, voice_engine: str, live_every: float = 0.0, lane=None):
     """(hearing, problem, session asked for): the model loads in a thread while the bar is told every LOADING_TICK that
     the listener is still here. A big Whisper (large-v3-turbo) takes 8-15 s to load; the voice link drops a side that says
     nothing for 5 s, which ended every listener before it started (laptop test, 15 Nov 2026)."""
@@ -93,7 +96,16 @@ def _load(line, place, voice_engine: str):
 
     def load():
         try:
-            loaded["hearing"] = _hearing(place, voice_engine)
+            hearing = _hearing(place, voice_engine, live_every) if live_every else _hearing(place, voice_engine)
+            if lane is not None:
+                fast, problem, hard = _fast_lane(voice_engine, *lane)
+                if hard:  # your-voice-only can't be kept: no orders at all, rather than anyone's
+                    loaded["problem"] = problem
+                    return
+                if fast is not None:
+                    hearing.attach_fast(fast)
+                hearing.soft_problem = problem
+            loaded["hearing"] = hearing
         except Exception as error:  # a model that can't load is told to the bar, never a silent end
             loaded["problem"] = f"The hearing model could not load ({type(error).__name__}: {error})"
 
@@ -109,15 +121,41 @@ def _load(line, place, voice_engine: str):
     return loaded.get("hearing"), loaded.get("problem", ""), session
 
 
-def _hearing(place, voice_engine: str):
-    """Whisper (the default) or Vosk (the fallback), by voice.engine in Guardian's config.yaml."""
+def _hearing(place, voice_engine: str, live_every: float = 0.0):
+    """Whisper (the default) or Vosk (the fallback), by voice.engine in Guardian's config.yaml. live_every is
+    voice.live_caption_every (Whisper's live words; Vosk always shows its own as you speak)."""
     if voice_engine in models.WHISPER_ENGINES:  # base.en or tiny.en: the folder says which
-        from kairu.voice.whisper import WhisperHearing, transcriber
-        return WhisperHearing(transcriber(place))
+        from kairu.voice.whisper import WhisperHearing, transcriber, warm
+        hear = transcriber(place)
+        warm(hear)  # while the bar is told "still loading": the first real sentence is as quick as the rest
+        return WhisperHearing(hear, live_every=live_every)
     vosk = load_vosk()
     vosk.SetLogLevel(-1)
     from kairu.voice.hearing import Hearing
     return Hearing(vosk.Model(str(place)))
+
+
+def _fast_lane(voice_engine: str, data_dir: str, voice_model: str, fast: bool, only_mine: bool):
+    """(the fast lane or None, a problem to tell, whether it stops the listener). Your-voice-only fails closed: without
+    its voice print and models the mic stays off. Without the Vosk model, fast orders are only skipped (Whisper hears)."""
+    from kairu.voice import fastlane, myvoice
+    if voice_engine not in models.WHISPER_ENGINES:
+        return None, ("Only-your-voice works with Whisper (voice.engine); the mic stays off." if only_mine else ""), only_mine
+    voiceprint = myvoice.load(data_dir) if only_mine else None
+    if only_mine and voiceprint is None:
+        return None, "Only-your-voice is on, but there is no voice print yet: run `kairu voice enroll`. The mic stays off.", True
+    try:
+        vosk_place = models.ready(data_dir, voice_model)
+        speaker_place = models.speaker_ready(data_dir) if only_mine else None
+    except models.NotSetUp as error:
+        if only_mine:
+            return None, f"Only-your-voice needs {error}; the mic stays off.", True
+        return None, f"Fast orders are off for now: {error}.", False
+    vosk = load_vosk()
+    vosk.SetLogLevel(-1)
+    speaker = vosk.SpkModel(str(speaker_place)) if speaker_place else None
+    words, quick = fastlane.recognizers(vosk.Model(str(vosk_place)), speaker)
+    return fastlane.FastLane(words, quick, voiceprint), "", False
 
 
 def load_vosk():
@@ -146,6 +184,8 @@ def load_vosk():
 
 def _hear(line, hearing, mic, data_dir: str, session: bool = False):
     events, paused, loudest, chunks = [{"ready": True}] + (hearing.start_session() if session else []), False, 0, 0
+    if getattr(hearing, "soft_problem", ""):
+        events.append({"problem": hearing.soft_problem, "soft": True})
     while True:
         reply = _tell(line, events, talking=hearing.talking, session=hearing.session)
         if reply.get("end"):

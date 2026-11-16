@@ -46,6 +46,8 @@ AT_START_WAIT = 5.0
 QUIET_BEFORE_SPEAKING = 0.6  # you have been silent this long
 ECHO_TAIL = 0.4  # the mic stays paused this long after Kairu has spoken, for the last sound in the room
 NOT_CAUGHT = "Sorry, I didn't catch that. Could you say it again?"
+NOT_YOU = {"not yours": "That didn't sound like your voice, so I didn't do it.",  # voice.only_my_voice
+           "too short": "I couldn't tell it was you. Please say it a little longer."}
 REPLY_SECONDS = 8  # after Kairu asks a question aloud, with the mic on: it listens this long for your answer (VOICE.md)
 SPOKEN_STEPS = ("web.ask", "web.ask_private", "web.read_page")  # ASK.md: their reply is an answer, so it is spoken
 SAYS = re.compile(r"(?:Claude|ChatGPT|Gemini|Perplexity|This page) says: \S")  # only a real answer, never a refusal
@@ -281,6 +283,11 @@ class VoiceControl:
             self._barge.set()  # you talked over Kairu: speak() ends voice.speak now
         elif "heard" in event:
             self.ui.heard(str(event["heard"]))
+        elif "not_you" in event:  # voice.only_my_voice: shown, never spoken, never an order
+            self.ui.heard("")
+            self.ui.say(NOT_YOU.get(str(event["not_you"]), NOT_YOU["not yours"]))
+        elif "hearing" in event:  # voice.live_caption_every: your words so far, in grey; "heard" replaces them
+            getattr(self.ui, "hearing", self.ui.heard)(str(event["hearing"]))
         elif "wake" in event:
             self.session = True
             self.ui.show()

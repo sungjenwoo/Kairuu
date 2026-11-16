@@ -577,3 +577,86 @@ heard are words it is saying) is left out, so it never takes its own voice as an
 "hold on", "Kairu, what time is it", any two or more words Whisper is sure of), Kairu stops talking at once; the answer stays
 in the bar. "wait" and "hold on" only stop it; an order goes on as an order. "Kairu, stop" is still the emergency stop.
 Laptop speakers close to the mic can still fool the echo rule: if Kairu stops itself, use headphones or set it back to false.
+
+## Live words in the bar, as you speak (15 Nov 2026)
+
+Your GO of 15 Nov 2026: "like Google: while we speak, the words appear", every 0.20 seconds.
+
+**`voice.live_caption_every: 0.20`** (seconds; 0 or left out: off; 0.1 to 2; Whisper engines only, Vosk always showed its
+own). While you are still speaking, Whisper hears what you have said so far five times a second, and the bar's words line
+shows it in grey with "…" ("open", "open note", "open notepad …"). When you stop, Whisper hears the whole sentence once more
+and its words replace the grey ones in white; only that whole sentence is ever an order, a stop or a wake.
+
+- The same rules as the white words: outside a session nothing shows until Whisper is sure you began with "Kairu"; a spoken
+  yes or PIN never shows; Kairu's own voice (barge-in) never shows; nothing is written, kept or sent.
+- Never piled up: if Whisper is still busy with the last look (a big model on a laptop CPU), the next one waits, so the
+  bar shows the words as fast as your PC can and is never behind. A whole sentence always goes before a live look.
+- It costs CPU while you speak (none in silence: the speech gate still keeps Whisper idle). On `whisper-small.en` it keeps
+  up; with large-v3-turbo the grey words come less often than five times a second. If the PC feels slow while you talk, set
+  0.5 or 1.
+
+```
+notepad config.yaml               # under voice:   live_caption_every: 0.20
+py -3.12 -m kairu guardian quit; py -3.12 -m kairu guardian run
+```
+
+**Quick orders** (your "it must work fast", 15 Nov 2026; needs live words on). Before, "Kairu, open Edge" waited for a 0.6 s
+pause, then Whisper heard the whole sentence again (often behind a live look): 3-5 s before Edge came. Now, once you have
+been quiet for 0.2 s, Whisper takes one closing look at everything you said. If it is a short, harmless order and Whisper
+is sure, it goes at once:
+
+- open (or launch, start) an app, by one or two words: "open Edge", "open Microsoft Edge"
+- the volume or brightness: "set the volume to 30", "volume up", "brightness 40", "mute"
+- "what's open"
+
+That closing look is then used as the whole sentence (same sound), so Whisper never hears it twice and the order never
+runs twice. If you said more after a short pause ("open Edge … and close Notepad"), Edge opens and only "close Notepad" is
+sent. Everything else (close, delete, files, typing, search, restart, anything with a card) still waits for the whole
+sentence, and Guardian decides every step as always. A short pause in the middle ("open Google … Chrome") can start the
+first part: say app names in one go.
+
+What is left after this is Guardian starting the action (about half a second) and the app's own start. For Edge, turn on
+**Startup boost** (Edge: `edge://settings/system`): Edge stays ready in the background and opens almost at once.
+
+## Fast orders: Vosk beside Whisper (15 Nov 2026)
+
+Your laptop test of 15 Nov: still too slow ("in Claude's mic it works within 0.5 s"). The reason: Whisper always works on a
+30-second window, so each look costs about a second on a laptop CPU, however short the order; the live looks and the
+closing look queued behind each other. Claude's mic hears in the cloud; Kairu's hearing stays on your PC, so instead:
+
+**`voice.fast_orders: true`**: the small Vosk model (voice.model, 40 MB, `kairu voice setup` downloads it) hears beside
+Whisper, as the sound comes, for almost no CPU.
+
+- The grey live words come from Vosk, word by word, as you speak.
+- A second Vosk recognizer knows only "Kairu", the quick order words, about 45 app names and numbers (anything else is
+  "[unk]"). 0.2 s after you stop, its words are read in a few milliseconds: if every word is a quick-order word, Vosk is
+  sure of each, and it began with "Kairu" (or you are in a session), the order goes at once. "Kairu, open Edge" should start
+  about 0.3 s after you stop speaking, then Guardian and Edge's own start.
+- Whisper takes no live looks any more: it hears only the whole sentence, for every other order and to put right what Vosk
+  heard. The quick order is never sent twice.
+- App names Vosk does not know (not in its list) still work: they wait for Whisper, as before.
+- Indian English: `model: small-en-in` under voice: may hear you better; `kairu voice setup` then downloads that one.
+
+## Only your voice (15 Nov 2026)
+
+The last item of the Tenmin voice list. **`voice.only_my_voice: true`**, after `kairu voice enroll`:
+
+```
+py -3.12 -m kairu voice setup     # also downloads vosk-model-spk-0.4 (14 MB), SHA-256 checked
+py -3.12 -m kairu voice enroll    # switch the bar's mic off first; say the 5 sentences it shows
+notepad config.yaml               # under voice:   only_my_voice: true
+py -3.12 -m kairu guardian quit; py -3.12 -m kairu guardian run
+```
+
+- `kairu voice enroll` keeps only a voice print: the average of 128 numbers per sentence, from Vosk's speaker model, in
+  data/voice/my-voice.json. No sound, no words. It prints how close each sentence was (Kairu takes 0.50 or more as you).
+  `kairu voice enroll --forget` deletes it.
+- Then every utterance's voice print is compared with yours. Not yours: never an order, a wake or an answer; the bar says
+  "That didn't sound like your voice". Too short to tell (under about 0.6 s of voice): treated as not yours, "say it a
+  little longer". "Kairu, stop" works from anyone, always.
+- It fails closed: with only_my_voice on but no voice print or models, the mic does not switch on and the bar says why.
+- Honest limit: a voice print is not a password. A recording of you, or someone with a very similar voice, can pass; High
+  steps still need your typed "yes" and PIN. If it often says "not your voice" to you, run `kairu voice enroll` again in
+  your usual room, or tell me and the 0.50 line can be lowered.
+- The speaker model's SHA-256 is pinned from a Hugging Face copy (alphacephei publishes no hashes); setup downloads only
+  from alphacephei.com and refuses the file unless it is that same file.

@@ -51,6 +51,7 @@ def run(cfg, seconds: float = 15, say=print, clock=time.monotonic) -> int:
         return 1
     say("Loading Whisper ...")
     hear = kw.transcriber(place)
+    kw.warm(hear)  # the times below are what each sentence really takes, not Whisper setting itself up
     gate = kw.SpeechGate()
     try:
         mic = microphone.open_mic()
