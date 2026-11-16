@@ -78,6 +78,8 @@ Clones (TEAM.md): Main Kairu splits a project across Kairus on your team's lapto
   kairu team split "BRIEF" --hours 6   Main Kairu splits the project into tasks for the Clones
   kairu team start [N] | show [N]   run it, and the team board: progress, each Clone's last words, slipping tasks
 
+  kairu doctor                     Guardian's state, Kairu's memory use per program and the PC's free memory (read only)
+
 Requests, approvals, actions, resume, the PIN and re-anchoring go to the Guardian program over its
 private channel (kairu/client.py); if it is not running, they are refused. Guardian starts every
 action itself and holds Ctrl+Alt+K. `kairu stop` needs only the database, so it works without Guardian.
@@ -219,6 +221,7 @@ def _parser() -> argparse.ArgumentParser:
     from kairu.shadow import commands as shadow_commands  # argparse only: nothing of the Link or its crypto is loaded
     shadow_commands.add_parsers(commands)
     from kairu.team import commands as team_commands  # argparse only
+    commands.add_parser("doctor", help="Guardian's state, Kairu's memory use and the PC's free memory (read only)")
     team_commands.add_parsers(commands)
     workspace = commands.add_parser("workspace", help="the Kairu workspace: projects and missions in one window (WORKSPACE.md)")
     workspace.add_argument("workspace_command", nargs="?", default="start", choices=("start", "quit", "status"))
@@ -1900,6 +1903,12 @@ def _shadow(args, cfg) -> int:
     return commands.shadow(args, cfg)
 
 
+def _doctor(args, cfg) -> int:
+    from kairu.doctor import report
+    print("\n".join(report(cfg)))
+    return 0
+
+
 def _team(args, cfg) -> int:
     from kairu.team import commands
     return commands.team(args, cfg)
@@ -1914,4 +1923,4 @@ COMMANDS = {"guardian": _guardian, "status": _status, "resume": _resume, "pin": 
             "audit": _audit, "demo": _demo, "hotkey": _hotkey, "alerts": _alerts, "protect": _protect,
             "deadline": _deadline, "device": _device, "link": _link, "mission-mode": _mission_mode,
             "ask": _ask, "usage": _usage, "provider": _provider, "mission": _mission, "bar": _bar, "voice": _voice, "workspace": _workspace, "phone": _phone,
-            "shadow": _shadow, "pack": _pack, "team": _team}
+            "shadow": _shadow, "pack": _pack, "team": _team, "doctor": _doctor}

@@ -20,7 +20,7 @@ MOST_STEPS = 8
 LONGEST_DETAIL = 200
 PLANNABLE = ("files.find", "files.move", "files.rename", "files.delete", "files.write", "files.open", "files.show", "web.open",
              "web.search", "apps.open", "apps.close", "apps.arrange", "apps.list_open", "system.volume", "system.brightness", "system.status", "system.lock", "task.wait",
-             "screen.type", "screen.press", "screen.click", "screen.read")
+             "screen.type", "screen.press", "screen.click", "screen.read", "terminal.run")
 DETAILS = {  # each skill's details, as its executor in kairu/executors.py takes them (a test checks they agree)
     "files.find": ("what", "when"), "files.move": ("name", "to"), "files.rename": ("old", "new"), "files.delete": ("name",),
     "files.write": ("name", "text"), "files.open": ("name",), "files.show": ("name",),
@@ -29,10 +29,11 @@ DETAILS = {  # each skill's details, as its executor in kairu/executors.py takes
     "task.wait": ("seconds",),
     "screen.type": ("app", "text", "field", "enter"), "screen.press": ("app", "keys"), "screen.click": ("app", "target"),
     "screen.read": ("app",),
+    "terminal.run": ("command", "folder"),
 }
 OPTIONAL = {"files.find": {"when": "", "what": ""}, "files.write": {"text": ""},
             "screen.type": {"app": "", "field": "", "enter": "no"}, "screen.press": {"app": ""}, "screen.click": {"app": ""},
-            "screen.read": {"app": ""}}
+            "screen.read": {"app": ""}, "terminal.run": {"folder": ""}}
 WHAT = {
     "files.find": ("list files in the work folder by name (never opening them)",
                    'what: words in the name, a kind such as "pdfs" or "images", or a pattern such as "*.pdf"; '
@@ -62,6 +63,9 @@ WHAT = {
     "screen.press": ("press keys in an app", 'app; keys: such as "tab", "ctrl+t", "alt+left", "pagedown" or "enter"'),
     "screen.click": ("click a button, link or tab by the name shown on it", "app; target: the name on it"),
     "screen.read": ("say which buttons, links and boxes an app's window shows", "app"),
+    "terminal.run": ("run one command with no shell in the work folder or Kairu's folder (PC5); read-only ones such as git status "
+                     "run at once, others ask the owner first",
+                     'command: such as "git status" or "python -m pytest -q"; folder: "", a folder in the work folder, or "kairu"'),
 }
 EXAMPLE = ('Order: put all the pdfs in Kairu-files into a folder called pdfs\n'
            '{"steps": [{"action": "files.find", "details": {"what": "*.pdf", "when": ""}}, '

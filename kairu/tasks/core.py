@@ -35,6 +35,7 @@ from kairu.tasks import plan as planner
 from kairu.tasks import screen
 from kairu.tasks import skills as skill_list
 from kairu.tasks import terminal
+from kairu.tasks.journal import PlanJournal, cut_off_note
 from kairu.tasks import web
 from kairu.tasks.store import TaskStore
 
@@ -42,6 +43,8 @@ STEP_SECONDS = 30
 ANSWER_SECONDS = 150  # a question: the search, the reads and the AI, providers switching included
 POLL_SECONDS = 0.05
 CANT = "I can't do that yet."
+GO_ON = re.compile(r"(?:kairu,? )?(?:go on|carry on|continue|resume|finish)(?: with)? (?:the |my |that )?(?:last )?plan", re.I)
+FORGET_PLAN = re.compile(r"(?:kairu,? )?(?:forget|cancel|drop|clear) (?:the |my |that )?(?:last )?plan", re.I)
 NOT_RUNNING = "Guardian is not running."
 PERSONAL_SEARCH = "Not searched yet: "  # kairu/tasks/actions.py starts a personal search's refusal with this
 JOINS = re.compile(r"\s*(?:,|;|\band then\b|\bthen\b|\band\b)\s*", re.IGNORECASE)
@@ -56,7 +59,9 @@ A_PC_ORDER = re.compile(r"(?:open|close|quit|start|launch|run|stop|kill|tidy|cle
                         re.IGNORECASE)
 PLAN_WORDS = re.compile(r"\b(?:files?|folders?|pdfs?|docs?|documents?|images?|photos?|pictures?|screenshots?|videos?|songs?|music|"
                         r"spreadsheets?|slides?|txt|kairu-files|work folder|websites?|site|web|browser|google|youtube|github|"
-                        r"search|chrome|edge|tabs?|instagram|notepad)\b", re.IGNORECASE)
+                        r"search|chrome|edge|tabs?|instagram|notepad|"
+                        # PC6 ("do whatever I say"): orders about apps, windows, the volume and the screen, and git and tests (PC5)
+                        r"apps?|windows?|volume|sound|brightness|git|tests?|repo|repository)\b", re.IGNORECASE)
 NOT_FOR_A_PLAN = re.compile(r"[\\/:%$`&|<>]")  # a path, a variable or a command line is never sent to be planned
 BROWSERS = re.compile(r"(?:google )?chrome|(?:microsoft )?edge|(?:the |my )?(?:web )?browser", re.IGNORECASE)
 # The names the core checks with the work folder's fence before it asks Guardian anything, so a name outside it is refused at
@@ -320,6 +325,8 @@ class TaskCore:
         self.plan_approver = plan_approver or (lambda decision, text: self.approver(decision))
         self.skills, self.refused = skill_list.check(skill_list.SKILLS, policy.load(cfg.policy_path).rules)
         self.working_in: tuple[str, float] | None = None  # (the app the last order worked in, when): only a name, never a right
+        self.last_done = 0  # steps done by the last _run_steps
+        self._noted_cut_off = False  # PC7: a cut-off plan is mentioned once per bar
 
     def handle(self, order: str) -> str:
         """The one function for every way in: an order, and one short line back."""
@@ -329,6 +336,13 @@ class TaskCore:
             return NOT_RUNNING
         if state.get("mode") == "safe":
             return f"Safe Mode ({state.get('safe_reason')}): nothing runs until you resume with `kairu resume`."
+        journal = PlanJournal(self.cfg.data_dir)
+        if GO_ON.fullmatch(order.strip()):
+            return self._go_on(journal)
+        if FORGET_PLAN.fullmatch(order.strip()):
+            had = journal.read() is not None
+            journal.clear()
+            return "Forgotten: the rest of that plan won't run." if had else "There's no plan waiting."
         recent = self.working_in if self.working_in and time.monotonic() - self.working_in[1] < CONTINUE_SECONDS else None
         task = understand(order, self.skills, recent[0] if recent else None)
         if task.steps:
@@ -339,6 +353,14 @@ class TaskCore:
             worked_in = app_of(task.steps)
             if worked_in is not None:
                 self.working_in = (worked_in, time.monotonic())
+        waiting = journal.read()
+        if waiting is not None and not self._noted_cut_off:  # PC7: once, before the next order's own answer
+            self._noted_cut_off = True
+            answer = self._answer(task)
+            return f"{answer} ({cut_off_note(waiting)})" if answer else cut_off_note(waiting)
+        return self._answer(task)
+
+    def _answer(self, task: Task) -> str:
         if task.plan:
             return self._plan(task.plan)
         if task.says or not (task.steps or task.question):
@@ -381,27 +403,59 @@ class TaskCore:
         except channel.ChannelError:
             return True
 
-    def _run_steps(self, steps: tuple[Step, ...], ready: dict | None = None) -> str:
-        """ready: {step number: (job id, approval)} for steps already decided, as in a plan whose card you answered."""
-        said = []
+    def _run_steps(self, steps: tuple[Step, ...], ready: dict | None = None, journal: PlanJournal | None = None) -> str:
+        """ready: {step number: (job id, approval)} for steps already decided, as in a plan whose card you answered.
+        journal (PC7): a plan's journal, told each step that finishes; kept if the plan is cut off, deleted otherwise."""
+        said, self.last_done = [], 0
         self._tell({"kind": "steps", "steps": [{"action": step.action, "label": label(step), "files": files_of(step)}
                                                 for step in steps]})
         for number, step in enumerate(steps):
             left = len(steps) - number
             if number and self._stopped():
                 said.append(f"Stopped: the other {left} weren't done." if left > 1 else "Stopped: the last one wasn't done.")
+                if journal is not None:
+                    said.append('Say "go on with the plan" when you want the rest.')
+                    journal = None  # cut off: kept
                 break
             job, granted = (ready or {}).get(number, (None, None))
             self._tell({"kind": "step", "number": number + 1, "state": "running", "text": ""})
             done, text = self._run_step(step, job, granted)
             self._tell({"kind": "step", "number": number + 1, "state": "done" if done else "not done", "text": text})
             said.append(text)
+            if done:
+                self.last_done = number + 1
+                if journal is not None:
+                    journal.step_done(number + 1)
             if not done:
                 left -= 1
                 if left:
                     said.append(f"So I did not do the other {left}." if left > 1 else "So I did not do the next one.")
+                if journal is not None and self._stopped():  # Guardian ended, restarted or stopped mid-step: cut off, kept
+                    said.append('Say "go on with the plan" when Guardian is back.')
+                    journal = None
                 break
+        if journal is not None:
+            journal.clear()
         return " ".join(said)
+
+    def _go_on(self, journal: PlanJournal) -> str:
+        """PC7: "go on with the plan": the steps a cut-off plan didn't do, shown and decided again, as a new plan."""
+        data = journal.read()
+        if data is None:
+            return "There's no plan waiting."
+        usable = {skill.action for skill in self.skills}
+        steps = []
+        for item in data["steps"][data["done"]:]:
+            action, details = item.get("action"), item.get("details")
+            if action not in usable or action not in planner.PLANNABLE + terminal.COMMAND_ACTIONS or not isinstance(details, dict):
+                journal.clear()
+                return "That plan can't go on (one of its steps isn't a skill Kairu may plan now), so I forgot it."
+            steps.append(Step(action, {key: str(value) for key, value in details.items()}))
+        if not steps:
+            journal.clear()
+            return "That plan had nothing left to do."
+        journal.clear()  # the rest is a new plan now: shown, then run only after your yes
+        return self._run_plan(tuple(_terminal_checked(_screen_checked(_searched_privately(step))) for step in steps))
 
     def outside(self, step: Step) -> str:
         """Why this step names something outside the work folder ("" if it doesn't): the fence, here, before Guardian is asked.
@@ -476,7 +530,7 @@ class TaskCore:
         if not planned:
             return CANT
         steps = handled(tuple(Step(action, details) for action, details in planned))
-        return self._run_plan(tuple(_screen_checked(_searched_privately(step)) for step in steps))
+        return self._run_plan(tuple(_terminal_checked(_screen_checked(_searched_privately(step))) for step in steps))
 
     def _run_plan(self, steps: tuple[Step, ...]) -> str:
         """Guardian decides every step first; you see the plan; then it runs, with the High step's approval if it has one."""
@@ -513,7 +567,9 @@ class TaskCore:
         kept, why = self._keep_plan(steps, jobs, decisions[high[0]].request_id if high else "")
         if not kept:
             return f"Not done: the plan could not be kept in Guardian's log ({why.rstrip('.')}), so nothing ran."
-        return self._run_steps(steps, ready)
+        journal = PlanJournal(self.cfg.data_dir)
+        journal.start(steps, label)
+        return self._run_steps(steps, ready, journal)
 
     def _keep_plan(self, steps: tuple[Step, ...], jobs: list[str], request: str) -> tuple[bool, str]:
         """task.plan, through Guardian: the plan and how you approved it, in the audit log (as a hash) before any step runs."""

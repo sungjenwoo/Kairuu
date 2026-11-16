@@ -168,4 +168,9 @@ Clones (Main Kairu splits a project across Kairus on teammates' laptops; each Cl
   anything else High, admin rights and Windows security, boot, users, disks, services or HKLM Critical (terminal.admin, no
   executor). apps.install and apps.uninstall (winget) are High; a silent or hidden install is apps.install_hidden, Critical.
   What a command prints is data, shown to you only. The hands still never type into a terminal window.
+- Plans (PC6, PC7; BAR.md "Do whatever I say"): a plan is still shown first and runs only after "yes" (and the PIN for its one
+  High step); terminal.run in a plan keeps the command's own tier. data/plan-journal.json (kairu/tasks/journal.py) only records
+  a plan's steps and how many are done, on this PC only; "go on with the plan" runs the rest only as a new plan, shown and
+  decided again; a journal step that is not a skill plans may use is forgotten, never run. `kairu doctor` is an owner command,
+  read only.
 - Run the checks before pushing: `python tools/check_guardian.py` (Windows: `py -3.12 tools\check_guardian.py`).
