@@ -198,6 +198,11 @@ textarea.field { min-height: 90px; resize: vertical; }
 .team-mid { flex: 1; min-width: 0; }
 .team-mid .t { font-weight: 600; }
 .team-mid .last { font-size: 12px; color: var(--muted); margin-top: 3px; white-space: pre-wrap; word-break: break-word; }
+.team-bar.time { height: 4px; margin-top: 6px; }
+.team-bar.time .fill { background: var(--muted); }
+.team-bar.time.behind .fill { background: var(--red); }
+.team-feed .item { font-size: 13px; }
+.team-feed .who { font-weight: 600; margin-right: 6px; }
 .chip { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--raised); color: var(--muted); white-space: nowrap; }
 .chip.done { color: var(--text); }
 .chip.working { background: var(--amber-soft); color: var(--amber); }
@@ -830,12 +835,20 @@ textarea.field { min-height: 90px; resize: vertical; }
     team.append(me);
     for (const c of data.clones) {
       const t = el("div", "tile");
-      t.append(el("div", "name", c.name), el("div", "notes", "Share " + c.share + (c.share === 1 ? " (even)" : "")),
+      const load = data.project && (data.project.workload || []).find(w => w.clone === c.name);
+      t.append(el("div", "name", c.name), el("div", "notes", "Share " + c.share + (c.share === 1 ? " (even)" : "") + (c.skills ? " · " + c.skills : "")),
                el("div", "meta" + (c.quiet ? " warn" : ""), c.seen ? "heard from " + ago(c.seen) : "not heard from yet"));
+      if (load) t.append(el("div", "meta" + (load.slipping ? " warn" : ""), load.done + "/" + load.tasks + " tasks · ~" + load.minutes_left + " min left" + (load.working_on ? " · on task " + load.working_on : "")));
       team.append(t);
     }
     view.append(team);
-    if (!data.clones.length) view.append(el("div", "section-h", " "), el("div", "note", "No Clones yet. On the other laptop run kairu device pair; here run kairu team add NAME \"OFFER\" CODE (yes and your PIN)."));
+    if (!data.clones.length && (data.inbox || []).length) {  // a Clone's laptop: Main Kairu's notes to it
+      view.append(el("div", "section-h", "From Main Kairu"));
+      const inbox = el("div", "list team-feed");
+      for (const n of data.inbox.slice().reverse()) { const row = el("div", "item"); row.append(el("span", "when", clock(n.time)), el("span", "", " " + n.words)); inbox.append(row); }
+      view.append(inbox, el("p", "muted", "Tell Main Kairu's board something with kairu team say \"WORDS\"."));
+    }
+    if (!data.clones.length) view.append(el("div", "section-h", " "), el("div", "note", "No Clones yet. On the other laptop run kairu team join NAME; here run the kairu team add line it shows (yes and your PIN)."));
     const p = data.project;
     if (!p) {
       view.append(el("div", "section-h", "Projects"), el("div", "note", "No project yet. Split one with kairu team split \"the project brief\" --hours 6, then kairu team start."));
@@ -850,7 +863,14 @@ textarea.field { min-height: 90px; resize: vertical; }
                  el("span", "", "state: " + p.state),
                  el("span", p.at_risk ? "risk-text" : "", p.deadline ? "deadline " + clock(p.deadline) + (p.at_risk ? " (at risk: expected " + clock(p.projected_end) + ")" : " (on track)") : "no deadline"));
     if (p.slipping) facts.append(el("span", "risk-text", p.slipping + " slipping"));
-    head.append(bar, facts);
+    head.append(bar);
+    if (p.time_used !== null && p.time_used !== undefined) {  // the deadline bar: time used under work done
+      const behind = p.state !== "done" && p.time_used > p.progress + 10;
+      const tbar = el("div", "team-bar time" + (behind ? " behind" : "")); const tfill = el("div", "fill"); tfill.style.width = p.time_used + "%"; tbar.append(tfill);
+      head.append(tbar);
+      facts.append(el("span", behind ? "risk-text" : "", "time used " + p.time_used + "%" + (behind ? " (behind)" : "")));
+    }
+    head.append(facts);
     view.append(head);
     const list = el("div", "list");
     const marks = { done: "✓", working: "▶", waiting: "·", blocked: "!" };
@@ -861,18 +881,29 @@ textarea.field { min-height: 90px; resize: vertical; }
       const mid = el("div", "team-mid");
       mid.append(el("div", "t", t.number + ". " + t.title), el("div", "muted", t.clone + " · " + t.step + "/" + t.orders.length + " orders · done when: " + t.done_check));
       if (t.last) mid.append(el("div", "last", t.last));
+      if (t.silent) mid.append(el("div", "last risk-text", "No word from " + t.clone + " for a while."));
       const right = el("span", "when", t.slipping ? "slipping" : (t.state === "done" ? "done" : "due " + clock(t.planned_end)));
       if (t.slipping) right.classList.add("risk-text");
       row.append(left, mid, right);
       list.append(row);
     }
     view.append(list);
+    if ((p.feed || []).length) {  // Main Kairu's notes and what the Clones said: text only
+      view.append(el("div", "section-h", "Team feed"));
+      const feed = el("div", "list team-feed");
+      for (const f of p.feed.slice(-12).reverse()) {
+        const row = el("div", "item");
+        row.append(el("span", "when", clock(f.time)), el("span", "who", " " + f.who + (f.whom ? " → " + f.whom : "")), el("span", "", f.words));
+        feed.append(row);
+      }
+      view.append(feed);
+    }
     if (data.projects.length > 1) {
       const others = el("div", "actions");
       for (const q of data.projects.slice(0, 6)) { const b = el("button", "btn" + (q.number === p.number ? " primary" : ""), q.number + ". " + q.name); b.addEventListener("click", () => { state.teamProject = q.number; renderClones(); }); others.append(b); }
       view.append(el("div", "section-h", "Other projects"), others);
     }
-    view.append(el("p", "muted", "Start or go on with kairu team start " + p.number + ". kairu stop ends it with everything else. High steps wait on each Clone for that laptop's PIN."));
+    view.append(el("p", "muted", "Start or go on with kairu team start " + p.number + " (or say \"start the project\"); ask \"how's the project going?\" any time. kairu stop ends it with everything else. High steps wait on each Clone for that laptop's PIN."));
     teamTimer();
   }
   function clock(t) { const d = new Date(t * 1000); return d.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); }

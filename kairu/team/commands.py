@@ -9,6 +9,14 @@
   kairu team show [PROJECT]                                  the team board: every task, its Clone, progress, slipping
   kairu team start [PROJECT]                                 run it: the Clones get their orders, each decided by its own
                                                              Guardian; `kairu stop` ends it with everything else
+  kairu team set NAME [--share 2] [--skills "research, writing"]   change a Clone's share or skills
+  kairu team move PROJECT TASK NAME                          give a task that hasn't started to another Clone
+
+On a Clone's laptop:
+  kairu team join NAME                                       pair this laptop with Main Kairu (`kairu device pair` with the
+                                                             exact line to type on Main Kairu)
+  kairu team inbox                                           Main Kairu's notes to this laptop
+  kairu team say "WORDS"                                     tell Main Kairu's board something ("logo is ready")
 """
 
 import secrets
@@ -25,6 +33,7 @@ def add_parsers(commands) -> None:
     add.add_argument("offer", help="the kairu-pair:1:... text its laptop shows")
     add.add_argument("code", help="the 6-digit code its laptop shows")
     add.add_argument("--share", type=float, default=1.0, help="how much of a project it takes (1 even, 2 twice as much)")
+    add.add_argument("--skills", default="", help='what its person is good at, such as "research, writing"')
     team.add_parser("list", help="your Clones")
     team.add_parser("remove", help="forget a Clone").add_argument("name")
     split = team.add_parser("split", help="Main Kairu splits a project into tasks for your Clones")
@@ -34,6 +43,18 @@ def add_parsers(commands) -> None:
     split.add_argument("--hours", type=float, default=0, help="or: due this many hours from now")
     team.add_parser("show", help="the team board").add_argument("project", type=int, nargs="?")
     team.add_parser("start", help="run a project: each Clone gets its orders").add_argument("project", type=int, nargs="?")
+    change = team.add_parser("set", help="change a Clone's share or skills")
+    change.add_argument("name")
+    change.add_argument("--share", type=float, default=0, help="1 is an even share, 2 twice as much")
+    change.add_argument("--skills", default=None, help='such as "research, writing" ("" clears them)')
+    move = team.add_parser("move", help="give a task that hasn't started to another Clone")
+    move.add_argument("project", type=int)
+    move.add_argument("task", type=int)
+    move.add_argument("name", help="the Clone it goes to")
+    join = team.add_parser("join", help="on a Clone's laptop: pair it with Main Kairu")
+    join.add_argument("name", help="this laptop's name on the team, such as Ravi-laptop")
+    team.add_parser("inbox", help="on a Clone's laptop: Main Kairu's notes")
+    team.add_parser("say", help="on a Clone's laptop: tell Main Kairu's board something").add_argument("words")
 
 
 def _deadline(args) -> float:
@@ -50,17 +71,20 @@ def team(args, cfg) -> int:
     from kairu.team.store import TeamStore
     which = args.team_command
     if which == "add":
-        problem = _act(cfg, "team.add", {"name": args.name, "offer": args.offer, "code": args.code, "share": args.share},
-                       high=True, seconds=120)
+        details = {"name": args.name, "offer": args.offer, "code": args.code, "share": args.share}
+        if args.skills:
+            details["skills"] = args.skills
+        problem = _act(cfg, "team.add", details, high=True, seconds=120)
         print(problem or f"{args.name} is now a Clone. Split a project with `kairu team split \"...\"`.")
         return 1 if problem else 0
     if which == "list":
         clones = TeamStore(cfg.data_dir).clones()
         for clone in clones:
             seen = datetime.fromtimestamp(clone["seen"]).strftime("%d %b %H:%M") if clone["seen"] else "not yet"
-            print(f"{clone['name']}  share {clone['share']:g}  heard from: {seen}")
+            skills = f"  skills: {clone['skills']}" if clone.get("skills") else ""
+            print(f"{clone['name']}  share {clone['share']:g}  heard from: {seen}{skills}")
         if not clones:
-            print("No Clones yet. On the other laptop: `kairu device pair`; here: `kairu team add NAME \"OFFER\" CODE`.")
+            print("No Clones yet. On the other laptop: `kairu team join NAME`; here: the `kairu team add` line it shows.")
         return 0
     if which == "remove":
         problem = _act(cfg, "team.remove", {"name": args.name})
@@ -97,4 +121,79 @@ def team(args, cfg) -> int:
             return 1
         print(f"Project {number} started. Watch it with `kairu team show` or on the workspace's Clones page.")
         return 0
+    if which == "set":
+        details = {"name": args.name}
+        if args.share:
+            details["share"] = args.share
+        if args.skills is not None:
+            details["skills"] = args.skills
+        if len(details) == 1:
+            print("Say what to change: --share or --skills.")
+            return 2
+        problem = _act(cfg, "team.set", details)
+        print(problem or f"{args.name} changed.")
+        return 1 if problem else 0
+    if which == "move":
+        problem = _act(cfg, "team.move", {"project": args.project, "task": args.task, "clone": args.name})
+        print(problem or f"Task {args.task} of project {args.project} is now {args.name}'s.")
+        return 1 if problem else 0
+    if which == "join":
+        return join(cfg, args.name)
+    if which == "inbox":
+        from kairu.team.inbox import read
+        notes = read(cfg.data_dir)
+        for note in notes:
+            print(f"{datetime.fromtimestamp(note['time']).strftime('%d %b %H:%M')}  Main Kairu: {note['words']}")
+        if not notes:
+            print("No notes from Main Kairu yet. They come with its orders when a project runs.")
+        return 0
+    if which == "say":
+        return say(cfg, args.words)
     return 2
+
+
+MAIN_NAME = "Main Kairu"
+
+
+def join(cfg, name: str) -> int:
+    """On a Clone's laptop: `kairu device pair`, with the exact line for the manager to type on Main Kairu."""
+    from kairu.cli import _device_pair
+    from kairu.team.store import TeamError, clean_name
+    try:
+        name = clean_name(name)
+    except TeamError as why:
+        print(why)
+        return 2
+    if not cfg.link_enabled:
+        print("First set link.enabled: true in this laptop's config.yaml and restart Guardian: a Clone gets its orders "
+              "through Kairu Link.")
+        return 1
+    print(f"This laptop becomes a Clone called {name}. Main Kairu will be a paired device here, like a phone: every "
+          "order it sends is a request this laptop's own Guardian decides, and High steps still need \"yes\" and YOUR PIN "
+          "typed here.")
+    return _device_pair(cfg, team_name=name)
+
+
+def say(cfg, words: str) -> int:
+    """On a Clone's laptop: words for Main Kairu's team board, sent with Guardian's own link.send to the paired Main Kairu.
+    On Main Kairu they are shown on the board only, never an order and never passed to another Clone."""
+    from kairu import channel
+    from kairu.client import GuardianClient
+    from kairu.guardian import Action, Refused
+    from kairu.link import store as link_store
+    from kairu.team.conduct import SAY
+    words = " ".join(str(words).split())[:400]
+    if not words:
+        print("Say something: kairu team say \"the logo is ready\".")
+        return 2
+    main = [device for device in link_store.paired(cfg.data_dir) if device.name == MAIN_NAME]
+    if not main:
+        print("This laptop isn't a Clone yet: `kairu team join NAME` first.")
+        return 1
+    try:
+        GuardianClient(cfg).run(Action("link.send", {"device": main[-1].id, "type": "report", "text": f"{SAY} {words}"}))
+    except (Refused, channel.ChannelError) as why:
+        print(f"Not sent: {why}")
+        return 1
+    print("Sent to Main Kairu's board.")
+    return 0

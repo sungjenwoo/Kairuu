@@ -6,16 +6,24 @@ Guardian decides, step by step, with "yes" and that laptop's PIN for anything Hi
 Clone and can't send one.
 
 The crypto and the relay calls are kairu/link/testclient.py's (standard library only), so the `kairu` command and the
-Guardian program never load PyNaCl. Its keys are in data/team/<name>.json, readable by you only.
+Guardian program never load PyNaCl. Its keys are in data/team/<name>.json, sealed for your Windows account with DPAPI
+(kairu/protect/sealed.py, its own purpose), like the Link's own keys; on Linux, readable by you only. A file from before
+the seal is read once and written back sealed.
 """
 
+import base64
+import hashlib
 import json
+import os
 import re
 import time
 import urllib.request
 from pathlib import Path
 
 from kairu.link import testclient
+from kairu.protect import sealed
+
+SEAL_PURPOSE = b"Kairu team keys v1"  # mixed into the seal, so these keys can't be read as any other sealed file
 
 ORDER = "task.order"
 TAG = re.compile(r"\[K(\d{1,6})\.(\d{1,2})\.(\d{1,2})(?: (finished))?\] ?")
@@ -26,14 +34,53 @@ def key_file(data_dir, name: str) -> Path:
     return Path(data_dir) / "team" / f"{slug}.json"
 
 
+NOTE = "\nNOTE "  # Main Kairu's note, after the order (kairu/tasks/remote.py takes it off before the task core sees the order)
+LONGEST_NOTE = 600
+
+
+def with_note(order: str, note: str) -> str:
+    note = " ".join(str(note or "").split())[:LONGEST_NOTE]
+    return f"{order}{NOTE}{note}" if note else order
+
+
 def tag(project: int, task: int, step: int) -> str:
     return f"[K{project}.{task}.{step}]"
+
+
+class SealedPhone(testclient.Phone):
+    """testclient.Phone with its state sealed on disk (Main Kairu's keys towards one Clone)."""
+
+    def __init__(self, path):  # testclient.Phone.__init__'s work, with the state read sealed
+        self.path = Path(path)
+        state, plain = None, False
+        if self.path.exists():
+            try:
+                state = sealed.read(self.path, SEAL_PURPOSE)
+            except sealed.SealBroken:
+                state = None
+            if state is None:  # a file from before the seal: plain JSON, readable by you only
+                try:
+                    state = json.loads(self.path.read_text(encoding="utf-8"))
+                except (OSError, ValueError, UnicodeDecodeError):
+                    raise RuntimeError(f"Main Kairu's keys for this Clone ({self.path.name}) can't be read") from None
+                plain = True
+        self.state = state if isinstance(state, dict) else {}
+        if "sign_seed" not in self.state:
+            self.state.update(sign_seed=testclient._b64(os.urandom(32)), box_private=testclient._b64(os.urandom(32)), seen={})
+        self.seed, self.box_private = base64.b64decode(self.state["sign_seed"]), base64.b64decode(self.state["box_private"])
+        self.sign_public, self.box_public = testclient.ed25519_public(self.seed), testclient.x25519_public(self.box_private)
+        self.id = "dev-" + hashlib.sha256(self.sign_public).hexdigest()[:16]
+        if plain:
+            self.save()
+
+    def save(self) -> None:
+        sealed.write(self.path, self.state, SEAL_PURPOSE)
 
 
 class Peer:
     def __init__(self, data_dir, name: str):
         self.name = name
-        self.phone = testclient.Phone(key_file(data_dir, name))
+        self.phone = SealedPhone(key_file(data_dir, name))
 
     @property
     def device(self) -> str:
@@ -45,9 +92,11 @@ class Peer:
         except SystemExit as why:  # testclient's command-line way of saying no
             raise RuntimeError(str(why)) from None
 
-    def send_order(self, project: int, task: int, step: int, order: str) -> None:
-        """One order of one task, as a D4 mission (it may wait in the Gate while the Clone's PC is off)."""
-        body = json.dumps({"action": ORDER, "details": {"order": f"{tag(project, task, step)} {order}"}}, separators=(",", ":"))
+    def send_order(self, project: int, task: int, step: int, order: str, note: str = "") -> None:
+        """One order of one task, as a D4 mission (it may wait in the Gate while the Clone's PC is off). Main Kairu's own
+        note, if any, rides on it after a NOTE line: the Clone keeps it in its team inbox; its task core never sees it."""
+        body = json.dumps({"action": ORDER, "details": {"order": with_note(f"{tag(project, task, step)} {order}", note)}},
+                          separators=(",", ":"))
         self.phone.send("mission", body, "Low")
 
     def news(self, since: int) -> tuple[list[dict], int]:

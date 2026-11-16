@@ -5,6 +5,14 @@
     team.split   (Low)     the brain splits a project brief into tasks for the Clones (a public brief only, as brain.plan)
     team.run     (Medium)  run a project: send each Clone its next order, read what each Clone says, hand work on when the
                            tasks it waited for are done; ends when every task is done or nothing more can go on
+    team.set     (Medium)  change a Clone's share or skills (words for the next split)
+    team.move    (Medium)  give a task that hasn't started to another Clone
+    team.status  (Low)     "how's the project going?": the board in two short sentences and one question, by rules
+
+Main Kairu's own notes to a Clone (a welcome, a hand-off, a heads-up that its task is slipping) ride on that Clone's next
+order, after a "NOTE " line (kairu/tasks/remote.py keeps them in the Clone's team inbox with team.note). They are built only
+from Main Kairu's own data: the project's name, the task titles of the split you saw, the Clones' names and times; never a
+Clone's words. What a Clone says with `kairu team say` goes on the manager's board only.
 
 None of them approves anything on a Clone: an order is a request there, decided by that Clone's own Guardian. A Clone's
 words are data, kept in data/team.db for the team board, never handed to Guardian, a brain or another Clone.
@@ -14,8 +22,11 @@ import sys
 import time
 
 from kairu.team import peer as peers
-from kairu.team.split import NoSplit, instructions, parse
+from kairu.team.split import NoSplit, instructions, load, parse
 from kairu.team.store import BLOCKED, DONE, SENT, WAITING, TeamError, TeamStore, clean_name
+
+MAIN = "Main Kairu"
+SAY = "[Ksay]"  # what a Clone's person said with `kairu team say`: data for the board, never moves a task
 
 POLL_SECONDS = 3.0
 MOST_HOURS = 12  # a run ends by itself after this; start it again to go on
@@ -28,15 +39,18 @@ def _say(text: str) -> None:
 
 # --- team.add / team.remove ---------------------------------------------------------------------------
 
-def add(data_dir: str, relay: str, name: str, offer: str, code: str, share: float = 1.0) -> None:
+def add(data_dir: str, relay: str, name: str, offer: str, code: str, share: float = 1.0, skills: str = "") -> None:
     store = TeamStore(data_dir)
     try:
         name = clean_name(name)
         if store.clone(name):
             raise TeamError(f"there is already a Clone called {name}")
+        from kairu.team.store import check_share, clean_skills
+        check_share(float(share or 1))
+        clean_skills(skills)
         peer = peers.Peer(data_dir, name)
         peer.pair(offer.strip(), code.strip())
-        store.add_clone(name, peer.device, float(share or 1))
+        store.add_clone(name, peer.device, float(share or 1), skills)
     except (TeamError, RuntimeError, ValueError, OSError) as why:
         _say(f"{name!r} was not added: {why}")
         raise SystemExit(1)
@@ -53,6 +67,67 @@ def remove(data_dir: str, name: str) -> None:
     _say(f"{clone['name']} was removed; unpair Main Kairu on that laptop too (`kairu device remove` there)")
 
 
+def set_clone(data_dir: str, name: str, share: float = 0, skills: str | None = None) -> None:
+    """team.set: a Clone's share (0 leaves it) or skills (None leaves them; "" clears them)."""
+    try:
+        TeamStore(data_dir).set_clone(name, share if share else None, skills)
+    except TeamError as why:
+        _say(str(why))
+        raise SystemExit(1)
+    _say(f"{name} changed")
+
+
+def move(data_dir: str, project: float, task: float, clone: str) -> None:
+    """team.move: a task that hasn't started yet goes to another of your Clones. A task already sent stays where it is."""
+    store = TeamStore(data_dir)
+    number, which = int(project), int(task)
+    try:
+        info = store.project(number)
+        if info is None:
+            raise TeamError(f"there is no project {number}")
+        if info["state"] == "done":
+            raise TeamError(f"project {number} is already done")
+        found = next((t for t in store.tasks(number) if t["number"] == which), None)
+        if found is None:
+            raise TeamError(f"project {number} has no task {which}")
+        target = store.clone(clone)
+        if target is None:
+            raise TeamError(f"there is no Clone called {clone}")
+        if found["state"] not in (WAITING, BLOCKED) or (found["state"] == WAITING and found["step"]):
+            raise TeamError(f"task {which} has already started on {found['clone']}; it stays there")
+        store.set_task(number, which, clone=target["name"], last=f"Moved from {found['clone']} to {target['name']}.")
+        store.add_feed(number, MAIN, "", f"Task {which} '{found['title']}' moved from {found['clone']} to {target['name']}.")
+    except TeamError as why:
+        _say(str(why))
+        raise SystemExit(1)
+    _say(f"task {which} of project {number} is now {target['name']}'s")
+
+
+def busy_minutes(store: TeamStore, but: int | None = None) -> dict:
+    """Minutes of work each Clone still has in projects that aren't done (for the split's workload)."""
+    busy: dict = {}
+    for project in store.projects():
+        if project["number"] == but or project["state"] in ("done", "stopped"):
+            continue
+        for task in store.tasks(project["number"]):
+            if task["state"] != DONE:
+                left = task["minutes"] * (1 - task["step"] / max(len(task["orders"]), 1))
+                busy[task["clone"]] = busy.get(task["clone"], 0) + left
+    return busy
+
+
+def load_lines(tasks: list[dict], clones: list[dict]) -> list[str]:
+    out = []
+    for row in load(tasks, clones):
+        if not row["tasks"]:
+            out.append(f"  {row['clone']}: no task this time")
+            continue
+        heavy = "  (more than its share: `kairu team move` can give a task to someone else)" if row["over"] else ""
+        out.append(f"  {row['clone']}: {row['tasks']} task{'s' if row['tasks'] != 1 else ''}, "
+                   f"{row['minutes']:g} min{heavy}")
+    return out
+
+
 # --- team.split ------------------------------------------------------------------------------------
 
 def split(data_dir: str, brief: str, name: str, deadline: float, ask: str, source: str, brain: dict | None = None) -> None:
@@ -66,7 +141,7 @@ def split(data_dir: str, brief: str, name: str, deadline: float, ask: str, sourc
     if not clones:
         return _keep(data_dir, ask, source, Result(NOT_SENT, "L3", "No Clones yet: add one with `kairu team add` first."))
     minutes = (deadline - time.time()) / 60 if deadline and deadline > time.time() else None
-    result = Gateway(data_dir, brain).plan(brief, source, instructions(clones, minutes), longest=4000)
+    result = Gateway(data_dir, brain).plan(brief, source, instructions(clones, minutes, busy_minutes(store)), longest=4000)
     if result.status != ANSWERED:
         return _keep(data_dir, ask, source, result)
     try:
@@ -76,8 +151,12 @@ def split(data_dir: str, brief: str, name: str, deadline: float, ask: str, sourc
                                                                      "or say the project more simply.", result.provider))
     number = store.add_project(name or brief[:40], brief, deadline or None, tasks)
     lines = [f"Project {number} planned: {len(tasks)} tasks for {len({task['clone'] for task in tasks})} Clones."]
-    lines += [f"{index}. {task['title']} → {task['clone']} ({task['minutes']:g} min)" for index, task in enumerate(tasks, 1)]
-    lines.append(f"Start it with `kairu team start {number}`.")
+    for index, task in enumerate(tasks, 1):
+        waits = f", after {', '.join(map(str, task['after']))}" if task["after"] else ""
+        lines.append(f"{index}. {task['title']} → {task['clone']} ({task['minutes']:g} min{waits}). Done when: {task['done']}")
+    lines.append("Work per Clone:")
+    lines += load_lines(tasks, clones)
+    lines.append(f"Check it with `kairu team show {number}`; start it with `kairu team start {number}` (or say \"start the project\").")
     _keep(data_dir, ask, source, Result(ANSWERED, "L3", "\n".join(lines), result.provider, seconds=time.time() - started))
 
 
@@ -119,17 +198,57 @@ class Runner:
         self.store.set_project(self.project, state="running", started=project["started"] or self.clock(), ended=None)
 
     def hand_out(self) -> None:
-        """Each Clone with nothing running gets the next order of its first task that is ready."""
+        """Each Clone with nothing running gets the next order of its first task that is ready, with Main Kairu's note."""
         tasks = self.store.tasks(self.project)
         busy = {task["clone"] for task in tasks if task["state"] == SENT}
         for task in ready(tasks):
             if task["clone"] in busy:
                 continue
             order = task["orders"][task["step"]]
-            self.peer(task["clone"]).send_order(self.project, task["number"], task["step"] + 1, order)
-            self.store.set_task(self.project, task["number"], state=SENT, sent=self.clock(),
+            note = self.note_for(task, tasks)
+            self.peer(task["clone"]).send_order(self.project, task["number"], task["step"] + 1, order, note)
+            if note:
+                self.store.add_feed(self.project, MAIN, task["clone"], note, self.clock())
+            self.store.set_task(self.project, task["number"], state=SENT, sent=self.clock(), note="",
                                 started=task["started"] or self.clock(), last=f"Sent: {order}")
             busy.add(task["clone"])
+
+    def note_for(self, task: dict, tasks: list[dict]) -> str:
+        """Main Kairu's note for this order, from its own data only: a welcome on a Clone's first order of the project, a
+        hand-off when the tasks this one waited for are done, and a heads-up kept from the slip watch."""
+        parts = []
+        project = self.store.project(self.project)
+        mine = [t for t in tasks if t["clone"] == task["clone"]]
+        if task["step"] == 0 and not any(t["started"] for t in mine):
+            due = f", due {_clock(project['deadline'])}" if project["deadline"] else ""
+            listed = "; ".join(f"{t['number']}. {t['title']}" for t in mine)
+            parts.append(f"Welcome to project {self.project} '{project['name']}'{due}. Your tasks: {listed}.")
+        if task["step"] == 0 and task["after"]:
+            by = {t["number"]: t for t in tasks}
+            done = ", ".join(f"task {n} '{by[n]['title']}' ({by[n]['clone']})" for n in task["after"] if n in by)
+            parts.append(f"Hand-off: {done} {'is' if len(task['after']) == 1 else 'are'} done, so your task "
+                         f"{task['number']} '{task['title']}' starts now.")
+        if task["note"]:
+            parts.append(task["note"])
+        return " ".join(parts)
+
+    def watch(self) -> None:
+        """The slip watch: the first time a task slips, the manager's feed says so and its Clone gets a heads-up with its
+        next order. Read from the board, so the manager and the Clone see the same thing."""
+        from kairu.team.board import board
+        view = board(self.data_dir, self.project, now=self.clock())["project"]
+        if not view:
+            return
+        tasks = {t["number"]: t for t in self.store.tasks(self.project)}
+        for shown in view["tasks"]:
+            task = tasks.get(shown["number"])
+            if not shown["slipping"] or task is None or task["warned"]:
+                continue
+            due = f" The deadline is {_clock(view['deadline'])}." if view["deadline"] else ""
+            self.store.set_task(self.project, task["number"], warned=1,
+                                note=f"Heads-up: task {task['number']} '{task['title']}' is behind its plan.{due}")
+            self.store.add_feed(self.project, MAIN, "", f"Task {task['number']} '{task['title']}' ({task['clone']}) is "
+                                                        f"slipping: planned to end {_clock(shown['planned_end'])}.", self.clock())
 
     def listen(self) -> None:
         for clone in self.store.clones():
@@ -147,6 +266,9 @@ class Runner:
                     self.take(clone["name"], message.get("body", ""))
 
     def take(self, clone: str, body: str) -> None:
+        if (body or "").startswith(SAY):  # the Clone's person, to the team: shown on the board, nothing more
+            self.store.add_feed(self.project, clone, "", body[len(SAY):].strip(), self.clock())
+            return
         tasks = {task["number"]: task for task in self.store.tasks(self.project)}
         ref, finished, words = peers.read_report(body)
         if ref is None or ref[0] != self.project:
@@ -176,6 +298,7 @@ class Runner:
         while self.clock() < until:
             self.hand_out()
             self.listen()
+            self.watch()
             tasks = self.store.tasks(self.project)
             if all(task["state"] == DONE for task in tasks):
                 self.store.set_project(self.project, state="done", ended=self.clock())
@@ -195,3 +318,45 @@ def run(data_dir: str, relay: str, project: float) -> None:
         _say(str(why))
         raise SystemExit(1)
     _say(f"project {int(project)}: {ended}")
+
+
+def _clock(moment) -> str:
+    return time.strftime("%H:%M", time.localtime(moment)) if moment else "?"
+
+
+# --- team.status: "how's the project going?" --------------------------------------------------------------
+
+def summary(view: dict) -> str:
+    """The board in Tenmin's way, by rules: the answer first and short, then exactly one question."""
+    project = view.get("project")
+    if not view.get("clones"):
+        return "You have no Clones yet. Want to add one with kairu team add?"
+    if not project:
+        return "There's no project yet. Want me to split one? Say: split the project, then the brief."
+    head = (f"Project {project['number']}, {project['name']}, is {project['progress']}% done: "
+            f"{project['done']} of {project['tasks_total']} tasks.")
+    if project["state"] == "done":
+        return f"{head} It's finished. Want to see the board?"
+    blocked = [t for t in project["tasks"] if t["state"] == BLOCKED]
+    late = [t for t in project["tasks"] if t["slipping"]]
+    quiet = [t for t in project["tasks"] if t.get("silent")]
+    if blocked:
+        t = blocked[0]
+        return f"{head} Task {t['number']} with {t['clone']} is blocked. Want me to try it again with kairu team start?"
+    if quiet:
+        t = quiet[0]
+        return f"{head} No word from {t['clone']} for a while on task {t['number']}. Want to check that laptop?"
+    if late:
+        t = late[0]
+        risk = " The deadline is at risk." if project["at_risk"] else ""
+        return f"{head} Task {t['number']} with {t['clone']} is slipping.{risk} Want to move a task to someone else?"
+    if project["state"] == "planned":
+        return f"{head} It hasn't started. Shall I start it?"
+    end = f" Expected to end {_clock(project['projected_end'])}, before the deadline." if project["deadline"] else ""
+    return f"{head} On track.{end} Want to see the board?"
+
+
+def status(data_dir: str, job: str) -> None:
+    from kairu.tasks.actions import _say as reply
+    from kairu.team.board import board
+    reply(data_dir, job, True, summary(board(data_dir)))
