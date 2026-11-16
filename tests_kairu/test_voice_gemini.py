@@ -117,3 +117,11 @@ def test_the_listener_hears_with_gemini_and_keeps_whisper_for_when_it_cannot(mon
     assert isinstance(hearing, whisper.WhisperHearing) and isinstance(hearing.hear, gemini.GeminiHearing)
     assert hearing.hear.models[0] == "gemini-flash-latest" and loaded == []  # Whisper not loaded until it is needed
     hearing.close()
+
+
+def test_a_gemini_key_can_be_added_but_the_brain_asks_gemini_only_if_you_list_it(tmp_path):
+    from kairu.brain.providers import PROVIDERS
+    assert "gemini" in config.PROVIDER_NAMES and "gemini" in PROVIDERS
+    path = tmp_path / "config.yaml"
+    path.write_text("voice:\n  hearing: gemini\n", encoding="utf-8")
+    assert "gemini" not in config.load(path).brain_providers

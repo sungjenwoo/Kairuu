@@ -59,7 +59,8 @@ DEFAULT_CONFIG = ROOT / "config.yaml"
 FEATURES = ("voice", "research")
 DEFAULT_RELAY = "https://ntfy.sh"
 RELAY = re.compile(r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*")  # scheme, host, port, path; nothing else
-PROVIDER_NAMES = ("groq", "cloudflare", "openrouter")  # kairu/brain/providers.py describes each
+BRAIN_DEFAULT = ("groq", "cloudflare", "openrouter")  # what the brain asks when brain.providers is not set
+PROVIDER_NAMES = BRAIN_DEFAULT + ("gemini",)  # kairu/brain/providers.py describes each; gemini's key is for Gemini hearing
 VOICE_ENGINES = ("whisper-base.en", "whisper-tiny.en", "whisper-large-v3-turbo", "whisper-distil-large-v3", "whisper-medium.en",
                  "whisper-small.en", "vosk")  # kairu/voice/models.py ENGINES, the same; the first is the default
 VOICE_ENGINE_NAMES = {"whisper": "whisper-base.en"}  # what "whisper" alone means (the default since 10 Nov 2026; tiny.en before)
@@ -104,7 +105,7 @@ class Config:
     mission_cpu_minutes: float = 10
     mission_max_celsius: float = 85
     brain_public_to_cloud: bool = False
-    brain_providers: tuple[str, ...] = PROVIDER_NAMES
+    brain_providers: tuple[str, ...] = BRAIN_DEFAULT
     brain_daily_cap: int = 0
     brain_talk_history: bool = True
     brain_models: tuple[tuple[str, str], ...] = ()
@@ -298,7 +299,7 @@ def _brain(path, section) -> dict:
     public = section.get("public_to_cloud", False)
     if not isinstance(public, bool):
         raise ConfigError(f"{path}: brain.public_to_cloud must be true or false")
-    providers = section.get("providers", list(PROVIDER_NAMES))
+    providers = section.get("providers", list(BRAIN_DEFAULT))
     if (not isinstance(providers, list) or not providers or len(set(providers)) != len(providers)
             or not all(name in PROVIDER_NAMES for name in providers)):
         raise ConfigError(f"{path}: brain.providers must list some of {', '.join(PROVIDER_NAMES)}, each once")
