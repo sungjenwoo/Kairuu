@@ -403,6 +403,19 @@ actions:
   team.run:
     tier: Medium
     description: Run a project - send each Clone its next order through Kairu Link and read what each says; every order is a request that the Clone's own Guardian decides, with that laptop's PIN for High
+  team.set:
+    tier: Medium
+    description: Change a Clone's share of the work or the skills written for it (words for the next split, never a permission)
+  team.move:
+    tier: Medium
+    description: Give a task that hasn't started yet to another of your Clones
+  team.status:
+    tier: Low
+    description: Say how the team's project is going, from the team board on this PC (read only)
+  team.note:
+    tier: Low
+    private: true
+    description: Keep a note Main Kairu sent with its order in this laptop's team inbox, to show you (never an order)
 
   # PC5 (BAR.md "Commands and installs"): commands as a list of words, no shell, in the work folder or Kairu's own folder
   terminal.run:

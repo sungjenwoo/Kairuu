@@ -39,8 +39,18 @@ class NoSplit(Exception):
     pass
 
 
-def instructions(clones: list[dict], minutes: float | None) -> str:
-    team = "; ".join(f'"{clone["name"]}" (share {clone["share"]:g})' for clone in clones)
+def _who(clone: dict, busy: dict) -> str:
+    said = f'"{clone["name"]}" (share {clone["share"]:g}'
+    if clone.get("skills"):
+        said += f', good at: {clone["skills"]}'
+    if busy.get(clone["name"]):
+        said += f', already busy for about {int(busy[clone["name"]])} minutes on other projects'
+    return said + ")"
+
+
+def instructions(clones: list[dict], minutes: float | None, busy: dict | None = None) -> str:
+    """`busy`: minutes of unfinished work each Clone already has in other projects, so the split weighs workload."""
+    team = "; ".join(_who(clone, busy or {}) for clone in clones)
     time_left = f"about {int(minutes)} minutes until the deadline" if minutes else "no deadline given"
     return (
         "You are Main Kairu, the lead of a team of AI teammates called Clones, each a Kairu on an employee's laptop. "
@@ -56,7 +66,9 @@ def instructions(clones: list[dict], minutes: float | None) -> str:
         '"done": "how we know it is done", "after": [<numbers of earlier tasks it waits for, 1 is the first>], "minutes": 10}]}. '
         f"At most {MOST_TASKS} tasks, at most {MOST_ORDERS} orders each, every order under {LONGEST_ORDER} characters. "
         "The clone field must be exactly one of the Clones' names above, as written. "
-        "Give every Clone at least one task when there is enough work. Keep titles short."
+        "Give each task to the Clone whose skills fit it best, and balance the work by share and by how busy each Clone "
+        "already is. Give every Clone at least one task when there is enough work. Keep titles short. The done field says "
+        "how the manager can check the task is finished, such as 'homepage.txt exists with a hero line'."
     )
 
 
@@ -116,4 +128,21 @@ def parse(text: str, clones: list[dict]) -> list[dict]:
         out.append({"title": _text(task.get("title"), LONGEST_TITLE, "title"), "clone": clone, "orders": orders,
                     "done": _text(task.get("done") or "its orders all finished", LONGEST_DONE, "done check"),
                     "after": sorted(set(after)), "minutes": float(minutes)})
+    return out
+
+
+def load(tasks: list[dict], clones: list[dict]) -> list[dict]:
+    """How the work of a split falls on each Clone: its tasks, its minutes, and how that compares with its share.
+
+    fair is the minutes it would have if the work followed the shares exactly; over is True when it has more than a
+    third above that (the manager may move a task with `kairu team move`)."""
+    total = sum(task["minutes"] for task in tasks) or 1
+    shares = sum(clone["share"] for clone in clones) or 1
+    out = []
+    for clone in clones:
+        mine = [task for task in tasks if task["clone"] == clone["name"]]
+        minutes = sum(task["minutes"] for task in mine)
+        fair = total * clone["share"] / shares
+        out.append({"clone": clone["name"], "tasks": len(mine), "minutes": minutes, "fair": round(fair, 1),
+                    "over": bool(mine) and minutes > fair * 4 / 3 + 5})
     return out

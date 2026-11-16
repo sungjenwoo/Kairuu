@@ -1,4 +1,4 @@
-# Kairu Clones: Main Kairu and its team (ADR-043, proposed)
+# Kairu Clones: Main Kairu and its team (ADR-043 and ADR-048, proposed)
 
 A **Clone** is a full Kairu on a teammate's laptop. **Main Kairu** (the manager's PC) splits a project into tasks, hands
 each Clone its orders, follows what each Clone says, hands the next task on when the ones it waits for are done, and shows
@@ -24,27 +24,35 @@ kairu team start ──── order [K1.1.1] ──────▶ task core ─
   (a secret is never sent, a brief with personal words is not sent), free providers only. The answer is read strictly
   (kairu/team/split.py): JSON only, at most 8 tasks of at most 4 short orders, only Clones you added, a task may wait only for
   earlier tasks, and no order may carry a PIN, a password or a "yes".
-- `team.add` is High ("yes" and your PIN on Main Kairu), `team.run` and `team.remove` are Medium, `team.split` is Low.
+- `team.add` is High ("yes" and your PIN on Main Kairu), `team.run`, `team.remove`, `team.set` and `team.move` are Medium,
+  `team.split` and `team.status` are Low. On a Clone, `team.note` (Low) keeps Main Kairu's notes in its inbox.
+- **Main Kairu's notes are its own words.** A welcome, a hand-off or a heads-up is built only from Main Kairu's data (the
+  project's name, the task titles of the split you saw, Clone names, times), never from what another Clone said.
 - `kairu stop`, Ctrl+Alt+K and the tray's STOP end a running project with everything else. On a Clone, its own stop ends
   its part.
 - The `kairu` command and the Guardian program still never load PyNaCl: Main Kairu's side uses kairu/link/testclient.py's
-  standard-library crypto. Its keys for each Clone are in `data/team/<name>.json` (readable by you only).
+  standard-library crypto. Its keys for each Clone are in `data/team/<name>.json`, sealed with DPAPI for your Windows account
+  (a file from before the seal is read once and written back sealed); on Linux, readable by you only.
 
 ## Set it up (about 5 minutes per Clone)
 
 On the **Clone's laptop** (Kairu installed, Guardian running, `link.enabled: true` in its config.yaml):
 
 ```
-kairu device pair
+kairu team join Ravi-laptop
 ```
 
-It shows a `kairu-pair:1:...` line and a 6-digit code (valid 10 minutes). On **Main Kairu**:
+It is `kairu device pair` (yes and that laptop's PIN) and prints the exact line for the manager, with the 6-digit code (valid
+10 minutes). The teammate sends it to the manager themselves (chat or in person). On **Main Kairu**:
 
 ```
-kairu team add Ravi-laptop "kairu-pair:1:..." 123456            yes and your PIN
-kairu team add Anu-laptop  "kairu-pair:1:..." 654321 --share 2   Anu's laptop is stronger: twice the work
+kairu team add Ravi-laptop "kairu-pair:1:..." 123456 --skills "writing, design"          yes and your PIN
+kairu team add Anu-laptop  "kairu-pair:1:..." 654321 --share 2 --skills "research"       twice the work
 kairu team list
+kairu team set Anu-laptop --skills "research, testing"     change a share or skills later (Medium)
 ```
+
+Skills are the manager's words (letters, digits and , . & + / # -, 120 at most). They only tell the split who fits a task.
 
 **One laptop only (for a demo):** Main Kairu can also be its own Clone: run `kairu device pair` in one PowerShell and
 `kairu team add Me "kairu-pair:1:..." CODE` in another, on the same PC. Its orders then run in your own bar's task core.
@@ -58,6 +66,17 @@ kairu team start         the Clones get their orders
 kairu team show          or the workspace's Clones page: it updates every 3 seconds
 ```
 
+The split gives each task to the Clone whose skills fit, balanced by share and by the minutes each Clone already has in
+unfinished projects, and shows the work per Clone against its share. If one has too much, move a task before you start:
+
+```
+kairu team move 3 4 Anu-laptop       project 3, task 4 goes to Anu (only a task that hasn't started)
+```
+
+From the bar or by voice, at Main Kairu's own PC: **"split the project: a one-page site for Fresh Bakes, in 4 hours"**,
+**"start the project"**, and **"how's the project going?"** (also "project status", "are we on track"). An order from a phone,
+or from Main Kairu to a Clone, never splits or starts a project there.
+
 Each Clone does one order at a time. A task's next order goes when its last one finished; a task that waits for others
 starts when they are done (the hand-off). A finished step whose words say it was refused or not done marks its task
 **blocked**; `kairu team start` again tries it once more from that order. A run ends by itself when every task is done
@@ -66,6 +85,33 @@ starts when they are done (the hand-off). A finished step whose words say it was
 **Slipping.** The plan: from the start, each Clone does its tasks in order, each takes its minutes, and a task starts when
 the ones it waits for are done. A task that isn't done is *slipping* when its planned end has passed, or when at its pace it
 would end after the deadline. The project is *at risk* when the expected end is after the deadline.
+
+## Talk and sync
+
+- **Main Kairu's notes ride on orders.** A Clone's first order of a project carries a welcome (the project, its due time, that
+  Clone's tasks); the first order of a task that waited for others carries the hand-off ("task 1 'Copy' (Ravi) and task 2
+  'Research' (Anu) are done, so your task 3 'Review' starts now"); and when a task slips, its next order carries a heads-up.
+  On the Clone the note is taken off before the task core sees the order and kept in its team inbox (`kairu team inbox`, and
+  the Clone's own workspace Clones page, "From Main Kairu"). A note never goes as a message of its own, so it can never bump
+  an order (a Clone runs one order at a time).
+- **A Clone can tell the team something:** `kairu team say "the logo is ready"` on its laptop (Guardian's link.send to its
+  paired Main Kairu). On Main Kairu it goes on the board's team feed, nothing more: never an order, never moves a task even if
+  it holds a tag, never passed to another Clone or an AI. It is read while a project runs.
+- **Hand-off:** a task that waits starts the moment the tasks it waits for are done, on its own Clone, with its note.
+
+## The manager's view
+
+`kairu team show` and the workspace's **Clones** page (every 3 seconds):
+
+- the progress bar (orders done) and under it the **deadline bar** (time used since the start); it turns red when time used is
+  more than 10 points ahead of the work done;
+- each Clone: share, skills, when it was last heard from, tasks done of its tasks, minutes left, the task it is on;
+- each task: ▶ working · waiting ✓ done ! blocked, its orders, what "done" means, what its Clone last said, **SLIPPING**, and
+  **SILENT** when its Clone has said nothing for 10 minutes while it works;
+- the project: **AT RISK** when the expected end is after the deadline;
+- the **team feed**: Main Kairu's notes (welcomes, hand-offs, moves, "task 3 is slipping") and what the Clones said.
+
+"How's the project going?" answers from the same board in two short sentences and one question (Tenmin), by rules.
 
 ## What the orders can be
 
@@ -76,14 +122,18 @@ as "Not done" and the task is blocked.
 
 ## The Clones test (you, about 15 minutes; one laptop is enough)
 
-1. On the laptop: `kairu device pair`; in a second PowerShell: `kairu team add Me "<offer>" <code>` → yes + PIN → "Me is now a Clone".
+1. On the laptop: `kairu team join Me`; in a second PowerShell: the `kairu team add Me "<offer>" <code>` line it printed, with
+   `--skills "writing"` on the end → yes + PIN → "Me is now a Clone". `kairu team list` shows the skills.
 2. `kairu team split "Make a short note about Hyderabad's best bakeries and open it" --hours 1` → a plan with 1–3 tasks for Me.
 3. `kairu team start`, then open the workspace (`kairu workspace`) → **Clones** page: the tasks go ▶ working → ✓ done, the
    bar shows the steps as they run, and each task shows what the Clone last said.
 4. Split something with a High step (e.g. "… then delete the note"): the step waits; `kairu link waiting` and
    `kairu link approve N` with yes + PIN on the Clone let it go on; refusing blocks the task.
 5. `kairu stop` while a project runs: everything ends; `kairu resume`, `kairu team start` goes on.
-6. With a second laptop: the same with `kairu team add Ravi ...` there, and watch the hand-off on the board.
+6. With a second laptop: the same with `kairu team join Ravi` there, and watch the hand-off on the board.
+7. ADR-048: in the bar, "how's the project going?" → two sentences and a question. `kairu team inbox` on the Clone → the
+   welcome (and a hand-off, if a task waited). `kairu team say "the note is ready"` on the Clone while a project runs → it shows
+   in the team feed on Main Kairu. Split something with 3+ tasks, then `kairu team move N 3 Me` before starting.
 
 ## Files
 
@@ -95,13 +145,15 @@ as "Not done" and the task is blocked.
 | kairu/team/conduct.py | the actions team.add, team.remove, team.split, team.run (the Runner) |
 | kairu/team/board.py | the team board: progress, slipping, at risk |
 | kairu/team/commands.py | `kairu team ...` |
-| kairu/tasks/remote.py | the Clone's side: takes the tag off an order and puts it back on its reports |
+| kairu/tasks/remote.py | the Clone's side: takes the tag (and Main Kairu's note) off an order and puts the tag back on its reports |
+| kairu/team/inbox.py | the Clone's team inbox: Main Kairu's notes (team.note), data/team-inbox.json |
 | kairu/workspace/page.html | the Clones page |
 | tests_kairu/test_team.py | the split, the tags, the runner, the board, and an order over the stand-in Gate |
+| tests_kairu/test_team_sync.py | skills and workload, moving a task, notes on orders, the slip watch, say, the inbox, sealed keys, the manager's view, the team orders |
 
 ## Not built yet, and known limits
 
-- The Clones talk through Main Kairu (the hub), not directly to each other.
-- A Clone's own workspace doesn't show the team board yet; it shows the orders as they run in its bar.
+- The Clones talk through Main Kairu (the hub), not directly to each other; a Clone's words reach the manager only.
+- A Clone's own workspace shows its inbox (Main Kairu's notes), not the whole team board.
+- `kairu team say` is read only while a project runs; a heads-up can't reach a Clone on its last order (the board still shows it).
 - Plans (free-form orders) don't run on a Clone, as above.
-- Main Kairu's keys for a Clone are a file readable by you only, not DPAPI-sealed yet (Link's own keys are).

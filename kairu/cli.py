@@ -1012,7 +1012,7 @@ def _device(args, cfg) -> int:
     return 0
 
 
-def _device_pair(cfg) -> int:
+def _device_pair(cfg, team_name: str = "") -> int:
     from kairu import approval, channel
     from kairu.client import GuardianClient
     from kairu.guardian import Action, Refused, Verdict
@@ -1034,7 +1034,7 @@ def _device_pair(cfg) -> int:
         while (outcome := guardian.run_status(run["run"])["outcome"]) is None and time.monotonic() < deadline:
             offer = None if shown else link_store.read_offer(cfg.data_dir)
             if offer:
-                _show_offer(offer)
+                _show_offer(offer, team_name)
                 shown = True
             time.sleep(0.3)
     except KeyboardInterrupt:
@@ -1060,7 +1060,13 @@ def _device_pair(cfg) -> int:
     return 1
 
 
-def _show_offer(offer: dict) -> None:
+def _show_offer(offer: dict, team_name: str = "") -> None:
+    if team_name:  # Clones (TEAM.md): `kairu team join`, the line the manager types on Main Kairu
+        print(f"\nOn Main Kairu's PC, type this (then \"yes\" and the manager's PIN there):\n\n"
+              f"  kairu team add {team_name if ' ' not in team_name else repr(team_name)} \"{offer['text']}\" {offer['code']}\n")
+        print(f"The code is valid until {datetime.fromtimestamp(offer['expires']).strftime('%H:%M')}; send it to the manager "
+              "yourself (chat or in person). Waiting for Main Kairu ... (Ctrl+C cancels)", flush=True)
+        return
     import segno
     print("\nScan this with the Kairu phone app (Phase D). Until then, the stand-in phone takes the text below it:")
     try:
