@@ -341,8 +341,8 @@ class StandInWhisper:
 def warm(hear) -> None:
     """Whisper's first sentence pays for setting itself up (several seconds with a big model on a laptop CPU): this pays
     it with half a second of silence while the model loads, never on your first real sentence (laptop test, 15 Nov 2026)."""
-    if not isinstance(hear, Whisper):
-        return  # only the real Whisper sets itself up; a pretend one in the tests would count it as a sentence
+    if isinstance(hear, StandInWhisper):
+        return  # the tests' pretend Whisper has nothing to set up, and would count it as a sentence
     try:
         hear(bytes(RATE))  # 0.5 s of 16-bit silence
     except Exception:  # only a warm-up: a real problem shows on the first real sentence, as before

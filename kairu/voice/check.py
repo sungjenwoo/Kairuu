@@ -12,6 +12,7 @@ heard is printed on your screen only. Switch the bar's mic off first, so the two
 
 import math
 import time
+import types
 
 from kairu.voice import mic as microphone
 from kairu.voice import models
@@ -51,7 +52,8 @@ def run(cfg, seconds: float = 15, say=print, clock=time.monotonic) -> int:
         return 1
     say("Loading Whisper ...")
     hear = kw.transcriber(place)
-    kw.warm(hear)  # the times below are what each sentence really takes, not Whisper setting itself up
+    if not isinstance(hear, types.FunctionType):  # a plain function is a pretend transcriber: nothing to set up
+        kw.warm(hear)  # the times below are what each sentence really takes, not Whisper setting itself up
     gate = kw.SpeechGate()
     try:
         mic = microphone.open_mic()

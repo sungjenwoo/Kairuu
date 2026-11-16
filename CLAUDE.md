@@ -84,7 +84,11 @@ Clones (Main Kairu splits a project across Kairus on teammates' laptops; each Cl
   typed one, and voice can never approve (High needs "yes" and the PIN typed in the bar's card; a spoken yes or PIN is never an
   order). The mic is off at every start, stop, lock and sleep, and only the owner's own click or Ctrl+Alt+V switches it on; the
   listener opens the microphone only for the bar's session token. No sound is ever written to disk; no sound or transcript leaves
-  the PC or reaches the audit log (hashes only). The model, Piper and its voices come only from `kairu voice setup` (official
+  the PC or reaches the audit log (hashes only), with one exception: Gemini hearing (voice.hearing: gemini, the owner's GO of
+  16 Nov 2026, kairu/voice/gemini.py, VOICE.md "Gemini hearing") sends each utterance the gate ended, once, in memory, to
+  generativelanguage.googleapis.com only, with the sealed key from `kairu provider add gemini`; its words are only words (a spoken
+  yes or PIN is still never an approval), and the offline Whisper hears whenever Gemini can't. voice.hearing is Guardian's
+  setting, never a request's; the default is local. The model, Piper and its voices come only from `kairu voice setup` (official
   sources, SHA-256 pinned), never a Kairu action, and are never committed. Piper is the MIT rhasspy/piper build run as a separate
   program; never the GPL piper-tts package. Kokoro (VOICE.md "Kokoro", the owner's GO of 15 Nov 2026) comes only from its official
   release (SHA-256 pinned, `kairu voice setup`) and runs only in its own program, kairu/voice/kokoro_worker.py, which imports

@@ -855,3 +855,15 @@ too; plans may hold terminal.run (the command keeps its own tier). A plan is sti
 PIN for its one High step); still at most 8 steps. data/plan-journal.json records a plan's steps and how many are done; a
 cut-off plan is told once, "go on with the plan" runs the rest only as a new plan shown and decided again, "forget the plan"
 empties it. `kairu doctor` (owner command, read only): Guardian's state, Kairu's memory per program, the PC's free memory.
+
+
+## ADR-046 — Gemini hearing: each sentence heard by Google's Gemini, the offline Whisper as fallback (16 Nov 2026, proposed)
+
+**Why (the owner, 16 Nov 2026):** the laptop's Whisper took 6 s a sentence and mixed in people talking nearby; "start building
+... fast and accurate", then "GO Gemini hearing", accepting that spoken sentences go to Google.
+
+**Proposed (VOICE.md "Gemini hearing"):** voice.hearing: local (default) or gemini, Guardian's setting. With gemini, each
+utterance the gate ended goes once, in memory, to generativelanguage.googleapis.com with the sealed key from
+`kairu provider add gemini` (High); the words are only words; no live looks; on any failure the offline Whisper hears and
+Gemini rests a minute. Changes the voice rule "no sound leaves the PC" for this one setting. Google's free tier may use what
+is sent to improve its products: said in VOICE.md. The brain uses Gemini only if gemini is in brain.providers.

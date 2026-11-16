@@ -120,6 +120,8 @@ class Config:
     voice_listen_at_start: bool = False
     voice_barge_in: bool = False
     voice_live_every: float = 0.0  # voice.live_caption_every: 0 (off) or 0.1 to 2 seconds
+    voice_hearing: str = "local"  # voice.hearing: "local" (Whisper on this PC) or "gemini" (VOICE.md "Gemini hearing")
+    voice_gemini_model: str = ""  # voice.gemini_model: a Gemini model name, or "" for Kairu's own choice
     voice_fast: bool = False  # voice.fast_orders
     voice_only_mine: bool = False  # voice.only_my_voice
 
@@ -219,9 +221,9 @@ def load(path: Path | None = None) -> Config:
 def _voice(path, section, bar_key: str) -> dict:
     section = section or {}
     if set(section) - {"enabled", "engine", "model", "key", "voice", "style", "tts", "kokoro_voice", "listen_at_start", "barge_in",
-                       "live_caption_every", "fast_orders", "only_my_voice"}:
+                       "live_caption_every", "fast_orders", "only_my_voice", "hearing", "gemini_model"}:
         raise ConfigError(f"{path}: voice takes only enabled, engine, model, key, voice, style, tts, kokoro_voice, listen_at_start, "
-                          "barge_in, live_caption_every, fast_orders and only_my_voice")
+                          "barge_in, live_caption_every, fast_orders, only_my_voice, hearing and gemini_model")
     switches = {}
     for name, field_name in (("listen_at_start", "listen_at_start"), ("barge_in", "barge_in"), ("fast_orders", "fast"),
                              ("only_my_voice", "only_mine")):
@@ -256,8 +258,15 @@ def _voice(path, section, bar_key: str) -> dict:
     kokoro = section.get("kokoro_voice", KOKORO_VOICES[0])
     if kokoro not in KOKORO_VOICES:
         raise ConfigError(f"{path}: voice.kokoro_voice must be one of {', '.join(KOKORO_VOICES)}")
+    hearing = section.get("hearing", "local")
+    if hearing not in ("local", "gemini"):
+        raise ConfigError(f"{path}: voice.hearing must be local (Whisper on this PC) or gemini (each sentence heard by Gemini)")
+    gemini_model = section.get("gemini_model", "")
+    if not (isinstance(gemini_model, str) and re.fullmatch(r"(?:gemini-[a-z0-9.-]{1,60})?", gemini_model)):
+        raise ConfigError(f"{path}: voice.gemini_model must be a Gemini model name such as gemini-flash-lite-latest")
     return {"voice_model": model, "voice_engine": engine, "voice_key": key.upper(), "voice_voice": voice, "voice_style": style,
-            "voice_tts": tts, "voice_kokoro": kokoro, "voice_live_every": float(live), **switches}
+            "voice_tts": tts, "voice_kokoro": kokoro, "voice_live_every": float(live), "voice_hearing": hearing,
+            "voice_gemini_model": gemini_model, **switches}
 
 
 def _bar_key(path, section) -> str:

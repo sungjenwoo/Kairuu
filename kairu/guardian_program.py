@@ -246,7 +246,8 @@ class Service:
                 "brain": cfg.brain_settings(), "work_folder": str(cfg.work_folder), "voice_model": cfg.voice_model,
                 "voice_engine": cfg.voice_engine, "voice_voice": cfg.voice_voice, "voice_style": cfg.voice_style,
                 "voice_tts": cfg.voice_tts, "voice_kokoro": cfg.voice_kokoro, "voice_live_every": cfg.voice_live_every,
-                "voice_fast": cfg.voice_fast, "voice_only_mine": cfg.voice_only_mine}
+                "voice_fast": cfg.voice_fast, "voice_only_mine": cfg.voice_only_mine, "voice_hearing": cfg.voice_hearing,
+                "voice_gemini_model": cfg.voice_gemini_model}
 
     def close(self, why: str = "Guardian quit") -> None:
         """End every action still running, with all its programs."""
