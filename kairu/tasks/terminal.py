@@ -240,6 +240,21 @@ def run_any(data_dir: str, work_folder: str, job: str, command: str, folder: str
     return _run(data_dir, work_folder, job, command, folder, "terminal.run_any")
 
 
+WINGET_SAYS = {  # winget's and installers' own codes, in words (a code may come back as itself or as unsigned 32 bits)
+    1602: "you said No to Windows' admin prompt for the installer (or it was closed), so nothing was installed. Say it again "
+          "and click Yes on Windows' own prompt: it may only blink in the taskbar",
+    1223: "you said No to Windows' admin prompt, so nothing was installed",
+    -1978335189: "it is already installed, and there is no newer version",
+    -1978335212: "winget found no app by that exact name; try its full name, such as \"VLC media player\"",
+    -1978335210: "winget found more than one app by that name; say its full name",
+}
+
+
+def winget_says(code: int) -> str:
+    signed = code - (1 << 32) if code >= 1 << 31 else code
+    return WINGET_SAYS.get(signed, "")
+
+
 def _winget(data_dir: str, job: str, verb: str, app: str):
     try:
         flag, value = app_id(app)
@@ -261,6 +276,11 @@ def _winget(data_dir: str, job: str, verb: str, app: str):
     if code == 0:
         _say(data_dir, job, True, f"{'Installed' if verb == 'install' else 'Uninstalled'} {app} with winget.")
         return None
+    plain = winget_says(code)
+    if plain:
+        _say(data_dir, job, plain.startswith("it is already"), f"Not {verb}ed: {plain}.".replace("Not installed: it is already",
+                                                                                                    f"{app}: it is already"))
+        return None if plain.startswith("it is already") else FAILED
     _say(data_dir, job, False, f"winget couldn't {verb} {app} (code {code})." + (f"\n{printed[-400:]}" if printed else ""))
     return FAILED
 

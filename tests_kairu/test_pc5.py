@@ -112,3 +112,8 @@ def test_what_a_command_prints_is_cut_and_cleaned():
     printed = ("\x1b[32mok\x1b[0m\n" + "  ██████▒▒▒▒  45%\n" + "line\n" * 2000).encode()
     text = terminal.shown(printed)
     assert len(text) <= terminal.SHOWN + 1 and "\x1b" not in text and "██" not in text
+
+
+def test_wingets_own_codes_are_said_in_words():
+    assert "admin prompt" in terminal.winget_says(1602) and "already installed" in terminal.winget_says(0x8A15002B)
+    assert "no app by that exact name" in terminal.winget_says(-1978335212) and terminal.winget_says(5) == ""
