@@ -40,7 +40,7 @@ class NoSplit(Exception):
 
 
 def instructions(clones: list[dict], minutes: float | None) -> str:
-    team = "; ".join(f"{clone['name']} (share {clone['share']:g})" for clone in clones)
+    team = "; ".join(f'"{clone["name"]}" (share {clone["share"]:g})' for clone in clones)
     time_left = f"about {int(minutes)} minutes until the deadline" if minutes else "no deadline given"
     return (
         "You are Main Kairu, the lead of a team of AI teammates called Clones, each a Kairu on an employee's laptop. "
@@ -55,6 +55,7 @@ def instructions(clones: list[dict], minutes: float | None) -> str:
         '{"tasks": [{"title": "...", "clone": "<a Clone\'s name>", "orders": ["...", "..."], '
         '"done": "how we know it is done", "after": [<numbers of earlier tasks it waits for, 1 is the first>], "minutes": 10}]}. '
         f"At most {MOST_TASKS} tasks, at most {MOST_ORDERS} orders each, every order under {LONGEST_ORDER} characters. "
+        "The clone field must be exactly one of the Clones' names above, as written. "
         "Give every Clone at least one task when there is enough work. Keep titles short."
     )
 
@@ -80,11 +81,24 @@ def parse(text: str, clones: list[dict]) -> list[dict]:
     if not isinstance(tasks, list) or not 1 <= len(tasks) <= MOST_TASKS:
         raise NoSplit(f"a split has 1 to {MOST_TASKS} tasks")
     names = {clone["name"].lower(): clone["name"] for clone in clones}
+
+    def which(said) -> str | None:
+        """The Clone a task names. An AI may write another name for it ("Clone 1", "Main Kairu"): with one Clone that is it,
+        and "Clone N" is the Nth. Only ever one of your own Clones; anything else is no split."""
+        said = str(said or "").strip()
+        if said.lower() in names:
+            return names[said.lower()]
+        if len(clones) == 1:
+            return clones[0]["name"]
+        found = re.fullmatch(r"(?:clone|teammate|member)\s*#?\s*(\d)", said, re.I)
+        if found and 1 <= int(found.group(1)) <= len(clones):
+            return clones[int(found.group(1)) - 1]["name"]
+        return None
     out = []
     for number, task in enumerate(tasks, 1):
         if not isinstance(task, dict) or set(task) - {"title", "clone", "orders", "done", "after", "minutes"}:
             raise NoSplit(f"task {number} has parts a task doesn't have")
-        clone = names.get(str(task.get("clone", "")).strip().lower())
+        clone = which(task.get("clone"))
         if clone is None:
             raise NoSplit(f"task {number} is for a Clone you haven't added")
         orders = task.get("orders")

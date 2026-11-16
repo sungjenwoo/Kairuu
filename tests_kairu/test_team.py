@@ -54,6 +54,14 @@ def test_a_split_that_breaks_a_rule_is_no_split(bad, why):
         split.parse(answer(bad), CLONES)
 
 
+def test_another_name_for_a_clone_is_it_when_there_is_one_or_clone_n_but_never_a_stranger_among_several():
+    only = [{"name": "Me", "share": 1.0}]
+    assert split.parse(answer([task(clone="Main Kairu")]), only)[0]["clone"] == "Me"
+    assert split.parse(answer([task(clone="Clone 2")]), CLONES)[0]["clone"] == "Anu"
+    with pytest.raises(split.NoSplit, match="haven't added"):
+        split.parse(answer([task(clone="Clone 3")]), CLONES)
+
+
 def test_words_that_are_not_json_are_no_split():
     with pytest.raises(split.NoSplit):
         split.parse("Sure! Ravi does the copy and Anu the research.", CLONES)
