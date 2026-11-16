@@ -106,9 +106,13 @@ class GeminiHearing:
             if status == 404:  # this model name isn't served (any more): the next one
                 continue
             if status != 200:
-                raise GeminiProblem({400: "Gemini refused the request", 401: "Gemini refused the key",
-                                     403: "Gemini refused the key", 429: "Gemini is at its free limit"}.get(
-                                         status, f"Gemini answered {status}"))
+                why = {400: "Gemini refused the request", 401: "Gemini refused the key", 403: "Gemini refused the key",
+                       429: "Gemini is at its free limit"}.get(status, f"Gemini answered {status}")
+                try:  # Google's own reason, in words (never the key)
+                    detail = str(json.loads(raw.decode("utf-8")).get("error", {}).get("message", ""))[:200]
+                except (ValueError, AttributeError):
+                    detail = ""
+                raise GeminiProblem(f"{why} ({model}){': ' + detail if detail else ''}")
             self.models = (model,) + tuple(name for name in self.models if name != model)  # remember the one that works
             text = words_of(json.loads(raw.decode("utf-8")))
             return Heard(text, bool(text), -0.2 if text else 0.0)
