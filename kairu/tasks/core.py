@@ -375,7 +375,15 @@ class TaskCore:
             return task.says
         if task.summarise:
             return self._summarised(task.steps)
-        return self._ask(task.question) if task.question else self._run_steps(task.steps)
+        if task.question:
+            return self._ask(task.question)
+        journal = None
+        if len(task.steps) > 1 and all(step.action in planner.PLANNABLE + terminal.COMMAND_ACTIONS for step in task.steps):
+            # PC7: a task of several known steps keeps a journal too, so a stop or a Guardian restart part-way is told,
+            # and "go on with the plan" offers the rest (shown, and run only after your yes)
+            journal = PlanJournal(self.cfg.data_dir)
+            journal.start(task.steps, label)
+        return self._run_steps(task.steps, journal=journal)
 
     def _summarised(self, steps: tuple[Step, ...]) -> str:
         """The AI website is asked as always; then its answer, as shown to you, goes to brain.ask to be summarised. The

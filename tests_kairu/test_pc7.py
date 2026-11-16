@@ -171,3 +171,24 @@ def test_a_number_written_as_a_number_is_fine_where_a_number_is_meant_but_never_
     assert steps[0][1] == {"setting": "30"} and steps[1][1] == {"seconds": "10"} and steps[2][1]["enter"] == "no"
     with pytest.raises(plan.NoPlan, match="isn't short text"):
         plan.parse(json.dumps({"steps": [{"action": "files.move", "details": {"name": 5, "to": "b"}}]}), usable)
+
+
+def test_a_task_of_known_steps_cut_off_by_a_stop_is_kept_too(program_with_pin, owner, desk):
+    core = core_for(program_with_pin, owner)
+    real, count = core._run_step, [0]
+
+    def then_stop(step, job=None, granted=None):
+        done = real(step, job, granted)
+        count[0] += 1
+        if count[0] == 1:
+            safemode.emergency_stop(Store(program_with_pin.data_dir), "test")
+            wait_for(lambda: program_with_pin.client.status()["mode"] == "safe", timeout=5)
+        return done
+    core._run_step = then_stop
+    reply = core.handle("set the volume to 20, then set the volume to 50")
+    assert "Stopped" in reply and "go on with the plan" in reply and calls(desk) == ["volume 20 None"]
+    core._run_step = real
+    resume(program_with_pin)
+    owner.confirmed.clear()
+    core.handle("go on with the plan")
+    assert len(owner.confirmed) == 1 and calls(desk) == ["volume 20 None", "volume 50 None"]
