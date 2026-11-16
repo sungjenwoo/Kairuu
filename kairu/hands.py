@@ -23,7 +23,7 @@ from pathlib import Path
 
 from kairu.tasks.pc import PcProblem, Window, _program_of, _user32
 
-TYPE_CHUNK = 8
+TYPE_GAP = 0.012  # seconds between two letters: each letter is its own SendInput (see pc.Windows.type_text)
 UIA_SECONDS = 15
 OCR_SECONDS = 25
 MOST_PIXELS = 40_000_000  # a picture larger than this (about 6300 x 6300) is not taken
