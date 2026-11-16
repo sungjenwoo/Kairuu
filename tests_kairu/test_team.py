@@ -69,7 +69,7 @@ def test_words_that_are_not_json_are_no_split():
 
 def test_the_instructions_name_every_clone_and_its_share():
     told = split.instructions(CLONES, 90)
-    assert "Ravi (share 1)" in told and "Anu (share 2)" in told and "90 minutes" in told and "JSON only" in told
+    assert '"Ravi" (share 1)' in told and '"Anu" (share 2)' in told and "90 minutes" in told and "JSON only" in told
 
 
 # --- the tags both ends agree on ---------------------------------------------------------------------
