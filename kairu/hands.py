@@ -401,8 +401,21 @@ if ($mode -eq 'text') {
   $total = 0
   $boxes = @($CT::Document.Id, $CT::Edit.Id)
   $named = @($CT::Text.Id, $CT::ListItem.Id, $CT::TreeItem.Id, $CT::DataItem.Id, $CT::Hyperlink.Id, $CT::HeaderItem.Id)
-  foreach ($element in (Walk $root 4000)) {
+  $all = Walk $root 4000
+  # a status bar ("Line 1, Column 19, 18 characters, UTF-8" in Notepad) is the app's, not the window's words: left out
+  $skip = @{}
+  foreach ($element in $all) {
     try {
+      $c = $element.Current
+      if ($c.ControlType.Id -eq $CT::StatusBar.Id -or $c.AutomationId -match 'status' -or $c.Name -match '^status( ?bar)?$') {
+        $skip[[string]::Join(',', $element.GetRuntimeId())] = $true
+        foreach ($part in (Walk $element 300)) { $skip[[string]::Join(',', $part.GetRuntimeId())] = $true }
+      }
+    } catch { }
+  }
+  foreach ($element in $all) {
+    try {
+      if ($skip.Count -gt 0 -and $skip.ContainsKey([string]::Join(',', $element.GetRuntimeId()))) { continue }
       $c = $element.Current
       $id = $c.ControlType.Id
       $words = $null

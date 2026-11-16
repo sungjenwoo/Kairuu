@@ -457,6 +457,14 @@ def test_the_picture_is_never_written_to_disk_or_sent():
         assert never not in script, never
 
 
+def test_a_status_bar_is_left_out_of_a_windows_words():
+    """Laptop test, 16 Nov 2026: "read it" in Notepad also gave "Line 1, Column 19, 18 characters, Plain text, UTF-8"."""
+    hands = (ROOT / "kairu" / "hands.py").read_text(encoding="utf-8")
+    text_mode = hands[hands.index("if ($mode -eq 'text')"):hands.index("if ($mode -eq 'page' -or $mode -eq 'ask')")]
+    assert "$CT::StatusBar.Id" in text_mode and "$skip.ContainsKey(" in text_mode
+    assert text_mode.index("$skip.ContainsKey(") < text_mode.index("TextPattern")
+
+
 def test_a_password_box_is_never_read():
     hands = (ROOT / "kairu" / "hands.py").read_text(encoding="utf-8")
     text_mode = hands[hands.index("if ($mode -eq 'text')"):hands.index("if ($mode -eq 'page' -or $mode -eq 'ask')")]
