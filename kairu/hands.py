@@ -23,7 +23,8 @@ from pathlib import Path
 
 from kairu.tasks.pc import PcProblem, Window, _program_of, _user32
 
-TYPE_GAP = 0.012  # seconds between two letters: each letter is its own SendInput (see pc.Windows.type_text)
+TYPE_GAP = 0.035  # seconds between two letters, each its own SendInput (pc.Windows.type_text). 0.012 was too fast for
+# Windows 11's Notepad with spell check and several tabs: "a short to-do list" came out as "a tttttt eeee" (16 Nov 2026)
 UIA_SECONDS = 15
 OCR_SECONDS = 25
 MOST_PIXELS = 40_000_000  # a picture larger than this (about 6300 x 6300) is not taken

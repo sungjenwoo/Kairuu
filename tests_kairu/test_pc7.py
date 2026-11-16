@@ -132,3 +132,12 @@ def test_the_doctor_reads_only_and_says_guardian_memory_and_a_waiting_plan(tmp_p
     assert doctor.report(cfg, status={"error": "ChannelError"})[0].startswith("Guardian: not running")
     if doctor.free_memory():
         assert any(line.startswith("This PC:") for line in lines)
+
+
+def test_write_a_list_in_notepad_asks_the_brain_for_the_words_not_types_the_description():
+    from kairu.tasks import skills
+    task = core_module.understand("open notepad and write a short to-do list for the hackathon, then set the volume to 30",
+                                  skills.SKILLS)
+    assert task.plan and not task.steps  # a plan: shown first, run after yes
+    plain = core_module.understand('type hello team in notepad', skills.SKILLS)
+    assert plain.steps and plain.steps[0].details["text"] == "hello team"  # plain words are still typed as they are

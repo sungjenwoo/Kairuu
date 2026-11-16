@@ -43,6 +43,10 @@ STEP_SECONDS = 30
 ANSWER_SECONDS = 150  # a question: the search, the reads and the AI, providers switching included
 POLL_SECONDS = 0.05
 CANT = "I can't do that yet."
+COMPOSE = re.compile(r"\b(?:write|type|draft|compose|jot down|put)\s+(?:me\s+|down\s+)?(?:a|an|some|my|the)\s+"
+                     r"(?:(?:short|quick|brief|small|simple|little|nice|good|few)\s+)*"
+                     r"(?:to-?do(?: list)?|list|note|notes|email|e-mail|letter|poem|story|summary|plan|paragraph|message|"
+                     r"essay|report|agenda|checklist|tagline|bio|description|outline|ideas?|points)\b", re.I)
 GO_ON = re.compile(r"(?:kairu,? )?(?:go on|carry on|continue|resume|finish)(?: with)? (?:the |my |that )?(?:last )?plan", re.I)
 FORGET_PLAN = re.compile(r"(?:kairu,? )?(?:forget|cancel|drop|clear) (?:the |my |that )?(?:last )?plan", re.I)
 NOT_RUNNING = "Guardian is not running."
@@ -186,6 +190,10 @@ def understand(order: str, skills, app: str | None = None) -> Task:
     summary = _summary_task(text, skills, app)  # before the whole order: "ask Claude X and summarise it" is not part of X
     if summary:
         return summary
+    if COMPOSE.search(text) and not NOT_FOR_A_PLAN.search(text):
+        # PC6: "write a short to-do list for the hackathon in notepad" asks for words Kairu makes up, not those words typed
+        # (laptop test, 16 Nov 2026). The brain writes them as a plan, shown first and run only after your yes.
+        return Task(says=CANT, plan=text)
     whole = skill_list.match(skills, text)
     parts = [part for part in JOINS.split(text) if part]
     if len(parts) > 1 and not (whole and whole[0].action == "files.rename"):

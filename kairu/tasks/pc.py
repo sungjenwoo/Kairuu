@@ -463,6 +463,13 @@ class Windows:
             size = 2 if 0xD800 <= letters[at] <= 0xDBFF and at + 1 < len(letters) else 1
             if not hands.in_front(window.handle):
                 raise PcProblem("I stopped typing: another window came to the front")
+            if letters[at] in (10, 13):  # a new line is Enter (a typed line break is not one in most apps)
+                if letters[at] == 13 and at + 1 < len(letters) and letters[at + 1] == 10:
+                    at += 1
+                hands.send([hands.key(0x0D, False), hands.key(0x0D, True)], window.handle)
+                at += 1
+                time.sleep(hands.TYPE_GAP)
+                continue
             events = []
             for unit in letters[at:at + size]:
                 events += [hands.key(0, False, unit), hands.key(0, True, unit)]
