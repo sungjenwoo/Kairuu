@@ -195,6 +195,31 @@ class StandIn:
     def read_controls(self, window: Window) -> list[tuple[str, str]]:
         return self._controls(window)
 
+    # --- PC4, the rest: a window's words ("texts" {app: [line, ...]}), a picture of it read by OCR ("pictures" {app: [[line,
+    #     x, y], ...]}, each word 10 pixels wide from x), a click at a point, and the known folders ("folders" {name: path}) ---
+
+    def read_text(self, window: Window) -> list[str]:
+        typed = self.state().get("typed", {}).get(window.app, "")  # what Kairu typed there shows too, as in a real Notepad
+        return [str(line) for line in self.state().get("texts", {}).get(window.app, [])] + ([typed] if typed else [])
+
+    def read_picture(self, window: Window) -> list[dict]:
+        if window.app in self.state().get("no_picture", []):
+            raise PcProblem(f"Windows didn't let Kairu see {window.app}'s window")
+        lines = []
+        for text, x, y in self.state().get("pictures", {}).get(window.app, []):
+            words, left = [], int(x)
+            for word in str(text).split():
+                words.append([word, left, int(y), 10 * len(word), 12])
+                left += 10 * len(word) + 5
+            lines.append({"text": str(text), "words": words})
+        return lines
+
+    def click_point(self, window: Window, x: int, y: int) -> None:
+        self._change(f"point {window.app} {x} {y}")
+
+    def known_folder(self, name: str) -> str:
+        return str(self.state().get("folders", {}).get(name, ""))
+
     # --- a page's words and its question box (kairu/tasks/ask_ai.py): pc.json's "pages" {app: [line, ...]},
     #     "ask_box" {app: name}, "signin" [app, ...], "answers" {app: [line, ...]} (what the page adds after Enter) ---
 
@@ -495,6 +520,65 @@ class Windows:
         if found.get("signin"):
             return SIGN_IN
         return str(found.get("box") or "")
+
+    # --- PC4, the rest: any window's words, and the picture as the backup ----------------------------------------------
+
+    def read_text(self, window: Window) -> list[str]:
+        """The words this window shows, top to bottom: its documents and boxes (never a password box), lists, labels and
+        links, through UI Automation. All of it is data."""
+        from kairu import hands
+        found = hands.uia("text", window).get("lines") or []
+        if isinstance(found, str):  # PowerShell writes a one-line list as that line
+            found = [found]
+        return [line for line in found if isinstance(line, str)]
+
+    def read_picture(self, window: Window) -> list[dict]:
+        """The words on a picture of this one window (PrintWindow, so nothing on top of it is in it), read by Windows' own OCR
+        (Windows.Media.Ocr). The picture is in memory only: never written to disk, never sent; gone when this returns.
+        Each line: {"text", "words": [[word, x, y, width, height]]}, in screen pixels."""
+        from kairu import hands
+        pixels, width, height, left, top = hands.capture(window)
+        answer = hands.ocr(pixels, width, height)
+        del pixels
+        if answer.get("why") == "no-ocr":
+            raise PcProblem("Windows has no OCR language installed (Settings > Time & language > Language: add English's OCR)")
+        lines = []
+        for item in answer.get("lines") or []:
+            if not (isinstance(item, list) and len(item) == 2 and isinstance(item[0], str) and isinstance(item[1], list)):
+                continue
+            words = [[str(word[0]), int(word[1]) + left, int(word[2]) + top, int(word[3]), int(word[4])]
+                     for word in item[1] if isinstance(word, list) and len(word) == 5]
+            lines.append({"text": item[0], "words": words})
+        return lines
+
+    def click_point(self, window: Window, x: int, y: int) -> None:
+        """A click at a point found on the picture: the real mouse, only inside this window, only while it is in front."""
+        from kairu import hands
+        hands.click_at(window, int(x), int(y))
+
+    def known_folder(self, name: str) -> str:
+        """Your Downloads, Documents, Desktop, Pictures, Music or Videos folder, where Windows really keeps it (OneDrive may
+        hold some), through SHGetKnownFolderPath. "" if Windows does not say or the folder is not there."""
+        import ctypes
+        from ctypes import wintypes
+        ids = {"downloads": "374DE290-123F-4565-9164-39C4925E467B", "documents": "FDD39AD0-238F-46AF-ADB4-6C85480369C7",
+               "desktop": "B4BFCC3A-DB2C-424C-B029-7FE99A87C641", "pictures": "33E28130-4E1E-4676-835A-98395C3BC3BB",
+               "music": "4BD8D571-6D19-48D3-BE97-422220080E43", "videos": "18989B1D-99B5-455B-841C-AB7C74E4DDFC"}
+        if name not in ids:
+            return ""
+        shell32 = ctypes.WinDLL("shell32")
+        ole32 = ctypes.WinDLL("ole32")
+        shell32.SHGetKnownFolderPath.argtypes = (ctypes.c_void_p, wintypes.DWORD, wintypes.HANDLE, ctypes.POINTER(ctypes.c_wchar_p))
+        ole32.CoTaskMemFree.argtypes = (ctypes.c_void_p,)
+        folder_id = _guid(ids[name])
+        path = ctypes.c_wchar_p()
+        if shell32.SHGetKnownFolderPath(ctypes.byref(folder_id), 0, None, ctypes.byref(path)) != 0 or not path.value:
+            return ""
+        try:
+            found = path.value
+        finally:
+            ole32.CoTaskMemFree(ctypes.cast(path, ctypes.c_void_p))
+        return found if os.path.isdir(found) else ""
 
     # --- sound -----------------------------------------------------------------------------------
 

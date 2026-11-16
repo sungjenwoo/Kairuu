@@ -8,6 +8,10 @@ so nothing there could ever fill or press the bar's "yes" and PIN card (tests_ka
     checked again before each few letters; if anything else comes to the front, it stops;
   - kairu/tasks/screen.py refuses Kairu's own windows (the bar and the workspace are Python and Kairu's own browser profile)
     before any window is brought to the front, and tests_kairu/test_screen.py proves both.
+
+PC4's backup eyes (capture, ocr): a picture of ONE window (PrintWindow, so nothing on top of it is in it), handed to Windows'
+own OCR (Windows.Media.Ocr) through a fixed PowerShell script on its standard input. The picture is only ever in memory: it is
+never written to disk, never sent anywhere, and is gone when the step ends. Only its words come back, and they are data.
 """
 
 import functools
@@ -21,6 +25,8 @@ from kairu.tasks.pc import PcProblem, Window, _program_of, _user32
 
 TYPE_CHUNK = 8
 UIA_SECONDS = 15
+OCR_SECONDS = 25
+MOST_PIXELS = 40_000_000  # a picture larger than this (about 6300 x 6300) is not taken
 VK = {"ctrl": 0x11, "shift": 0x10, "alt": 0x12, "win": 0x5B, "enter": 0x0D, "tab": 0x09, "escape": 0x1B, "space": 0x20,
       "backspace": 0x08, "delete": 0x2E, "insert": 0x2D, "up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27, "home": 0x24,
       "end": 0x23, "pageup": 0x21, "pagedown": 0x22, "plus": 0xBB, "minus": 0xBD,
@@ -193,6 +199,94 @@ def click_at(window: Window, x: int, y: int) -> None:
     time.sleep(0.15)
 
 
+def capture(window: Window) -> tuple[bytes, int, int, int, int]:
+    """A picture of this one window, in memory: (BGRA pixels, width, height, left, top), in screen pixels. PrintWindow draws
+    only this window, so a window on top of it (the bar's card included) is never in it. Nothing is written to disk."""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
+    try:
+        user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # per-monitor v2: the same real pixels as click_at
+    except (AttributeError, OSError):
+        pass
+    user32.GetWindowRect.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.RECT))
+    user32.IsIconic.argtypes = (wintypes.HWND,)
+    user32.GetDC.argtypes = (wintypes.HWND,)
+    user32.GetDC.restype = ctypes.c_void_p
+    user32.ReleaseDC.argtypes = (wintypes.HWND, ctypes.c_void_p)
+    user32.PrintWindow.argtypes = (wintypes.HWND, ctypes.c_void_p, wintypes.UINT)
+    user32.PrintWindow.restype = wintypes.BOOL
+    gdi32.CreateCompatibleDC.argtypes = (ctypes.c_void_p,)
+    gdi32.CreateCompatibleDC.restype = ctypes.c_void_p
+    gdi32.CreateDIBSection.argtypes = (ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT, ctypes.POINTER(ctypes.c_void_p),
+                                       ctypes.c_void_p, wintypes.DWORD)
+    gdi32.CreateDIBSection.restype = ctypes.c_void_p
+    gdi32.SelectObject.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
+    gdi32.SelectObject.restype = ctypes.c_void_p
+    gdi32.DeleteObject.argtypes = (ctypes.c_void_p,)
+    gdi32.DeleteDC.argtypes = (ctypes.c_void_p,)
+    if user32.IsIconic(window.handle):
+        raise PcProblem(f"{window.app}'s window is minimised, so there is nothing to see; bring it up and ask again")
+    rect = wintypes.RECT()
+    if not user32.GetWindowRect(window.handle, ctypes.byref(rect)):
+        raise PcProblem(f"that {window.app} window has closed")
+    width, height = rect.right - rect.left, rect.bottom - rect.top
+    if width <= 0 or height <= 0 or width * height > MOST_PIXELS:
+        raise PcProblem(f"I can't take a picture of {window.app}'s window")
+
+    class Header(ctypes.Structure):
+        _fields_ = [("biSize", wintypes.DWORD), ("biWidth", wintypes.LONG), ("biHeight", wintypes.LONG), ("biPlanes", wintypes.WORD),
+                    ("biBitCount", wintypes.WORD), ("biCompression", wintypes.DWORD), ("biSizeImage", wintypes.DWORD),
+                    ("biXPelsPerMeter", wintypes.LONG), ("biYPelsPerMeter", wintypes.LONG), ("biClrUsed", wintypes.DWORD),
+                    ("biClrImportant", wintypes.DWORD)]
+
+    header = Header(ctypes.sizeof(Header), width, -height, 1, 32, 0, 0, 0, 0, 0, 0)  # top-down, 32 bits a pixel, BGRA
+    screen = user32.GetDC(None)
+    memory = gdi32.CreateCompatibleDC(screen)
+    bits = ctypes.c_void_p()
+    bitmap = gdi32.CreateDIBSection(screen, ctypes.byref(header), 0, ctypes.byref(bits), None, 0)
+    old = gdi32.SelectObject(memory, bitmap) if bitmap and memory else None
+    try:
+        drawn = bool(bitmap and memory and bits.value and user32.PrintWindow(window.handle, memory, 2))  # PW_RENDERFULLCONTENT
+        pixels = bytearray(ctypes.string_at(bits.value, width * height * 4)) if drawn else bytearray()
+    finally:
+        if old:
+            gdi32.SelectObject(memory, old)
+        if bitmap:
+            gdi32.DeleteObject(bitmap)
+        if memory:
+            gdi32.DeleteDC(memory)
+        user32.ReleaseDC(None, screen)
+    if not pixels:
+        raise PcProblem(f"Windows didn't let Kairu see {window.app}'s window")
+    pixels[3::4] = b"\xff" * (width * height)  # opaque: PrintWindow leaves the alpha byte at 0
+    return bytes(pixels), width, height, rect.left, rect.top
+
+
+def ocr(pixels: bytes, width: int, height: int) -> dict:
+    """Windows' own OCR over a picture held in memory, through Windows' own PowerShell and a fixed script. The pixels go in on
+    its standard input and the size as environment variables, never into the script's text; only words come back, as JSON:
+    {"lines": [[line, [[word, x, y, width, height], ...]], ...]} in the picture's pixels, or {"why": ...}."""
+    program = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    env = {**os.environ, "KAIRU_OCR_WIDTH": str(int(width)), "KAIRU_OCR_HEIGHT": str(int(height))}
+    try:
+        done = subprocess.run([str(program), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", OCR_SCRIPT],
+                              input=pixels, capture_output=True, timeout=OCR_SECONDS, env=env,
+                              creationflags=subprocess.CREATE_NO_WINDOW)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise PcProblem(f"Windows' OCR did not answer ({type(error).__name__})") from None
+    try:
+        answer = json.loads(done.stdout.decode("utf-8", errors="replace").strip() or "{}")
+    except ValueError:
+        answer = None
+    if not isinstance(answer, dict):
+        raise PcProblem("Windows' OCR couldn't read that window")
+    if answer.get("why") not in (None, "no-ocr"):
+        raise PcProblem(f"Windows' OCR couldn't read that window ({str(answer.get('why'))[:20]})")
+    return answer
+
+
 def uia(mode: str, window: Window, name: str = "", page: bool = False) -> dict:
     """UI Automation, through Windows' own PowerShell and a fixed script. The window and the name go in as environment
     variables, never into the script's text; the answer is JSON."""
@@ -301,6 +395,40 @@ if ($mode -eq 'read') {
   Say @{ seen = $seen }
   exit 0
 }
+if ($mode -eq 'text') {
+  # PC4: the words any window shows, top to bottom: its documents and boxes (never a password box), lists, labels and links
+  $lines = New-Object System.Collections.ArrayList
+  $total = 0
+  $boxes = @($CT::Document.Id, $CT::Edit.Id)
+  $named = @($CT::Text.Id, $CT::ListItem.Id, $CT::TreeItem.Id, $CT::DataItem.Id, $CT::Hyperlink.Id, $CT::HeaderItem.Id)
+  foreach ($element in (Walk $root 4000)) {
+    try {
+      $c = $element.Current
+      $id = $c.ControlType.Id
+      $words = $null
+      if ($boxes -contains $id) {
+        if ($c.IsPassword) { continue }
+        $pattern = $null
+        if ($element.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$pattern)) { $words = $pattern.DocumentRange.GetText(20000) }
+        elseif ($element.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) { $words = [string]$pattern.Current.Value }
+      } elseif ($named -contains $id) {
+        if ($c.IsOffscreen) { continue }
+        $words = [string]$c.Name
+      } else { continue }
+      if (-not $words) { continue }
+      foreach ($line in ($words -split "`r`n|`r|`n")) {
+        $line = ($line.Trim() -replace '\s+', ' ')
+        if (-not $line) { continue }
+        if ($line.Length -gt 600) { $line = $line.Substring(0, 600) }
+        [void]$lines.Add($line)
+        $total += $line.Length
+      }
+      if ($total -gt 30000) { break }
+    } catch { }
+  }
+  Say @{ lines = $lines }
+  exit 0
+}
 if ($mode -eq 'page' -or $mode -eq 'ask') {
   # the web page's own part of a browser window (its Document), never the browser's bars
   $doc = $null
@@ -399,3 +527,42 @@ Say @{}
 """
 
 
+OCR_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+function Say($value) { [Console]::Out.Write((ConvertTo-Json -InputObject $value -Compress -Depth 6)) }
+try {
+  $width = [int]$env:KAIRU_OCR_WIDTH
+  $height = [int]$env:KAIRU_OCR_HEIGHT
+  $stream = [Console]::OpenStandardInput()
+  $memory = New-Object System.IO.MemoryStream
+  $stream.CopyTo($memory)
+  $bytes = $memory.ToArray()
+  $memory.Dispose()
+  if ($width -le 0 -or $height -le 0 -or $bytes.Length -ne ($width * $height * 4)) { Say @{ why = 'size' }; exit 0 }
+  Add-Type -AssemblyName System.Runtime.WindowsRuntime
+  $null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
+  $null = [Windows.Graphics.Imaging.SoftwareBitmap, Windows.Foundation, ContentType = WindowsRuntime]
+  $most = [Windows.Media.Ocr.OcrEngine]::MaxImageDimension
+  if ($width -gt $most -or $height -gt $most) { Say @{ why = 'big' }; exit 0 }
+  $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+  if ($engine -eq $null) { Say @{ why = 'no-ocr' }; exit 0 }
+  $buffer = [System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions]::AsBuffer($bytes)
+  $bitmap = [Windows.Graphics.Imaging.SoftwareBitmap]::CreateCopyFromBuffer($buffer, [Windows.Graphics.Imaging.BitmapPixelFormat]::Bgra8, $width, $height)
+  $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' } | Select-Object -First 1
+  $task = $asTask.MakeGenericMethod([Windows.Media.Ocr.OcrResult]).Invoke($null, @($engine.RecognizeAsync($bitmap)))
+  if (-not $task.Wait(15000)) { Say @{ why = 'slow' }; exit 0 }
+  $lines = New-Object System.Collections.ArrayList
+  foreach ($line in $task.Result.Lines) {
+    $words = New-Object System.Collections.ArrayList
+    foreach ($word in $line.Words) {
+      $box = $word.BoundingRect
+      [void]$words.Add(@([string]$word.Text, [int]$box.X, [int]$box.Y, [int]$box.Width, [int]$box.Height))
+    }
+    [void]$lines.Add(@([string]$line.Text, $words))
+    if ($lines.Count -ge 400) { break }
+  }
+  $bitmap.Dispose()
+  Say @{ lines = $lines }
+} catch { Say @{ why = 'failed' } }
+"""

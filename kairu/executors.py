@@ -124,6 +124,12 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     "screen.click": Executor("kairu.tasks.screen:click", _takes(job=str, app=str, target=str), ("data_dir",)),
     "screen.confirm": Executor("kairu.tasks.screen:confirm", _takes(job=str, verb=str, app=str, what=str, field=str, enter=str),
                                ("data_dir",)),
+    # PC4, the rest (BAR.md "Reading any window, numbers and the safe list"): read any window, numbers, the safe list
+    "screen.read_text": Executor("kairu.tasks.screen:read_text", _takes(job=str, app=str), ("data_dir",)),
+    "screen.numbers": Executor("kairu.tasks.screen:numbers", _takes(job=str, app=str), ("data_dir",)),
+    "hands.safe_list": Executor("kairu.tasks.screen:safe_list", _takes(job=str), ("data_dir",)),
+    "hands.mark_safe": Executor("kairu.tasks.screen:mark_safe", _takes(job=str, app=str), ("data_dir",), single=True),
+    "hands.unmark_safe": Executor("kairu.tasks.screen:unmark_safe", _takes(job=str, app=str), ("data_dir",), single=True),
     "brain.plan": Executor("kairu.brain.ask:plan", _takes(order=str, ask=str, source=str), ("data_dir", "brain")),
     # Shadows and skill packs (Phase H, SHADOW.md): the relay and the data folder come from Guardian's config.yaml. A Shadow's
     # words are data: none of these takes a request from one, and a pack is run only through pack.run
