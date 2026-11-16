@@ -23,6 +23,13 @@ def _inbox(data_dir) -> list[dict]:
     return read(data_dir)[-12:]
 
 
+def _growth(store) -> dict:
+    """The growth record for the manager's page: each Clone on its own in name order, suggestions, offers."""
+    from kairu.team.growth import record, suggestions
+    people = [record(store, clone["name"]) for clone in sorted(store.clones(), key=lambda row: row["name"].lower())]
+    return {"people": people, "suggestions": suggestions(store), "offers": store.offers()[-20:]}
+
+
 def board(data_dir, project: int | None = None, now: float | None = None) -> dict:
     now = now or time.time()
     if not exists(data_dir):
@@ -35,7 +42,7 @@ def board(data_dir, project: int | None = None, now: float | None = None) -> dic
                 for p in store.projects()[:20]]
     number = project or store.latest()
     if not number or store.project(number) is None:
-        return {"clones": clones, "projects": projects, "project": None, "inbox": inbox}
+        return {"clones": clones, "projects": projects, "project": None, "inbox": inbox, "growth": _growth(store)}
     info = store.project(number)
     tasks = store.tasks(number)
     start = info["started"] or now
@@ -83,7 +90,7 @@ def board(data_dir, project: int | None = None, now: float | None = None) -> dic
     time_used = None
     if deadline and info["started"] and deadline > info["started"]:
         time_used = max(0, min(100, round(100 * (min(now, info["ended"] or now) - info["started"]) / (deadline - info["started"]))))
-    return {"clones": clones, "projects": projects, "now": now, "inbox": inbox, "project": {
+    return {"clones": clones, "projects": projects, "now": now, "inbox": inbox, "growth": _growth(store), "project": {
         "number": number, "name": info["name"], "state": info["state"], "deadline": deadline, "started": info["started"],
         "progress": round(100 * finished / total), "done": sum(task["state"] == DONE for task in tasks), "tasks_total": len(tasks),
         "projected_end": projected, "at_risk": bool(deadline and projected > deadline and info["state"] != "done"),

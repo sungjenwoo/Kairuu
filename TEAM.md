@@ -1,4 +1,4 @@
-# Kairu Clones: Main Kairu and its team (ADR-043 and ADR-048, proposed)
+# Kairu Clones: Main Kairu and its team (ADR-043, ADR-048 and ADR-049, proposed)
 
 A **Clone** is a full Kairu on a teammate's laptop. **Main Kairu** (the manager's PC) splits a project into tasks, hands
 each Clone its orders, follows what each Clone says, hands the next task on when the ones it waits for are done, and shows
@@ -113,7 +113,35 @@ would end after the deadline. The project is *at risk* when the expected end is 
 
 "How's the project going?" answers from the same board in two short sentences and one question (Tenmin), by rules.
 
-## What the orders can be
+## Growth: good work gets seen, and a person decides (ADR-049)
+
+Main Kairu keeps a **growth record** for each Clone, by rules from team.db (no AI): tasks delivered; early, on time or after
+plan (a task's real time, first order sent to last order done, against its planned minutes; on time is within 10% or 5
+minutes); tasks that let others start; tasks finished after being blocked (what the person at that laptop added); tasks the
+manager checked (`kairu team check P T`); and kinds of work (research, writing, design, testing, building, data, docs, from the
+task titles).
+
+```
+kairu team growth                  each Clone on its own, suggestions for you to decide, and offers
+kairu team check 3 2               you confirm task 2 of project 3 met its "done when" check (Medium)
+kairu team offer Anu "Lead the next research task"     (Medium)
+```
+
+The safe version, by design:
+
+- **Tasks, not people.** Every entry says what a task did ("Task 3 'Research' was delivered 12 min early; it let 2 other
+  tasks start"), never how fast or hard a person works. A task's time includes the Clone's own work and any wait.
+- **No score, no ranking.** No totals across people, no "best", and the Clones are always listed by name.
+- **The employee sees everything recorded about them.** Each entry (and the manager's check) waits in that Clone's queue and
+  rides on its next order, in this project or a later one, so it reaches that laptop's inbox. On the Clone:
+  `kairu team record`. The manager's view says how many entries are still waiting to reach each laptop.
+- **The manager decides; the employee accepts.** A suggestion appears only for a kind of work with 3 or more tasks delivered
+  early or on time and none after plan, and only as "Suggestions for you to decide (Kairu never assigns or promotes)". An
+  offer is the manager's own words (no PIN, password or brackets), reaches the person with their next order, and only that
+  Clone's answer counts: `kairu team accept N` or `kairu team decline N` on their laptop (Guardian's link.send).
+- The workspace's Clones page shows the growth record, the suggestions and the offers.
+
+
 
 The orders are the bar's own orders, the ones it already knows: open or close an app, type in an app, save in an app, make a
 text file, open a file, google something, open a site, research or ask a question. A free-form order that needs a plan is
@@ -149,11 +177,14 @@ as "Not done" and the task is blocked.
 | kairu/team/inbox.py | the Clone's team inbox: Main Kairu's notes (team.note), data/team-inbox.json |
 | kairu/workspace/page.html | the Clones page |
 | tests_kairu/test_team.py | the split, the tags, the runner, the board, and an order over the stand-in Gate |
+| kairu/team/growth.py | the growth record, by rules: entries, counts per Clone, suggestions for the manager |
+| tests_kairu/test_team_growth.py | the growth record's safe version: tasks not people, no ranking, the queue, offers and answers |
 | tests_kairu/test_team_sync.py | skills and workload, moving a task, notes on orders, the slip watch, say, the inbox, sealed keys, the manager's view, the team orders |
 
 ## Not built yet, and known limits
 
 - The Clones talk through Main Kairu (the hub), not directly to each other; a Clone's words reach the manager only.
 - A Clone's own workspace shows its inbox (Main Kairu's notes), not the whole team board.
+- An offer and a record entry reach a Clone only with an order; an answer to an offer is read while a project runs.
 - `kairu team say` is read only while a project runs; a heads-up can't reach a Clone on its last order (the board still shows it).
 - Plans (free-form orders) don't run on a Clone, as above.

@@ -8,6 +8,12 @@
     team.set     (Medium)  change a Clone's share or skills (words for the next split)
     team.move    (Medium)  give a task that hasn't started to another Clone
     team.status  (Low)     "how's the project going?": the board in two short sentences and one question, by rules
+    team.check   (Medium)  the manager confirms a done task met its "done when" check (growth record)
+    team.offer   (Medium)  the manager offers a Clone's person a bigger task; they accept or decline on their laptop
+
+The growth record (kairu/team/growth.py, TEAM.md "Growth"): each done task, the manager's check and each offer become an
+entry in that Clone's queue (clones.pending) and ride on its next order, in any project, so the employee sees everything
+recorded about them. A Clone's answer to an offer ("[Kanswer] N yes") changes only that offer, made to that Clone.
 
 Main Kairu's own notes to a Clone (a welcome, a hand-off, a heads-up that its task is slipping) ride on that Clone's next
 order, after a "NOTE " line (kairu/tasks/remote.py keeps them in the Clone's team inbox with team.note). They are built only
@@ -19,6 +25,7 @@ words are data, kept in data/team.db for the team board, never handed to Guardia
 """
 
 import sys
+import re
 import time
 
 from kairu.team import peer as peers
@@ -27,6 +34,8 @@ from kairu.team.store import BLOCKED, DONE, SENT, WAITING, TeamError, TeamStore,
 
 MAIN = "Main Kairu"
 SAY = "[Ksay]"  # what a Clone's person said with `kairu team say`: data for the board, never moves a task
+ANSWER = re.compile(r"\[Kanswer\] (\d{1,6}) (yes|no)")  # a Clone's person's answer to an offer made to that Clone
+NOTE_ROOM = 600
 
 POLL_SECONDS = 3.0
 MOST_HOURS = 12  # a run ends by itself after this; start it again to go on
@@ -128,6 +137,30 @@ def load_lines(tasks: list[dict], clones: list[dict]) -> list[str]:
     return out
 
 
+def check(data_dir: str, project: float, task: float) -> None:
+    """team.check: the manager confirms a done task met its "done when" check. The entry goes to that Clone's laptop too."""
+    store = TeamStore(data_dir)
+    number, which = int(project), int(task)
+    found = next((t for t in store.tasks(number) if t["number"] == which), None) if store.project(number) else None
+    if found is None or found["state"] != DONE:
+        _say(f"project {number} has no done task {which} to check")
+        raise SystemExit(1)
+    store.set_task(number, which, checked=time.time())
+    store.add_pending(found["clone"], f"Record: your manager checked task {which} '{found['title']}' in project {number}: "
+                                      "it meets its done check.")
+    _say(f"task {which} checked")
+
+
+def offer(data_dir: str, clone: str, words: str) -> None:
+    """team.offer: the manager's offer of a bigger task. It reaches the Clone with its next order; only its person answers."""
+    try:
+        number = TeamStore(data_dir).add_offer(clone, words)
+    except TeamError as why:
+        _say(str(why))
+        raise SystemExit(1)
+    _say(f"offer #{number} made: it reaches {clone} with its next order")
+
+
 # --- team.split ------------------------------------------------------------------------------------
 
 def split(data_dir: str, brief: str, name: str, deadline: float, ask: str, source: str, brain: dict | None = None) -> None:
@@ -206,6 +239,8 @@ class Runner:
                 continue
             order = task["orders"][task["step"]]
             note = self.note_for(task, tasks)
+            more = self.extras(task["clone"], NOTE_ROOM - len(note) - 1)
+            note = f"{note} {more}".strip()
             self.peer(task["clone"]).send_order(self.project, task["number"], task["step"] + 1, order, note)
             if note:
                 self.store.add_feed(self.project, MAIN, task["clone"], note, self.clock())
@@ -230,6 +265,47 @@ class Runner:
                          f"{task['number']} '{task['title']}' starts now.")
         if task["note"]:
             parts.append(task["note"])
+        return " ".join(parts)
+
+    def record_done(self, number: int) -> None:
+        """The growth record's entry for a task just done, queued for its Clone's next order."""
+        from kairu.team.growth import entry
+        tasks = self.store.tasks(self.project)
+        task = next(t for t in tasks if t["number"] == number)
+        waited = sum(number in t["after"] for t in tasks)
+        self.store.add_pending(task["clone"], entry({**task, "project": self.project}, self.store.project(self.project), waited))
+
+    def answer(self, clone: str, number: int, yes: bool) -> None:
+        offer = next((o for o in self.store.offers(clone) if o["number"] == number), None)
+        if offer is None or offer["state"] not in ("waiting", "sent"):
+            return  # not an open offer made to this Clone: words only
+        self.store.set_offer(number, "accepted" if yes else "declined", self.clock())
+        self.store.add_feed(self.project, offer["clone"], "", f"{'Accepted' if yes else 'Said no thanks to'} offer #{number}: "
+                                                              f"{offer['words']}.", self.clock())
+
+    def extras(self, clone: str, room: int) -> str:
+        """Open offers and growth record entries for this Clone, as much as fits; the rest waits for its next order."""
+        parts, used = [], 0
+        for offer in self.store.offers(clone):
+            if offer["state"] != "waiting":
+                continue
+            said = (f"Offer #{offer['number']} from your manager: {offer['words']}. Yours to decide: kairu team accept "
+                    f"{offer['number']} or kairu team decline {offer['number']}.")
+            if used + len(said) + 1 > room:
+                break
+            parts.append(said)
+            used += len(said) + 1
+            self.store.set_offer(offer["number"], "sent")
+        pending = self.store.pending(clone)
+        kept = 0
+        for item in pending:
+            if used + len(item) + 1 > room:
+                break
+            parts.append(item)
+            used += len(item) + 1
+            kept += 1
+        if kept:
+            self.store.set_pending(clone, pending[kept:])
         return " ".join(parts)
 
     def watch(self) -> None:
@@ -269,6 +345,10 @@ class Runner:
         if (body or "").startswith(SAY):  # the Clone's person, to the team: shown on the board, nothing more
             self.store.add_feed(self.project, clone, "", body[len(SAY):].strip(), self.clock())
             return
+        answer = ANSWER.fullmatch((body or "").strip())
+        if answer:
+            self.answer(clone, int(answer.group(1)), answer.group(2) == "yes")
+            return
         tasks = {task["number"]: task for task in self.store.tasks(self.project)}
         ref, finished, words = peers.read_report(body)
         if ref is None or ref[0] != self.project:
@@ -284,11 +364,12 @@ class Runner:
             return
         self.store.log_result(self.project, task["number"], words)
         if peers.failed(words):
-            self.store.set_task(self.project, task["number"], state=BLOCKED, last=words or "It stopped.")
+            self.store.set_task(self.project, task["number"], state=BLOCKED, blocked_once=1, last=words or "It stopped.")
             return
         step = task["step"] + 1
         if step >= len(task["orders"]):
             self.store.set_task(self.project, task["number"], state=DONE, step=step, finished=self.clock(), last=words or "Done.")
+            self.record_done(task["number"])
         else:
             self.store.set_task(self.project, task["number"], state=WAITING, step=step, last=words or "Done.")
 

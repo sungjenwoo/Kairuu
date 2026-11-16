@@ -30,7 +30,8 @@ CREATE TABLE IF NOT EXISTS clones (
     added    REAL NOT NULL,
     seen     REAL,
     since    INTEGER NOT NULL DEFAULT 0,  -- the Gate time of the last message read from it
-    skills   TEXT NOT NULL DEFAULT ''     -- what its person is good at, in a few words (the manager's words, for the split)
+    skills   TEXT NOT NULL DEFAULT '',    -- what its person is good at, in a few words (the manager's words, for the split)
+    pending  TEXT NOT NULL DEFAULT '[]'   -- growth record entries and offers waiting for this Clone's next order (JSON)
 );
 CREATE TABLE IF NOT EXISTS projects (
     number   INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -60,7 +61,17 @@ CREATE TABLE IF NOT EXISTS tasks (
     log      TEXT NOT NULL DEFAULT '[]',  -- JSON list of [time, words] for each order's result
     note     TEXT NOT NULL DEFAULT '',    -- Main Kairu's own note, sent along with this task's next order
     warned   INTEGER NOT NULL DEFAULT 0,  -- 1 once its Clone was told the task is slipping
+    blocked_once INTEGER NOT NULL DEFAULT 0,  -- 1 if it was ever blocked (and then, if done, someone stepped in)
+    checked  REAL,                        -- when the manager confirmed its "done when" check (team.check)
     PRIMARY KEY (project, number)
+);
+CREATE TABLE IF NOT EXISTS offers (
+    number   INTEGER PRIMARY KEY AUTOINCREMENT,
+    clone    TEXT NOT NULL,
+    words    TEXT NOT NULL,      -- the manager's offer ("Lead the next research project"), the manager's own words
+    made     REAL NOT NULL,
+    state    TEXT NOT NULL,      -- waiting (for the Clone's next order), sent, accepted, declined, withdrawn
+    answered REAL
 );
 CREATE TABLE IF NOT EXISTS feed (
     number   INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -74,7 +85,11 @@ CREATE TABLE IF NOT EXISTS feed (
 
 
 UPGRADES = (("clones", "skills", "TEXT NOT NULL DEFAULT ''"), ("tasks", "note", "TEXT NOT NULL DEFAULT ''"),
-            ("tasks", "warned", "INTEGER NOT NULL DEFAULT 0"))
+            ("tasks", "warned", "INTEGER NOT NULL DEFAULT 0"), ("tasks", "blocked_once", "INTEGER NOT NULL DEFAULT 0"),
+            ("tasks", "checked", "REAL"), ("clones", "pending", "TEXT NOT NULL DEFAULT '[]'"))
+OFFER_STATES = ("waiting", "sent", "accepted", "declined", "withdrawn")
+LONGEST_OFFER = 200
+MOST_PENDING = 40
 LONGEST_SKILLS = 120
 LONGEST_FEED = 400
 
@@ -212,7 +227,7 @@ class TeamStore:
         return out
 
     def set_task(self, project: int, number: int, **fields) -> None:
-        allowed = {"state", "step", "sent", "started", "finished", "last", "clone", "note", "warned"}
+        allowed = {"state", "step", "sent", "started", "finished", "last", "clone", "note", "warned", "blocked_once", "checked"}
         if set(fields) - allowed:
             raise TeamError(f"a task's {sorted(set(fields) - allowed)} can't be changed")
         if "last" in fields:
@@ -245,6 +260,51 @@ class TeamStore:
         with closing(self.connect()) as db:
             rows = db.execute("SELECT * FROM feed WHERE project = ? ORDER BY number DESC LIMIT ?", (project, most)).fetchall()
         return [dict(row) for row in reversed(rows)]
+
+
+    # --- growth: what waits for a Clone's next order, and the manager's offers (TEAM.md "Growth") -------------------
+
+    def pending(self, clone: str) -> list[str]:
+        found = self.clone(clone)
+        try:
+            items = json.loads(found["pending"]) if found else []
+        except ValueError:
+            items = []
+        return [str(item) for item in items if isinstance(item, str)]
+
+    def add_pending(self, clone: str, words: str) -> None:
+        words = " ".join(str(words).split())[:LONGEST_FEED]
+        if words and self.clone(clone):
+            items = (self.pending(clone) + [words])[-MOST_PENDING:]
+            with self.transaction() as db:
+                db.execute("UPDATE clones SET pending = ? WHERE lower(name) = lower(?)", (json.dumps(items), clone))
+
+    def set_pending(self, clone: str, items: list[str]) -> None:
+        with self.transaction() as db:
+            db.execute("UPDATE clones SET pending = ? WHERE lower(name) = lower(?)", (json.dumps(items[-MOST_PENDING:]), clone))
+
+    def add_offer(self, clone: str, words: str) -> int:
+        words = " ".join(str(words).split())
+        if not 3 <= len(words) <= LONGEST_OFFER or re.search(r"[<>{}\[\]`]|\bpin\b|password", words, re.I):
+            raise TeamError(f"an offer is 3 to {LONGEST_OFFER} letters, without a PIN, password or brackets")
+        found = self.clone(clone)
+        if found is None:
+            raise TeamError(f"there is no Clone called {clone}")
+        with self.transaction() as db:
+            return db.execute("INSERT INTO offers (clone, words, made, state) VALUES (?, ?, ?, 'waiting')",
+                              (found["name"], words, time.time())).lastrowid
+
+    def offers(self, clone: str | None = None) -> list[dict]:
+        with closing(self.connect()) as db:
+            rows = db.execute("SELECT * FROM offers WHERE ? IS NULL OR lower(clone) = lower(?) ORDER BY number",
+                              (clone, clone)).fetchall()
+        return [dict(row) for row in rows]
+
+    def set_offer(self, number: int, state: str, answered: float | None = None) -> None:
+        if state not in OFFER_STATES:
+            raise TeamError(f"an offer is one of {', '.join(OFFER_STATES)}")
+        with self.transaction() as db:
+            db.execute("UPDATE offers SET state = ?, answered = COALESCE(?, answered) WHERE number = ?", (state, answered, number))
 
 
 def check_share(share) -> float:
