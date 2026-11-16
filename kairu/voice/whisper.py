@@ -425,6 +425,8 @@ class WhisperHearing:
         self.fast: fastlane.FastLane | None = None  # voice.fast_orders / voice.only_my_voice (attach_fast)
         self._fast_closed: tuple[int, int] | None = None  # (utterance, loud frames) of the fast lane's last closing look
         self._voices: dict[int, str] = {}  # utterance -> whose voice it was (fastlane.FastLane.voice)
+        self.lips = None  # voice.camera (attach_lips): kairu/voice/lips.py's LipWatch
+        self._lips: dict[int, str] = {}  # utterance -> what the camera saw (LipWatch.verdict)
         self.soft_problem = ""
         self._results: queue.SimpleQueue = queue.SimpleQueue()
         self._work: queue.SimpleQueue | None = None
@@ -486,6 +488,9 @@ class WhisperHearing:
                 number = self._utterance_no
                 if self.fast is not None:
                     self._voices[number] = self.fast.end()  # whose voice, before Whisper's words are used
+                if self.lips is not None:  # voice.camera: were your lips moving while this was said?
+                    ended = time.monotonic()
+                    self._lips[number] = self.lips.verdict(ended - len(utterance) / (2 * self.rate), ended)
                 self._waiting += 1
                 same = self._closing_is_whole(number)
                 if same and self._closing[2] is not None:  # the closing look heard exactly this: never heard twice
@@ -541,6 +546,10 @@ class WhisperHearing:
     def close(self) -> None:
         if self._work is not None:
             self._work.put(None)
+
+    def attach_lips(self, lips) -> None:
+        """voice.camera (kairu/voice/lips.py): an utterance your lips didn't say is never yours."""
+        self.lips = lips
 
     def attach_fast(self, lane: "fastlane.FastLane") -> None:
         """The fast lane (voice.fast_orders / voice.only_my_voice): Vosk beside Whisper, on the same sound."""
@@ -678,7 +687,12 @@ class WhisperHearing:
         self.heard_at = at
         early, self._early = (self._early[1] if self._early and self._early[0] == number else None), None
         voice = self._voices.pop(number, "unchecked")
-        if self.fast is not None and self.fast.voiceprint is not None and voice != "yours":
+        lips = self._lips.pop(number, "unchecked")
+        if lips in ("lips still", "no face") and not (self.fast is not None and self.fast.voiceprint is not None):
+            voice = lips  # the camera decides when your voice print doesn't
+        elif lips in ("lips still", "no face") and voice == "yours":
+            voice = lips  # your voice, but your lips didn't move: a recording, or someone who sounds like you
+        if voice in ("lips still", "no face") or (self.fast is not None and self.fast.voiceprint is not None and voice != "yours"):
             woke, said = split_wake(heard.text)
             if not (w.is_stop(w.clean(said)) and (self.session or woke)):  # "Kairu, stop" works from anyone
                 if woke or self.session:

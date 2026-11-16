@@ -88,7 +88,11 @@ Clones (Main Kairu splits a project across Kairus on teammates' laptops; each Cl
   16 Nov 2026, kairu/voice/gemini.py, VOICE.md "Gemini hearing") sends each utterance the gate ended, once, in memory, to
   generativelanguage.googleapis.com only, with the sealed key from `kairu provider add gemini`; its words are only words (a spoken
   yes or PIN is still never an approval), and the offline Whisper hears whenever Gemini can't. voice.hearing is Guardian's
-  setting, never a request's; the default is local. The model, Piper and its voices come only from `kairu voice setup` (official
+  setting, never a request's; the default is local. The camera check (voice.camera, the owner's GO of 16 Nov 2026,
+  kairu/voice/lips.py, VOICE.md "The camera check"): the camera opens only while the listener runs (the mic is on) and is
+  released when it ends; one small grey frame at a time, in memory only, never written, sent or shown; only lips.py imports
+  OpenCV. A sentence the camera says your lips didn't say is never an order, wake or answer; "Kairu, stop" works from anyone;
+  without OpenCV or a camera there is no check, said once. The model, Piper and its voices come only from `kairu voice setup` (official
   sources, SHA-256 pinned), never a Kairu action, and are never committed. Piper is the MIT rhasspy/piper build run as a separate
   program; never the GPL piper-tts package. Kokoro (VOICE.md "Kokoro", the owner's GO of 15 Nov 2026) comes only from its official
   release (SHA-256 pinned, `kairu voice setup`) and runs only in its own program, kairu/voice/kokoro_worker.py, which imports

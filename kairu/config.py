@@ -123,6 +123,7 @@ class Config:
     voice_live_every: float = 0.0  # voice.live_caption_every: 0 (off) or 0.1 to 2 seconds
     voice_hearing: str = "local"  # voice.hearing: "local" (Whisper on this PC) or "gemini" (VOICE.md "Gemini hearing")
     voice_gemini_model: str = ""  # voice.gemini_model: a Gemini model name, or "" for Kairu's own choice
+    voice_camera: bool = False  # voice.camera: the camera checks your lips moved (VOICE.md "The camera check")
     voice_fast: bool = False  # voice.fast_orders
     voice_only_mine: bool = False  # voice.only_my_voice
 
@@ -222,12 +223,12 @@ def load(path: Path | None = None) -> Config:
 def _voice(path, section, bar_key: str) -> dict:
     section = section or {}
     if set(section) - {"enabled", "engine", "model", "key", "voice", "style", "tts", "kokoro_voice", "listen_at_start", "barge_in",
-                       "live_caption_every", "fast_orders", "only_my_voice", "hearing", "gemini_model"}:
+                       "live_caption_every", "fast_orders", "only_my_voice", "hearing", "gemini_model", "camera"}:
         raise ConfigError(f"{path}: voice takes only enabled, engine, model, key, voice, style, tts, kokoro_voice, listen_at_start, "
-                          "barge_in, live_caption_every, fast_orders, only_my_voice, hearing and gemini_model")
+                          "barge_in, live_caption_every, fast_orders, only_my_voice, hearing, gemini_model and camera")
     switches = {}
     for name, field_name in (("listen_at_start", "listen_at_start"), ("barge_in", "barge_in"), ("fast_orders", "fast"),
-                             ("only_my_voice", "only_mine")):
+                             ("only_my_voice", "only_mine"), ("camera", "camera")):
         value = section.get(name, False)
         if not isinstance(value, bool):
             raise ConfigError(f"{path}: voice.{name} must be true or false")

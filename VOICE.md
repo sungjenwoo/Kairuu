@@ -711,3 +711,29 @@ only then), and Gemini is left alone for a minute. So the demo never goes deaf.
 4. Restart Guardian and the bar. `voice.hearing: local` turns it off again.
 
 Files: kairu/voice/gemini.py, kairu/voice/listen.py (`_gemini_hearing`), kairu/config.py, tests_kairu/test_voice_gemini.py.
+
+
+## The camera check (voice.camera: true, the owner's GO of 16 Nov 2026)
+
+**Why.** The laptop mic hears everyone in the room; people talking nearby were taken for you. With this on, the camera
+watches your mouth while the mic is on, and a sentence your lips didn't say is never an order, a wake or an answer.
+
+**What it says** when a sentence ends (kairu/voice/lips.py): "yours" (a face, lips moving for at least 30 % of it),
+"lips still" (a face, lips not moving: someone else talked), "no face" (no face for most of it), or "unchecked" (no
+pictures for that time). Not yours: the bar says "Your lips weren't moving, so that was someone else" or "I couldn't see you
+at the camera". **"Kairu, stop" still works from anyone.**
+
+**What it can't do.** When you and someone else talk at the same moment, the sound is still mixed: the check only knows
+*when* you speak, not which words were yours. A mic near your mouth (earphones) is still the best fix for that.
+
+**The pictures.** One small grey frame at a time, 10 a second, held in memory, compared with the one before, then dropped.
+Never written to disk, never sent (not even with Gemini hearing: only the sound goes), never shown. The camera opens only
+while the mic is on and is released when it goes off; Windows' camera light shows when it is on.
+
+**Turn it on:** `py -3.12 -m pip install -e .[camera]` (OpenCV, about 90 MB on disk, 60-80 MB of memory while on), then
+`camera: true` under `voice:` in config.yaml, then `py -3.12 -m kairu guardian quit`, `py -3.12 -m kairu guardian run`,
+`py -3.12 -m kairu bar quit`, `py -3.12 -m kairu bar`. Face the laptop when you speak. Without OpenCV or a camera, Kairu says
+"No camera check: ..." once and hears as before.
+
+Files: kairu/voice/lips.py, kairu/voice/whisper.py (attach_lips, _final), kairu/voice/listen.py (_camera),
+tests_kairu/test_voice_camera.py.

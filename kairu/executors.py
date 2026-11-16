@@ -95,7 +95,7 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     # opens the mic only for the session token of a mic you switched on in the bar
     "voice.listen": Executor("kairu.voice.listen:main", _takes(session=str), ("data_dir", "voice_model", "voice_engine", "voice_live_every",
                                                                        "voice_fast", "voice_only_mine", "voice_hearing",
-                                                                       "voice_gemini_model"),
+                                                                       "voice_gemini_model", "voice_camera"),
                              single=True),
     "voice.speak": Executor("kairu.voice.speak:main", _takes(text=str), ("data_dir", "voice_voice", "voice_style", "voice_tts", "voice_kokoro"),
                             single=True),

@@ -34,7 +34,8 @@ SILENT_MIC = ("The microphone sends only silence. Check it is on and its volume 
 
 
 def main(session: str, data_dir: str, voice_model: str, voice_engine: str = "vosk", voice_live_every: float = 0.0,
-         voice_fast: bool = False, voice_only_mine: bool = False, voice_hearing: str = "local", voice_gemini_model: str = ""):
+         voice_fast: bool = False, voice_only_mine: bool = False, voice_hearing: str = "local", voice_gemini_model: str = "",
+         voice_camera: bool = False):
     try:
         line = link.connect(data_dir)
     except link.LinkError as error:
@@ -50,7 +51,8 @@ def main(session: str, data_dir: str, voice_model: str, voice_engine: str = "vos
             print("voice.listen: the Kairu bar did not switch this mic on; it stays off", file=sys.stderr, flush=True)
             return REFUSED
         gemini = (data_dir, voice_gemini_model) if voice_hearing == "gemini" else None
-        return _listen(line, data_dir, voice_model, voice_engine, voice_live_every, voice_fast, voice_only_mine, gemini)
+        return _listen(line, data_dir, voice_model, voice_engine, voice_live_every, voice_fast, voice_only_mine, gemini,
+                       voice_camera)
     except link.LinkError as error:
         print(f"voice.listen: {error}; the mic is off", file=sys.stderr, flush=True)
         return None
@@ -64,7 +66,7 @@ def _tell(line, events: list[dict], **state) -> dict:
 
 
 def _listen(line, data_dir: str, voice_model: str, voice_engine: str, live_every: float = 0.0, fast: bool = False,
-            only_mine: bool = False, gemini=None):
+            only_mine: bool = False, gemini=None, camera: bool = False):
     try:
         place = models.hearing_ready(data_dir, voice_engine, voice_model)
     except (models.NotSetUp, KeyError) as error:
@@ -77,16 +79,36 @@ def _listen(line, data_dir: str, voice_model: str, voice_engine: str, live_every
             _tell(line, [{"problem": problem}])
             return FAILED
         return None  # the bar ended it while the model loaded
+    lips = _camera(line, hearing) if camera else None
     try:
         mic = microphone.open_mic()
     except microphone.MicProblem as error:
         _tell(line, [{"problem": str(error)}])
+        if lips is not None:
+            lips.close()
         return FAILED
     try:
         return _hear(line, hearing, mic, data_dir, session)
     finally:
         mic.close()
+        if lips is not None:
+            lips.close()  # the camera is released with the mic
         getattr(hearing, "close", lambda: None)()
+
+
+def _camera(line, hearing):
+    """voice.camera (VOICE.md "The camera check"): the camera, only while the mic is on. Without OpenCV or a camera, Kairu
+    says so once and hears as before."""
+    if not hasattr(hearing, "attach_lips"):
+        return None
+    from kairu.voice import lips
+    try:
+        watch = lips.LipWatch().start()
+    except (lips.CameraProblem, OSError) as error:
+        _tell(line, [{"problem": f"No camera check: {error}."}])
+        return None
+    hearing.attach_lips(watch)
+    return watch
 
 
 def _load(line, place, voice_engine: str, live_every: float = 0.0, lane=None, gemini=None):

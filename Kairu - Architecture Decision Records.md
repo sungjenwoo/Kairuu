@@ -867,3 +867,12 @@ utterance the gate ended goes once, in memory, to generativelanguage.googleapis.
 `kairu provider add gemini` (High); the words are only words; no live looks; on any failure the offline Whisper hears and
 Gemini rests a minute. Changes the voice rule "no sound leaves the PC" for this one setting. Google's free tier may use what
 is sent to improve its products: said in VOICE.md. The brain uses Gemini only if gemini is in brain.providers.
+
+
+## ADR-047 — The camera check: a sentence your lips didn't say is never yours (16 Nov 2026, proposed)
+
+**Why (the owner, 16 Nov 2026):** "my cousins are talking ... Kairu gets confused"; "Kairu can use the camera ... it identifies
+who is talking". **Proposed (VOICE.md "The camera check"):** voice.camera (default off); the camera only while the mic is on,
+frames in memory only; per utterance "yours", "lips still", "no face" or "unchecked"; not yours is never an order, wake or
+answer, "Kairu, stop" from anyone. Narrowed from "whenever it wants" to "only while the mic is on". New optional dependency:
+opencv-python (pyproject extra camera). Limit, said to the owner: simultaneous talkers stay mixed.

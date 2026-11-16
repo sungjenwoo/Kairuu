@@ -50,13 +50,16 @@ test = ["pytest>=8"]
 # Kokoro, the human-sounding voice (VOICE.md "Kokoro"): only for kairu/voice/kokoro_worker.py, its own program.
 # phonemizer and espeak-ng (in espeakng-loader) are GPL-3.0; no other Kairu program loads them.
 kokoro = ["kokoro-onnx==0.6.1", "espeakng-loader==0.2.4", "phonemizer==3.6.0"]
+# The camera check (VOICE.md "The camera check", voice.camera): OpenCV reads the webcam and finds the face; nothing in the
+# standard library can. Only kairu/voice/lips.py imports it, and only while the mic is on with voice.camera: true.
+camera = ["opencv-python>=4.9,<5"]
 
 [project.scripts]
 kairu = "kairu.cli:main"
 kairu-link-test = "kairu.link.testclient:main"  # a stand-in phone for pairing and sending (standard library only)
 
 [tool.setuptools]
-packages = ["kairu", "kairu.protect", "kairu.link", "kairu.brain", "kairu.missions", "kairu.research", "kairu.memory", "kairu.tasks", "kairu.bar", "kairu.voice", "kairu.workspace", "kairu.shadow"]  # only Kairu; the voice prototype, where present, is not part of this package
+packages = ["kairu", "kairu.protect", "kairu.link", "kairu.brain", "kairu.missions", "kairu.research", "kairu.memory", "kairu.tasks", "kairu.bar", "kairu.voice", "kairu.workspace", "kairu.shadow", "kairu.team"]  # only Kairu; the voice prototype, where present, is not part of this package
 
 [tool.setuptools.package-data]
 "kairu.workspace" = ["page.html"]  # the workspace window's page, served by kairu/workspace/server.py
