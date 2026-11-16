@@ -15,9 +15,11 @@ The AI only ever sees your order (after the privacy filter), never a file name, 
 
 import json
 import re
+import time
 
 MOST_STEPS = 8
 LONGEST_DETAIL = 200
+LONGEST_NOTE = 1500  # PC6: a list or note the brain wrote, kept as a file (files.write's own limit is far higher)
 PLANNABLE = ("files.find", "files.move", "files.rename", "files.delete", "files.write", "files.open", "files.show", "web.open",
              "web.search", "apps.open", "apps.close", "apps.arrange", "apps.list_open", "system.volume", "system.brightness", "system.status", "system.lock", "task.wait",
              "screen.type", "screen.press", "screen.click", "screen.read", "terminal.run")
@@ -111,6 +113,28 @@ def instructions(usable_actions) -> str:
             "Skills:\n" + catalogue(usable_actions) + "\nExamples:\n" + EXAMPLE)
 
 
+def _notes_as_files(steps: list, usable_actions) -> list:
+    """PC6: a step that would type a list or a note (several lines, or longer than a line) becomes "make a new text file
+    with those words, then open it" (files.write never overwrites; files.open shows it in its own app, Notepad for .txt).
+    Typing stays one short line (screen.text_problem). The plan, changed, is still shown first and runs only after yes."""
+    if not {"files.write", "files.open"} <= set(usable_actions):
+        return steps
+    out, number = [], 0
+    for step in steps:
+        details = step.get("details") if isinstance(step, dict) else None
+        text = details.get("text") if isinstance(details, dict) else None
+        if (isinstance(step, dict) and step.get("action") == "screen.type" and isinstance(text, str)
+                and ("\n" in text or len(text) > LONGEST_DETAIL) and len(text) <= LONGEST_NOTE):
+            number += 1
+            name = f"kairu-note-{time.strftime('%H%M%S')}{'-' + str(number) if number > 1 else ''}.txt"
+            words = "\\n".join(line.rstrip() for line in text.replace("\r\n", "\n").strip().split("\n"))
+            out += [{"action": "files.write", "details": {"name": name, "text": words}},
+                    {"action": "files.open", "details": {"name": name}}]
+            continue
+        out.append(step)
+    return out
+
+
 def parse(text: str, usable_actions) -> list[tuple[str, dict]]:
     """[(action, details), ...] from the brain's answer, or NoPlan. An empty list means the brain found no way."""
     body = text.strip()
@@ -124,6 +148,9 @@ def parse(text: str, usable_actions) -> list[tuple[str, dict]]:
     if not isinstance(data, dict) or set(data) != {"steps"} or not isinstance(data["steps"], list):
         raise NoPlan("the AI's answer wasn't a plan")
     steps = data["steps"]
+    if len(steps) > MOST_STEPS:
+        raise NoPlan(f"the plan had more than {MOST_STEPS} steps")
+    steps = _notes_as_files(steps, usable_actions)
     if len(steps) > MOST_STEPS:
         raise NoPlan(f"the plan had more than {MOST_STEPS} steps")
     plan = []
@@ -140,7 +167,8 @@ def parse(text: str, usable_actions) -> list[tuple[str, dict]]:
         if set(filled) != set(wanted):
             raise NoPlan(f"the plan gave {action} the wrong details")
         for name, value in filled.items():
-            if not isinstance(value, str) or len(value) > LONGEST_DETAIL or re.search(r"[\x00-\x1f]", value):
+            longest = LONGEST_NOTE if (action, name) == ("files.write", "text") else LONGEST_DETAIL
+            if not isinstance(value, str) or len(value) > longest or re.search(r"[\x00-\x1f]", value):
                 raise NoPlan(f"the plan gave {action} a detail that isn't short text")
         plan.append((action, {name: value.strip() for name, value in filled.items()}))
     return plan

@@ -141,3 +141,19 @@ def test_write_a_list_in_notepad_asks_the_brain_for_the_words_not_types_the_desc
     assert task.plan and not task.steps  # a plan: shown first, run after yes
     plain = core_module.understand('type hello team in notepad', skills.SKILLS)
     assert plain.steps and plain.steps[0].details["text"] == "hello team"  # plain words are still typed as they are
+
+
+def test_a_plan_that_would_type_a_list_makes_a_file_and_opens_it_instead():
+    from kairu.tasks import plan
+    usable = {"apps.open", "screen.type", "files.write", "files.open", "system.volume"}
+    answer = json.dumps({"steps": [
+        {"action": "apps.open", "details": {"name": "notepad"}},
+        {"action": "screen.type", "details": {"app": "notepad", "text": "Hackathon to-do:\n1. Test the demo\n2. Charge the laptop",
+                                              "field": "", "enter": "no"}},
+        {"action": "system.volume", "details": {"setting": "30"}}]})
+    steps = plan.parse(answer, usable)
+    assert [a for a, _ in steps] == ["apps.open", "files.write", "files.open", "system.volume"]
+    assert steps[1][1]["text"] == "Hackathon to-do:\\n1. Test the demo\\n2. Charge the laptop"  # files.write makes the lines
+    assert steps[2][1]["name"] == steps[1][1]["name"] and steps[1][1]["name"].endswith(".txt")
+    short = json.dumps({"steps": [{"action": "screen.type", "details": {"app": "notepad", "text": "hello team"}}]})
+    assert plan.parse(short, usable)[0][0] == "screen.type"  # one short line is still typed
