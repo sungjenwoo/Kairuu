@@ -63,6 +63,20 @@ BEFORE_CHUNKS = 3  # 0.3 s from before the first loud frame, so the first sound 
 LEAST_SPEECH_FRAMES = 12  # 0.24 s of loud frames at least, or it was a click, a tap or a cough, and Whisper never hears it
 MOST_SECONDS = 12.0  # an utterance longer than this is heard in parts
 NOISE_FRAMES = 150  # the room's noise: the quietest tenth of the last 3 s
+# Your voice over the room (laptop test, 16 Nov 2026: "it hears me but at the same time the sound of my surroundings, so it
+# mixes and captures wrong"). You talk close to the microphone, so your words are much louder than people, a TV or traffic
+# further away. The gate learns how loud you are and leaves quieter sound out; Whisper hears a cleaned copy (clean below).
+NEAR_SHARE = 0.3  # within an utterance: a frame quieter than this share of your own words (about -10 dB) is the room, not you
+START_SHARE = 0.25  # once your level is known: sound quieter than this share of it (about -12 dB) never starts an utterance
+VOICE_MEMORY = 0.3  # each utterance moves your level this far towards its own
+VOICE_LEARNED = 2  # utterances heard before your level is used to start one
+VOICE_FADE = 0.998  # a tenth of a second of quiet lowers it this much (halves in about 35 s), so moving away never locks you out
+ROOM_DOWN = 0.1  # the room between your words is turned down this far (-20 dB) in what Whisper hears
+HANG_FRAMES = 3  # 60 ms kept on each side of your loud frames, so the edges of words are never cut
+NOISE_OVER = 1.5  # steady noise (a fan, AC, traffic hum) taken out: this many times the room's own spectrum
+NOISE_FLOOR = 0.08  # never below this share of the sound, so words never come out hollow
+NOISE_MEMORY = 0.1  # each quiet tenth of a second moves the room's spectrum this far
+FFT = 512  # samples (32 ms) for the room's spectrum; half of it is the step
 SESSION_SECONDS = 30.0
 REPLY_SECONDS = 8.0  # after Kairu asks its follow-up question: this long for your answer, then quiet
 ECHO_GRACE = 1.5  # voice.barge_in: an utterance that ends this soon after Kairu stopped speaking may still be its echo
@@ -118,11 +132,78 @@ class SpeechGate:
         self.loud_frames = 0
         self.gated = 0  # tenths of a second the gate kept from Whisper (for the idle measure)
         self.ended_by_pause, self.ended_loud = False, 0  # how the last utterance ended: by a pause? its loud frames
+        self.voice_level, self.voices = 0.0, 0  # how loud you are at the microphone, and from how many utterances
+        self.loud_levels: list[float] = []  # this utterance's loud frames: how loud you are in it
+        self.room_spectrum = None  # the room's own steady noise, from quiet moments (numbers only, never sound)
+        self.room_line = float(SPEECH_LEVEL)  # the speech line of the last tenth of a second: what clean() reads, from Whisper's
+        # own thread, so it never looks into `levels` while the microphone's thread is adding to it
+        window = numpy.hanning(FFT + 1)[:-1].astype(numpy.float32)  # periodic: at half steps the windows add up to 1
+        self.window = window
 
     def noise(self) -> float:
         if len(self.levels) < 10:
             return 0.0
         return float(self.numpy.percentile(self.numpy.fromiter(self.levels, float), 10))
+
+    def you(self) -> float:
+        """How loud your words are in this utterance so far (0 until there are enough of them)."""
+        if len(self.loud_levels) < 5:
+            return 0.0
+        return float(self.numpy.percentile(self.numpy.asarray(self.loud_levels, dtype=float), 75))
+
+    def _start_line(self, line: float) -> float:
+        return max(line, START_SHARE * self.voice_level) if self.voices >= VOICE_LEARNED else line
+
+    def _learn_room(self, samples) -> None:
+        np = self.numpy
+        if samples.size < FFT:
+            return
+        steps = range(0, samples.size - FFT + 1, FFT // 2)
+        spectrum = np.mean([np.abs(np.fft.rfft(samples[at:at + FFT] * self.window)) for at in steps], axis=0)
+        self.room_spectrum = spectrum if self.room_spectrum is None else \
+            (1 - NOISE_MEMORY) * self.room_spectrum + NOISE_MEMORY * spectrum
+
+    def clean(self, sound: bytes) -> bytes:
+        """What Whisper hears: the utterance with the room turned down between your words (frames much quieter than your own
+        words, kept 60 ms around them) and the room's steady noise taken out of every moment. In memory only, like the sound
+        itself; nothing is written. Sound too short or with nothing loud in it comes back as it was."""
+        np = self.numpy
+        samples = np.frombuffer(sound[:len(sound) - len(sound) % 2], np.int16).astype(np.float32)
+        count = samples.size // FRAME
+        if count < 3:
+            return sound
+        frames = samples[:count * FRAME].reshape(count, FRAME)
+        levels = np.sqrt(np.mean((frames - frames.mean(axis=1, keepdims=True)) ** 2, axis=1))
+        line, room_spectrum = self.room_line, self.room_spectrum  # read once: both are replaced whole, never changed in place
+        loud = levels[levels > line]
+        if loud.size < 3:
+            return sound
+        near = levels >= max(line, NEAR_SHARE * float(np.percentile(loud, 75)))
+        near = np.convolve(near.astype(np.float32), np.ones(2 * HANG_FRAMES + 1, np.float32), mode="same") > 0
+        gains = np.where(near, 1.0, ROOM_DOWN).astype(np.float32)
+        gain = np.repeat(gains, FRAME)
+        gain = np.convolve(gain, np.ones(80, np.float32) / 80, mode="same")  # 5 ms ramps: no clicks where it turns down
+        out = samples.copy()
+        out[:gain.size] *= gain
+        if room_spectrum is not None and float(room_spectrum.max()) > 1.0:  # a silent room has no noise to take out
+            out = self._without_room(out, room_spectrum)
+        return np.clip(out, -32768, 32767).astype(np.int16).tobytes()
+
+    def _without_room(self, samples, room_spectrum):
+        """The room's steady noise taken out (spectral subtraction, half-overlapping 32 ms windows, all in one numpy call)."""
+        np = self.numpy
+        step = FFT // 2
+        padded = np.concatenate([np.zeros(FFT, np.float32), samples, np.zeros(FFT + step, np.float32)])
+        count = (padded.size - FFT) // step + 1
+        starts = np.arange(count) * step
+        pieces = padded[starts[:, None] + np.arange(FFT)] * self.window
+        spectra = np.fft.rfft(pieces, axis=1)
+        size = np.abs(spectra)
+        kept = np.maximum(size - NOISE_OVER * room_spectrum, NOISE_FLOOR * size) / np.maximum(size, 1e-9)
+        back = np.fft.irfft(spectra * kept, FFT, axis=1).astype(np.float32)
+        out = np.zeros(padded.size, np.float32)
+        np.add.at(out, (starts[:, None] + np.arange(FFT)).ravel(), back.ravel())
+        return out[FFT:FFT + samples.size]
 
     def feed(self, sound: bytes) -> tuple[str | None, bytes]:
         """("start", b""), ("end", the utterance), ("dropped", b"") or (None, b"")."""
@@ -131,25 +212,40 @@ class SpeechGate:
         frames = samples.reshape(-1, FRAME) if samples.size else samples.reshape(0, FRAME)
         levels = np.sqrt(np.mean((frames - frames.mean(axis=1, keepdims=True)) ** 2, axis=1)) if len(frames) else np.zeros(0)
         line = max(SPEECH_LEVEL, OVER_NOISE * self.noise())
-        loud = int(np.count_nonzero(levels > line))
+        self.room_line = line
+        if self.speaking:  # the room is not you: only frames near your own loudness keep the utterance going
+            line = max(line, NEAR_SHARE * self.you())
+        else:
+            line = self._start_line(line)
+        hits = levels > line
+        loud = int(np.count_nonzero(hits))
         self.levels.extend(float(level) for level in levels)
         voiced = loud >= min(VOICED_FRAMES, max(len(levels), 1))
         if not self.speaking:
             self.before.append(sound)
             if not voiced:
                 self.gated += 1
+                self.voice_level *= VOICE_FADE
+                if not loud:
+                    self._learn_room(samples)
                 return None, b""
             self.speaking, self.kept, self.quiet, self.loud_frames = True, list(self.before), 0, loud
+            self.loud_levels = [float(level) for level in levels[hits]]
             self.before.clear()
             return "start", b""
         self.kept.append(sound)
         self.loud_frames += loud
+        self.loud_levels.extend(float(level) for level in levels[hits])
         self.quiet = 0 if voiced else self.quiet + 1
         if self.quiet < END_CHUNKS and len(self.kept) * len(sound) < MOST_SECONDS * self.rate * 2:
             return None, b""
         utterance, enough = b"".join(self.kept[:len(self.kept) - max(self.quiet - 2, 0)]), self.loud_frames >= LEAST_SPEECH_FRAMES
         self.ended_by_pause, self.ended_loud = self.quiet >= END_CHUNKS, self.loud_frames
-        self.speaking, self.kept, self.quiet, self.loud_frames = False, [], 0, 0
+        if enough and self.you():
+            level = self.you()
+            self.voice_level = level if not self.voices else (1 - VOICE_MEMORY) * self.voice_level + VOICE_MEMORY * level
+            self.voices += 1
+        self.speaking, self.kept, self.quiet, self.loud_frames, self.loud_levels = False, [], 0, 0, []
         return ("end", utterance) if enough else ("dropped", b"")
 
 
@@ -545,7 +641,7 @@ class WhisperHearing:
 
     def _heard(self, utterance: bytes) -> Heard:
         try:
-            return self.hear(utterance)
+            return self.hear(self.gate.clean(utterance))  # your words, with the room turned down (SpeechGate.clean)
         except Exception as error:  # Whisper failing on one utterance must not end the listener
             print(f"voice.listen: Whisper could not hear that ({type(error).__name__})", file=sys.stderr, flush=True)
             return Heard("", False)

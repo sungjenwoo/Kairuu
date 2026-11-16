@@ -660,3 +660,26 @@ py -3.12 -m kairu guardian quit; py -3.12 -m kairu guardian run
   your usual room, or tell me and the 0.50 line can be lowered.
 - The speaker model's SHA-256 is pinned from a Hugging Face copy (alphacephei publishes no hashes); setup downloads only
   from alphacephei.com and refuses the file unless it is that same file.
+
+## Your voice over the room (16 Nov 2026)
+
+Laptop test, 16 Nov 2026: "it hears me but at the same time the sound of my surroundings, so it mixes and captures wrong".
+The speech gate (kairu/voice/whisper.py, SpeechGate) used to start an utterance on any sound three times louder than the
+room's quietest noise, and keep it going until 0.6 s of quiet: people, a TV or traffic nearby kept your utterance open and
+Whisper wrote them down with your words. Now, with numpy only (no new package, no model):
+
+- **Your level.** You talk close to the microphone, so your words are much louder than sound further away. After two
+  utterances the gate knows how loud you are. Sound quieter than a quarter of that (about -12 dB) never starts an utterance,
+  and inside one, frames quieter than 30% of your words (about -10 dB) count as quiet, so it ends 0.6 s after you stop
+  talking, not when the room goes quiet. Your level fades during quiet (halves in about 35 s), so moving away from the
+  microphone never locks you out: say it once more, a little louder.
+- **What Whisper hears.** A cleaned copy of the utterance: the room turned down 20 dB between your words (60 ms kept around
+  them, so word edges are never cut), and the room's steady noise (a fan, AC, traffic hum), learned from quiet moments, taken
+  out of every moment. The copy is in memory only, like the sound itself; nothing is written or sent. `kairu voice check`
+  prints what Whisper heard from the same cleaned copy, so it shows exactly what the listener gets.
+- Not changed: the fast lane (Vosk) and your voice print still get the sound as it came, and every "heard" rule stays.
+  For people talking near you, also turn on "only your voice" (`kairu voice enroll`, then `voice.only_my_voice: true`):
+  then a sentence in someone else's voice is never an order.
+
+Settings live in kairu/voice/whisper.py (NEAR_SHARE, START_SHARE, ROOM_DOWN, NOISE_OVER). Tests: tests_kairu/test_voice_room.py
+(made-up sound: your voice, people further away, a fan).

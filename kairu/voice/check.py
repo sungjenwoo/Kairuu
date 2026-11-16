@@ -73,7 +73,7 @@ def run(cfg, seconds: float = 15, say=print, clock=time.monotonic) -> int:
             elif happened == "end":
                 utterances += 1
                 took = clock()
-                heard = hear(utterance)
+                heard = hear(gate.clean(utterance))  # what the listener's Whisper hears: the room turned down
                 took = clock() - took
                 say(f"- {dbfs(loudest)} dB, {len(utterance) / 2 / kw.RATE:.1f} s: Whisper heard {heard.text!r} "
                     f"in {took:.1f} s (sure: {'yes' if heard.sure else 'no'}, score {heard.score}) -> {verdict(heard)}")
