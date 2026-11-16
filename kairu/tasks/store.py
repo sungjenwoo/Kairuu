@@ -63,7 +63,9 @@ class UndoEntry:
 
 class TaskStore:
     def __init__(self, data_dir):
-        self.data_dir = Path(data_dir).resolve()
+        # realpath on the text (the same as Path.resolve): a test that stands in for os.path.normpath with text in, text out
+        # broke Path.resolve on Windows, which hands normpath a Path (laptop check, 16 Nov 2026)
+        self.data_dir = Path(os.path.realpath(os.fspath(data_dir)))
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.path = self.data_dir / DB_NAME
         new = not self.path.exists()
