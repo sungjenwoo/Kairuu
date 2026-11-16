@@ -684,6 +684,61 @@ Whisper wrote them down with your words. Now, with numpy only (no new package, n
 Settings live in kairu/voice/whisper.py (NEAR_SHARE, START_SHARE, ROOM_DOWN, NOISE_OVER). Tests: tests_kairu/test_voice_room.py
 (made-up sound: your voice, people further away, a fan).
 
+
+## Gemini hearing (voice.hearing: gemini, the owner's GO of 16 Nov 2026)
+
+**Why.** On the laptop, Whisper took 6 s a sentence with little memory free, and people talking nearby were written down
+with your words. Google's Gemini hears each sentence on Google's servers in about a second, and is told to write only the
+closest speaker.
+
+**What it does.** The speech gate still decides when you start and stop, and still turns the room down (SpeechGate.clean).
+Each utterance is then sent once to Gemini (`generativelanguage.googleapis.com`, model `gemini-flash-lite-latest` unless
+`voice.gemini_model` names another), and the words come back to Kairu's own rules: "Kairu" first, the order to the task core
+and Guardian, exactly as Whisper's words. No live grey words with Gemini (each would be one more request; the free limit is
+per minute); the fast lane (Vosk) still gives them if `fast_orders: true`.
+
+**What leaves the PC.** Only that utterance's sound, as a WAV in memory, to Google, with your key. Nothing is written to
+disk. Google's free tier may use what is sent to improve its products (https://ai.google.dev/gemini-api/terms): don't speak
+anything private while it is on. A spoken "yes" or PIN is still never an approval.
+
+**If Gemini can't hear** (no internet, a refused key, the free limit), that sentence is heard by the offline Whisper (loaded
+only then), and Gemini is left alone for a minute. So the demo never goes deaf.
+
+**Turn it on (5 minutes):**
+1. A free key: https://aistudio.google.com/apikey → Create API key (starts with `AIza`).
+2. `py -3.12 -m kairu provider add gemini` → "yes" and your PIN → paste the key (it isn't shown).
+3. In config.yaml under `voice:` → `hearing: gemini` (keep `engine: whisper-base.en` for the fallback).
+4. Restart Guardian and the bar. `voice.hearing: local` turns it off again.
+
+Files: kairu/voice/gemini.py, kairu/voice/listen.py (`_gemini_hearing`), kairu/config.py, tests_kairu/test_voice_gemini.py.
+
+
+## The camera check (voice.camera: true, the owner's GO of 16 Nov 2026)
+
+**Why.** The laptop mic hears everyone in the room; people talking nearby were taken for you. With this on, the camera
+watches your mouth while the mic is on, and a sentence your lips didn't say is never an order, a wake or an answer.
+
+**What it says** when a sentence ends (kairu/voice/lips.py): "yours" (a face, lips moving for at least 30 % of it),
+"lips still" (a face, lips not moving: someone else talked), "no face" (no face for most of it), or "unchecked" (no
+pictures for that time). Not yours: the bar says "Your lips weren't moving, so that was someone else" or "I couldn't see you
+at the camera". **"Kairu, stop" still works from anyone.**
+
+**What it can't do.** When you and someone else talk at the same moment, the sound is still mixed: the check only knows
+*when* you speak, not which words were yours. A mic near your mouth (earphones) is still the best fix for that.
+
+**The pictures.** One small grey frame at a time, 10 a second, held in memory, compared with the one before, then dropped.
+Never written to disk, never sent (not even with Gemini hearing: only the sound goes), never shown. The camera opens only
+while the mic is on and is released when it goes off; Windows' camera light shows when it is on.
+
+**Turn it on:** `py -3.12 -m pip install -e .[camera]` (OpenCV, about 90 MB on disk, 60-80 MB of memory while on), then
+`camera: true` under `voice:` in config.yaml, then `py -3.12 -m kairu guardian quit`, `py -3.12 -m kairu guardian run`,
+`py -3.12 -m kairu bar quit`, `py -3.12 -m kairu bar`. Face the laptop when you speak. Without OpenCV or a camera, Kairu says
+"No camera check: ..." once and hears as before.
+
+Files: kairu/voice/lips.py, kairu/voice/whisper.py (attach_lips, _final), kairu/voice/listen.py (_camera),
+tests_kairu/test_voice_camera.py.
+
+
 ## Short orders and your voice (16 Nov 2026)
 
 Laptop test, 16 Nov 2026, with `only_my_voice: true`: orders ran, but "most of the time it says I couldn't tell it was you".

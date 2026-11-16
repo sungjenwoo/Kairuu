@@ -15,12 +15,14 @@ The AI only ever sees your order (after the privacy filter), never a file name, 
 
 import json
 import re
+import time
 
 MOST_STEPS = 8
 LONGEST_DETAIL = 200
+LONGEST_NOTE = 1500  # PC6: a list or note the brain wrote, kept as a file (files.write's own limit is far higher)
 PLANNABLE = ("files.find", "files.move", "files.rename", "files.delete", "files.write", "files.open", "files.show", "web.open",
              "web.search", "apps.open", "apps.close", "apps.arrange", "apps.list_open", "system.volume", "system.brightness", "system.status", "system.lock", "task.wait",
-             "screen.type", "screen.press", "screen.click", "screen.read")
+             "screen.type", "screen.press", "screen.click", "screen.read", "terminal.run")
 DETAILS = {  # each skill's details, as its executor in kairu/executors.py takes them (a test checks they agree)
     "files.find": ("what", "when"), "files.move": ("name", "to"), "files.rename": ("old", "new"), "files.delete": ("name",),
     "files.write": ("name", "text"), "files.open": ("name",), "files.show": ("name",),
@@ -29,10 +31,11 @@ DETAILS = {  # each skill's details, as its executor in kairu/executors.py takes
     "task.wait": ("seconds",),
     "screen.type": ("app", "text", "field", "enter"), "screen.press": ("app", "keys"), "screen.click": ("app", "target"),
     "screen.read": ("app",),
+    "terminal.run": ("command", "folder"),
 }
 OPTIONAL = {"files.find": {"when": "", "what": ""}, "files.write": {"text": ""},
             "screen.type": {"app": "", "field": "", "enter": "no"}, "screen.press": {"app": ""}, "screen.click": {"app": ""},
-            "screen.read": {"app": ""}}
+            "screen.read": {"app": ""}, "terminal.run": {"folder": ""}}
 WHAT = {
     "files.find": ("list files in the work folder by name (never opening them)",
                    'what: words in the name, a kind such as "pdfs" or "images", or a pattern such as "*.pdf"; '
@@ -42,7 +45,8 @@ WHAT = {
     "files.rename": ("rename one file in the work folder", "old: its name now; new: its new name"),
     "files.delete": ("move ONE file or folder to the Recycle Bin (the owner must approve it)", "name: its name; no patterns"),
     "files.write": ("make a NEW text file in the work folder; overwrites nothing",
-                    'name: its name with .txt, .md, .csv, .json or .html; text: its words, one line (may be "")'),
+                    'name: its name with .txt, .md, .csv, .json or .html; text: its words on one line (may be ""); for a list '
+                    'or note of several lines put \\n between the lines, then files.open it to show it'),
     "files.open": ("open one file in the work folder with its own app (documents, pictures, sound, video, text)", "name: its name"),
     "files.show": ("show one file or folder of the work folder in Explorer", "name: its name"),
     "web.open": ("open a web page in the browser", 'url: an http or https address, or a site such as "youtube"'),
@@ -57,11 +61,15 @@ WHAT = {
     "system.lock": ("lock the PC", "no details"),
     "task.wait": ("wait between steps", "seconds: 1 to 60"),
     "screen.type": ("type words in an app's window, where the cursor is or into its search or address bar",
-                    'app: the app\'s name, or "" for the app just opened or in front; text: the words; field: "", "search" or '
+                    'app: the app\'s name, or "" for the app just opened or in front; text: the words, one short line (a list or '
+                    'a note of several lines is files.write then files.open instead); field: "", "search" or '
                     '"address"; enter: "yes" to press Enter after typing into a search or address bar, else "no"'),
     "screen.press": ("press keys in an app", 'app; keys: such as "tab", "ctrl+t", "alt+left", "pagedown" or "enter"'),
     "screen.click": ("click a button, link or tab by the name shown on it", "app; target: the name on it"),
     "screen.read": ("say which buttons, links and boxes an app's window shows", "app"),
+    "terminal.run": ("run one command with no shell in the work folder or Kairu's folder (PC5); read-only ones such as git status "
+                     "run at once, others ask the owner first",
+                     'command: such as "git status" or "python -m pytest -q"; folder: "", a folder in the work folder, or "kairu"'),
 }
 EXAMPLE = ('Order: put all the pdfs in Kairu-files into a folder called pdfs\n'
            '{"steps": [{"action": "files.find", "details": {"what": "*.pdf", "when": ""}}, '
@@ -105,6 +113,43 @@ def instructions(usable_actions) -> str:
             "Skills:\n" + catalogue(usable_actions) + "\nExamples:\n" + EXAMPLE)
 
 
+NUMBERS = {("system.volume", "setting"), ("system.brightness", "setting"), ("task.wait", "seconds")}
+
+
+def _plain(action: str, details: dict) -> dict:
+    """An AI often writes a number as a number (30, not "30") and yes/no as true/false. Only these few details take that
+    form; a name or anything else that isn't text is still no plan."""
+    out = dict(details)
+    for name, value in details.items():
+        if (action, name) in NUMBERS and type(value) in (int, float) and not isinstance(value, bool):
+            out[name] = str(int(value)) if float(value).is_integer() else str(value)
+        elif action == "screen.type" and name == "enter" and isinstance(value, bool):
+            out[name] = "yes" if value else "no"
+    return out
+
+
+def _notes_as_files(steps: list, usable_actions) -> list:
+    """PC6: a step that would type a list or a note (several lines, or longer than a line) becomes "make a new text file
+    with those words, then open it" (files.write never overwrites; files.open shows it in its own app, Notepad for .txt).
+    Typing stays one short line (screen.text_problem). The plan, changed, is still shown first and runs only after yes."""
+    if not {"files.write", "files.open"} <= set(usable_actions):
+        return steps
+    out, number = [], 0
+    for step in steps:
+        details = step.get("details") if isinstance(step, dict) else None
+        text = details.get("text") if isinstance(details, dict) else None
+        if (isinstance(step, dict) and step.get("action") == "screen.type" and isinstance(text, str)
+                and ("\n" in text or len(text) > LONGEST_DETAIL) and len(text) <= LONGEST_NOTE):
+            number += 1
+            name = f"kairu-note-{time.strftime('%H%M%S')}{'-' + str(number) if number > 1 else ''}.txt"
+            words = "\\n".join(line.rstrip() for line in text.replace("\r\n", "\n").strip().split("\n"))
+            out += [{"action": "files.write", "details": {"name": name, "text": words}},
+                    {"action": "files.open", "details": {"name": name}}]
+            continue
+        out.append(step)
+    return out
+
+
 def parse(text: str, usable_actions) -> list[tuple[str, dict]]:
     """[(action, details), ...] from the brain's answer, or NoPlan. An empty list means the brain found no way."""
     body = text.strip()
@@ -120,6 +165,9 @@ def parse(text: str, usable_actions) -> list[tuple[str, dict]]:
     steps = data["steps"]
     if len(steps) > MOST_STEPS:
         raise NoPlan(f"the plan had more than {MOST_STEPS} steps")
+    steps = _notes_as_files(steps, usable_actions)
+    if len(steps) > MOST_STEPS:
+        raise NoPlan(f"the plan had more than {MOST_STEPS} steps")
     plan = []
     for step in steps:
         if not isinstance(step, dict) or set(step) - {"action", "details"} or not isinstance(step.get("action"), str):
@@ -130,11 +178,12 @@ def parse(text: str, usable_actions) -> list[tuple[str, dict]]:
         if not isinstance(details, dict):
             raise NoPlan("a step's details weren't names and text")
         wanted = details_of(action)
-        filled = {**OPTIONAL.get(action, {}), **details}
+        filled = {**OPTIONAL.get(action, {}), **_plain(action, details)}
         if set(filled) != set(wanted):
             raise NoPlan(f"the plan gave {action} the wrong details")
         for name, value in filled.items():
-            if not isinstance(value, str) or len(value) > LONGEST_DETAIL or re.search(r"[\x00-\x1f]", value):
+            longest = LONGEST_NOTE if (action, name) == ("files.write", "text") else LONGEST_DETAIL
+            if not isinstance(value, str) or len(value) > longest or re.search(r"[\x00-\x1f]", value):
                 raise NoPlan(f"the plan gave {action} a detail that isn't short text")
         plan.append((action, {name: value.strip() for name, value in filled.items()}))
     return plan

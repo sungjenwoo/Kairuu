@@ -34,7 +34,8 @@ SILENT_MIC = ("The microphone sends only silence. Check it is on and its volume 
 
 
 def main(session: str, data_dir: str, voice_model: str, voice_engine: str = "vosk", voice_live_every: float = 0.0,
-         voice_fast: bool = False, voice_only_mine: bool = False):
+         voice_fast: bool = False, voice_only_mine: bool = False, voice_hearing: str = "local", voice_gemini_model: str = "",
+         voice_camera: bool = False):
     try:
         line = link.connect(data_dir)
     except link.LinkError as error:
@@ -49,7 +50,9 @@ def main(session: str, data_dir: str, voice_model: str, voice_engine: str = "vos
         if not accepted:
             print("voice.listen: the Kairu bar did not switch this mic on; it stays off", file=sys.stderr, flush=True)
             return REFUSED
-        return _listen(line, data_dir, voice_model, voice_engine, voice_live_every, voice_fast, voice_only_mine)
+        gemini = (data_dir, voice_gemini_model) if voice_hearing == "gemini" else None
+        return _listen(line, data_dir, voice_model, voice_engine, voice_live_every, voice_fast, voice_only_mine, gemini,
+                       voice_camera)
     except link.LinkError as error:
         print(f"voice.listen: {error}; the mic is off", file=sys.stderr, flush=True)
         return None
@@ -63,32 +66,52 @@ def _tell(line, events: list[dict], **state) -> dict:
 
 
 def _listen(line, data_dir: str, voice_model: str, voice_engine: str, live_every: float = 0.0, fast: bool = False,
-            only_mine: bool = False):
+            only_mine: bool = False, gemini=None, camera: bool = False):
     try:
         place = models.hearing_ready(data_dir, voice_engine, voice_model)
     except (models.NotSetUp, KeyError) as error:
         _tell(line, [{"problem": f"Voice is not ready: {error}."}])
         return FAILED
     lane = (data_dir, voice_model, fast, only_mine) if fast or only_mine else None
-    hearing, problem, session = _load(line, place, voice_engine, live_every, lane)
+    hearing, problem, session = _load(line, place, voice_engine, live_every, lane, gemini)
     if hearing is None:
         if problem:
             _tell(line, [{"problem": problem}])
             return FAILED
         return None  # the bar ended it while the model loaded
+    lips = _camera(line, hearing) if camera else None
     try:
         mic = microphone.open_mic()
     except microphone.MicProblem as error:
         _tell(line, [{"problem": str(error)}])
+        if lips is not None:
+            lips.close()
         return FAILED
     try:
         return _hear(line, hearing, mic, data_dir, session)
     finally:
         mic.close()
+        if lips is not None:
+            lips.close()  # the camera is released with the mic
         getattr(hearing, "close", lambda: None)()
 
 
-def _load(line, place, voice_engine: str, live_every: float = 0.0, lane=None):
+def _camera(line, hearing):
+    """voice.camera (VOICE.md "The camera check"): the camera, only while the mic is on. Without OpenCV or a camera, Kairu
+    says so once and hears as before."""
+    if not hasattr(hearing, "attach_lips"):
+        return None
+    from kairu.voice import lips
+    try:
+        watch = lips.LipWatch().start()
+    except (lips.CameraProblem, OSError) as error:
+        _tell(line, [{"problem": f"No camera check: {error}."}])
+        return None
+    hearing.attach_lips(watch)
+    return watch
+
+
+def _load(line, place, voice_engine: str, live_every: float = 0.0, lane=None, gemini=None):
     """(hearing, problem, session asked for): the model loads in a thread while the bar is told every LOADING_TICK that
     the listener is still here. A big Whisper (large-v3-turbo) takes 8-15 s to load; the voice link drops a side that says
     nothing for 5 s, which ended every listener before it started (laptop test, 15 Nov 2026)."""
@@ -96,7 +119,10 @@ def _load(line, place, voice_engine: str, live_every: float = 0.0, lane=None):
 
     def load():
         try:
-            hearing = _hearing(place, voice_engine, live_every) if live_every else _hearing(place, voice_engine)
+            if gemini is not None and voice_engine in models.WHISPER_ENGINES:
+                hearing = _gemini_hearing(place, *gemini)
+            else:
+                hearing = _hearing(place, voice_engine, live_every) if live_every else _hearing(place, voice_engine)
             if lane is not None:
                 fast, problem, hard = _fast_lane(voice_engine, *lane)
                 if hard:  # your-voice-only can't be kept: no orders at all, rather than anyone's
@@ -133,6 +159,16 @@ def _hearing(place, voice_engine: str, live_every: float = 0.0):
     vosk.SetLogLevel(-1)
     from kairu.voice.hearing import Hearing
     return Hearing(vosk.Model(str(place)))
+
+
+def _gemini_hearing(place, data_dir: str, model: str):
+    """voice.hearing: gemini (VOICE.md "Gemini hearing"): each utterance heard by Gemini; the offline Whisper is loaded only
+    if Gemini can't be reached. No live looks: each would be one more request, and the free limit is per minute."""
+    from kairu.voice.gemini import GeminiHearing
+    from kairu.voice.whisper import WhisperHearing, transcriber
+    hear = GeminiHearing(data_dir, model, fallback=lambda: transcriber(place))
+    hear.warm()  # the connection to Gemini, open before your first sentence
+    return WhisperHearing(hear, live_every=0.0)
 
 
 def _fast_lane(voice_engine: str, data_dir: str, voice_model: str, fast: bool, only_mine: bool):

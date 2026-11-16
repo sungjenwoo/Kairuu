@@ -94,7 +94,8 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     # Light voice (Sprint Day 2, VOICE.md): the model comes from Guardian's config.yaml, never from a request; the listener
     # opens the mic only for the session token of a mic you switched on in the bar
     "voice.listen": Executor("kairu.voice.listen:main", _takes(session=str), ("data_dir", "voice_model", "voice_engine", "voice_live_every",
-                                                                       "voice_fast", "voice_only_mine"),
+                                                                       "voice_fast", "voice_only_mine", "voice_hearing",
+                                                                       "voice_gemini_model", "voice_camera"),
                              single=True),
     "voice.speak": Executor("kairu.voice.speak:main", _takes(text=str), ("data_dir", "voice_voice", "voice_style", "voice_tts", "voice_kokoro"),
                             single=True),
@@ -143,6 +144,21 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     "shadow.upgrade": Executor("kairu.shadow.manager:upgrade", _takes(shadow=float), ("data_dir",), single=True),
     "pack.run": Executor("kairu.shadow.manager:run_pack", _takes(name=str, text=str, job=str), ("data_dir",)),
     "pack.remove": Executor("kairu.shadow.manager:remove_pack", _takes(name=str), ("data_dir",)),
+    # Clones (TEAM.md): Main Kairu is a paired device towards each Clone, so every order is a request its own Guardian decides
+    "team.add": Executor("kairu.team.conduct:add", _takes(name=str, offer=str, code=str, share=float), ("data_dir", "relay"),
+                         single=True),
+    "team.remove": Executor("kairu.team.conduct:remove", _takes(name=str), ("data_dir",)),
+    "team.split": Executor("kairu.team.conduct:split", _takes(brief=str, name=str, deadline=float, ask=str, source=str),
+                           ("data_dir", "brain")),
+    "team.run": Executor("kairu.team.conduct:run", _takes(project=float), ("data_dir", "relay"), single=True),
+    # PC5 (BAR.md "Commands and installs"): a command as a list of words, no shell, in the work folder or Kairu's own folder
+    "terminal.run": Executor("kairu.tasks.terminal:run", _takes(job=str, command=str, folder=str), ("data_dir", "work_folder")),
+    "terminal.run_work": Executor("kairu.tasks.terminal:run_work", _takes(job=str, command=str, folder=str),
+                                  ("data_dir", "work_folder")),
+    "terminal.run_any": Executor("kairu.tasks.terminal:run_any", _takes(job=str, command=str, folder=str),
+                                 ("data_dir", "work_folder")),
+    "apps.install": Executor("kairu.tasks.terminal:install", _takes(job=str, app=str), ("data_dir",), single=True),
+    "apps.uninstall": Executor("kairu.tasks.terminal:uninstall", _takes(job=str, app=str), ("data_dir",), single=True),
 })
 
 _KINDS = {str: "text", float: "a number", bool: "true or false"}

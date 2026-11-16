@@ -59,7 +59,8 @@ DEFAULT_CONFIG = ROOT / "config.yaml"
 FEATURES = ("voice", "research")
 DEFAULT_RELAY = "https://ntfy.sh"
 RELAY = re.compile(r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*")  # scheme, host, port, path; nothing else
-PROVIDER_NAMES = ("groq", "cloudflare", "openrouter")  # kairu/brain/providers.py describes each
+BRAIN_DEFAULT = ("groq", "cloudflare", "openrouter")  # what the brain asks when brain.providers is not set
+PROVIDER_NAMES = BRAIN_DEFAULT + ("gemini",)  # kairu/brain/providers.py describes each; gemini's key is for Gemini hearing
 VOICE_ENGINES = ("whisper-base.en", "whisper-tiny.en", "whisper-large-v3-turbo", "whisper-distil-large-v3", "whisper-medium.en",
                  "whisper-small.en", "vosk")  # kairu/voice/models.py ENGINES, the same; the first is the default
 VOICE_ENGINE_NAMES = {"whisper": "whisper-base.en"}  # what "whisper" alone means (the default since 10 Nov 2026; tiny.en before)
@@ -104,7 +105,7 @@ class Config:
     mission_cpu_minutes: float = 10
     mission_max_celsius: float = 85
     brain_public_to_cloud: bool = False
-    brain_providers: tuple[str, ...] = PROVIDER_NAMES
+    brain_providers: tuple[str, ...] = BRAIN_DEFAULT
     brain_daily_cap: int = 0
     brain_talk_history: bool = True
     brain_models: tuple[tuple[str, str], ...] = ()
@@ -120,6 +121,9 @@ class Config:
     voice_listen_at_start: bool = False
     voice_barge_in: bool = False
     voice_live_every: float = 0.0  # voice.live_caption_every: 0 (off) or 0.1 to 2 seconds
+    voice_hearing: str = "local"  # voice.hearing: "local" (Whisper on this PC) or "gemini" (VOICE.md "Gemini hearing")
+    voice_gemini_model: str = ""  # voice.gemini_model: a Gemini model name, or "" for Kairu's own choice
+    voice_camera: bool = False  # voice.camera: the camera checks your lips moved (VOICE.md "The camera check")
     voice_fast: bool = False  # voice.fast_orders
     voice_only_mine: bool = False  # voice.only_my_voice
 
@@ -219,12 +223,12 @@ def load(path: Path | None = None) -> Config:
 def _voice(path, section, bar_key: str) -> dict:
     section = section or {}
     if set(section) - {"enabled", "engine", "model", "key", "voice", "style", "tts", "kokoro_voice", "listen_at_start", "barge_in",
-                       "live_caption_every", "fast_orders", "only_my_voice"}:
+                       "live_caption_every", "fast_orders", "only_my_voice", "hearing", "gemini_model", "camera"}:
         raise ConfigError(f"{path}: voice takes only enabled, engine, model, key, voice, style, tts, kokoro_voice, listen_at_start, "
-                          "barge_in, live_caption_every, fast_orders and only_my_voice")
+                          "barge_in, live_caption_every, fast_orders, only_my_voice, hearing, gemini_model and camera")
     switches = {}
     for name, field_name in (("listen_at_start", "listen_at_start"), ("barge_in", "barge_in"), ("fast_orders", "fast"),
-                             ("only_my_voice", "only_mine")):
+                             ("only_my_voice", "only_mine"), ("camera", "camera")):
         value = section.get(name, False)
         if not isinstance(value, bool):
             raise ConfigError(f"{path}: voice.{name} must be true or false")
@@ -256,8 +260,15 @@ def _voice(path, section, bar_key: str) -> dict:
     kokoro = section.get("kokoro_voice", KOKORO_VOICES[0])
     if kokoro not in KOKORO_VOICES:
         raise ConfigError(f"{path}: voice.kokoro_voice must be one of {', '.join(KOKORO_VOICES)}")
+    hearing = section.get("hearing", "local")
+    if hearing not in ("local", "gemini"):
+        raise ConfigError(f"{path}: voice.hearing must be local (Whisper on this PC) or gemini (each sentence heard by Gemini)")
+    gemini_model = section.get("gemini_model", "")
+    if not (isinstance(gemini_model, str) and re.fullmatch(r"(?:gemini-[a-z0-9.-]{1,60})?", gemini_model)):
+        raise ConfigError(f"{path}: voice.gemini_model must be a Gemini model name such as gemini-flash-lite-latest")
     return {"voice_model": model, "voice_engine": engine, "voice_key": key.upper(), "voice_voice": voice, "voice_style": style,
-            "voice_tts": tts, "voice_kokoro": kokoro, "voice_live_every": float(live), **switches}
+            "voice_tts": tts, "voice_kokoro": kokoro, "voice_live_every": float(live), "voice_hearing": hearing,
+            "voice_gemini_model": gemini_model, **switches}
 
 
 def _bar_key(path, section) -> str:
@@ -289,7 +300,7 @@ def _brain(path, section) -> dict:
     public = section.get("public_to_cloud", False)
     if not isinstance(public, bool):
         raise ConfigError(f"{path}: brain.public_to_cloud must be true or false")
-    providers = section.get("providers", list(PROVIDER_NAMES))
+    providers = section.get("providers", list(BRAIN_DEFAULT))
     if (not isinstance(providers, list) or not providers or len(set(providers)) != len(providers)
             or not all(name in PROVIDER_NAMES for name in providers)):
         raise ConfigError(f"{path}: brain.providers must list some of {', '.join(PROVIDER_NAMES)}, each once")

@@ -34,7 +34,10 @@ def test_your_words_are_kept_as_a_hash_wherever_they_are_details():
                                                                        "screen.click", "screen.confirm",
                                                                        "screen.read_text", "screen.numbers",  # PC4, the rest
                                                                        "memory.remember", "memory.forget",  # M1
-                                                                       "web.read_page", "web.ask", "web.ask_private"}  # ASK.md
+                                                                       "web.read_page", "web.ask", "web.ask_private",  # ASK.md
+                                                                       "team.add", "team.split",  # Clones (TEAM.md)
+                                                                       "terminal.run", "terminal.run_work", "terminal.run_any",  # PC5
+                                                                       "apps.install", "apps.uninstall"}
 
 
 def test_every_action_guardian_can_run_is_in_the_policy():

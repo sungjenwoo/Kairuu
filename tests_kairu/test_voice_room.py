@@ -177,3 +177,19 @@ def test_cleaning_on_whispers_thread_never_looks_into_what_the_microphones_threa
     assert problems == []
     source = kw.SpeechGate.clean.__code__.co_names
     assert "noise" not in source and "levels" not in source
+
+
+def test_kairu_a_breath_and_stop_stays_one_utterance_even_after_the_gate_has_learned_you():
+    """16 Nov 2026: the soft "s" of "stop" after "Kairu" and a breath counted as quiet, so "Kairu" ended alone and "stop"
+    was dropped as too short. One extra tenth of a second, once, when soft sound is there right at the end."""
+    import wave
+    from pathlib import Path
+
+    def recorded(name):
+        with wave.open(str(Path(__file__).parent / "voice" / f"{name}.wav")) as found:
+            return np.frombuffer(found.readframes(found.getnframes()), np.int16).astype(float)
+    gate = kw.SpeechGate()
+    quiet = np.zeros(RATE)
+    sound = np.concatenate([quiet, recorded("open_notepad"), quiet, recorded("open_notepad"), quiet, recorded("kairu_stop"), quiet])
+    ends = [kind for kind, _, _ in feed(gate, sound) if kind in ("end", "dropped")]
+    assert ends == ["end", "end", "end"]  # two orders, then "Kairu, stop" whole: nothing dropped

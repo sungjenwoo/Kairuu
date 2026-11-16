@@ -5,8 +5,14 @@ that in; the phone can't name another). It holds no authority: every step is dec
 order in the bar. A High step waits for its card: your fingerprint on that phone (D2), or `kairu link approve N` with "yes"
 and your PIN at the PC. A warning that needs "yes" is not answered from the phone, so that step isn't done. What happens is
 told to the phone with Guardian's own link.send. Exit code 0 when the order is answered.
+
+Clones (TEAM.md): an order from Main Kairu starts with its step's tag, such as "[K3.2.1] open notepad". The tag is only a
+label: it is taken off before the task core sees the order, and put back on what this PC says about it ("[K3.2.1] On it:
+..." while it runs, "[K3.2.1 finished] ..." at the end), so Main Kairu knows which task each report is about. It changes
+nothing about how the order is decided.
 """
 
+import re
 import time
 
 from kairu import config as kairu_config
@@ -15,13 +21,25 @@ from kairu.guardian import Action, Approval, Refused
 
 CARD_SECONDS = 115  # a little less than Guardian's own two minutes for an approval
 POLL_SECONDS = 0.5
+TEAM_TAG = re.compile(r"\[K(\d{1,6})\.(\d{1,2})\.(\d{1,2})\] ?")
+
+
+def split_tag(order: str) -> tuple[str, str]:
+    """("[K3.2.1]", "open notepad") for an order from Main Kairu; ("", order) for any other."""
+    found = TEAM_TAG.match(order or "")
+    if not found:
+        return "", order
+    return found.group(0).strip(), order[found.end():]
 
 
 def main(data_dir: str, order: str, device: str) -> None:
     cfg = kairu_config.load()
     client = GuardianClient(cfg)
+    label, order = split_tag(order)
 
-    def tell(text: str) -> None:
+    def tell(text: str, finished: bool = False) -> None:
+        if label:
+            text = f"{label[:-1]} finished] {text}" if finished else f"{label} {text}"
         try:
             client.run(Action("link.send", {"device": device, "type": "report", "text": text[:1500]}))
         except Refused:
@@ -50,4 +68,4 @@ def main(data_dir: str, order: str, device: str) -> None:
     from kairu.tasks.core import TaskCore
     core = TaskCore(cfg, client, approver=approve, confirmer=lambda text: False, source=device,
                     plan_approver=approve, progress=progress)
-    tell(core.handle(order) or "Done.")
+    tell(core.handle(order) or "Done.", finished=True)

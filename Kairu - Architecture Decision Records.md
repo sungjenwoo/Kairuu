@@ -825,3 +825,54 @@ own, and the same "yes" and PIN covers them; a Critical rule can never be loosen
 **Changes ADR-039:** "nothing on the owner's PC installs or merges them" becomes "nothing installs without the owner's yes
 and PIN, and only after the check passes on the upgraded Kairu". Pack Shadows (ADR-038) are unchanged.
 
+
+## ADR-043 — Clones: Main Kairu splits a project across Kairus on teammates' laptops (16 Nov 2026, proposed)
+
+**Why (the owner, 16 Nov 2026, two days before the Buildathon):** "Today we have to complete all this 3, by midnight": the
+progress bars' rows Main Kairu + Clones, Laptop control and Tenmin-style voice. The Clones row: a Clone on each employee
+laptop, the manager splits a project to the Clones, the Clones sync as a team, and a manager progress view.
+
+**Proposed (built on branch clones-pc5-pc7, TEAM.md):** towards a Clone, Main Kairu is a paired device exactly like the
+phone (paired at the Clone with `kairu device pair` and its code), so every order is a D4 mission (task.order) that the
+Clone's own Guardian decides; High waits for "yes" and the PIN on that laptop; Main Kairu never holds or sends an approval.
+team.add High, team.run and team.remove Medium, team.split Low (the brain, as brain.plan, read strictly). A Clone's reports
+are data on the team board; a report moves a task only when its tag names that Clone's running task and step. The Clones
+sync through Main Kairu (the hub): hand-off when the tasks a task waits for are done. Slipping and at-risk on the board.
+
+## ADR-044 — PC5: commands, Git, test runs and winget installs with no shell (16 Nov 2026, proposed)
+
+**Proposed (BAR.md "Commands and installs"):** a command is a Guardian action run as a list of words with no shell, only in
+the work folder or Kairu's folder; its tier comes from what it is (terminal.classify, in the core and again in the action):
+read-only safe list Low (terminal.run), work safe list Medium (terminal.run_work), anything else High (terminal.run_any),
+admin rights and Windows security, boot, users, disks, services or HKLM Critical (terminal.admin, no executor). winget
+install and uninstall High; a silent or hidden install Critical (apps.install_hidden). The hands still never type into a
+terminal window. Matches the App Master Plan's tiers for "Terminal & code" and "Apps install".
+
+## ADR-045 — PC6 and PC7: plans about any PC order, the plan journal, `kairu doctor` (16 Nov 2026, proposed)
+
+**Proposed (BAR.md "Do whatever I say"):** free-form orders may be about apps, windows, volume, brightness, git and tests
+too; plans may hold terminal.run (the command keeps its own tier). A plan is still shown first and runs after "yes" (and the
+PIN for its one High step); still at most 8 steps. data/plan-journal.json records a plan's steps and how many are done; a
+cut-off plan is told once, "go on with the plan" runs the rest only as a new plan shown and decided again, "forget the plan"
+empties it. `kairu doctor` (owner command, read only): Guardian's state, Kairu's memory per program, the PC's free memory.
+
+
+## ADR-046 — Gemini hearing: each sentence heard by Google's Gemini, the offline Whisper as fallback (16 Nov 2026, proposed)
+
+**Why (the owner, 16 Nov 2026):** the laptop's Whisper took 6 s a sentence and mixed in people talking nearby; "start building
+... fast and accurate", then "GO Gemini hearing", accepting that spoken sentences go to Google.
+
+**Proposed (VOICE.md "Gemini hearing"):** voice.hearing: local (default) or gemini, Guardian's setting. With gemini, each
+utterance the gate ended goes once, in memory, to generativelanguage.googleapis.com with the sealed key from
+`kairu provider add gemini` (High); the words are only words; no live looks; on any failure the offline Whisper hears and
+Gemini rests a minute. Changes the voice rule "no sound leaves the PC" for this one setting. Google's free tier may use what
+is sent to improve its products: said in VOICE.md. The brain uses Gemini only if gemini is in brain.providers.
+
+
+## ADR-047 — The camera check: a sentence your lips didn't say is never yours (16 Nov 2026, proposed)
+
+**Why (the owner, 16 Nov 2026):** "my cousins are talking ... Kairu gets confused"; "Kairu can use the camera ... it identifies
+who is talking". **Proposed (VOICE.md "The camera check"):** voice.camera (default off); the camera only while the mic is on,
+frames in memory only; per utterance "yours", "lips still", "no face" or "unchecked"; not yours is never an order, wake or
+answer, "Kairu, stop" from anyone. Narrowed from "whenever it wants" to "only while the mic is on". New optional dependency:
+opencv-python (pyproject extra camera). Limit, said to the owner: simultaneous talkers stay mixed.

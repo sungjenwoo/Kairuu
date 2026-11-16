@@ -303,6 +303,69 @@ Restart Guardian and the bar first (`kairu guardian quit`, `kairu guardian run`,
 Then `kairu audit show -n 40`: `screen.read_text`, `screen.numbers`, `hands.mark_safe` (with WhatsApp's name: not private),
 `hands.unmark_safe`, and none of your words.
 
+## Commands and installs (PC5, ADR-044 proposed)
+
+Kairu never types into a terminal window. A command runs as a Guardian action (kairu/tasks/terminal.py), as a list of words
+with **no shell**: no pipes, `&&`, `;` or redirection, one program at a time, only in your **work folder** (or a folder in it)
+or **Kairu's own folder**. Its tier comes from the command itself, decided in the core and again inside the action:
+
+| Orders | Action | Tier |
+| --- | --- | --- |
+| "git status", "git log in kairu", "run the command pip list", winget list/search, version checks | terminal.run | Low |
+| "run the kairu tests", "run the tests in site", "git pull in kairu", git add/commit, npm test/build | terminal.run_work | Medium |
+| "run the command git push", anything not on the two safe lists | terminal.run_any | High: shown in full, yes + PIN |
+| runas, sudo, gsudo, bcdedit, netsh, sc, net user, reg on HKLM, Defender, encoded PowerShell | terminal.admin | Critical: refused |
+| "install VLC", "uninstall Zoom" (winget, by its exact id for common apps, else its exact name) | apps.install / apps.uninstall | High |
+| "install VLC silently", "quietly install …" | apps.install_hidden | Critical: refused |
+
+What a command prints is data: the last 1,200 characters, cleaned of colours and progress bars, shown to you, never sent and
+never in the audit log. `python` always means Kairu's own Python (never the Microsoft Store stand-in). Test runs may take 15
+minutes, installs 20; `kairu stop` ends them at once with everything they started.
+
+### The PC5 test (you, about 10 minutes)
+
+1. `git status in kairu` → the branch and changes, at once (Low).
+2. `run the kairu tests` → runs `python -m pytest -q -x` in Kairu's folder; the bar shows the last lines (Medium).
+3. `install vlc` → the card with yes + PIN; winget installs VLC; `uninstall vlc` → card again.
+4. `install vlc silently` → refused (Critical). `run the command runas /user:Administrator cmd` → refused (Critical).
+5. `run the command git status | findstr main` → refused: one command at a time.
+6. `run the command curl https://example.com` → the card (High); refuse it: nothing ran.
+
+## Do whatever I say (PC6) and when a plan is cut off (PC7)
+
+**PC6.** A free-form order the rules don't know may now be about apps, windows, the volume and brightness, git and tests
+too, not only files and the web ("open notepad, write today's plan and set the volume to 20"; "check git status in kairu and
+run the tests"). The brain turns it into steps of Kairu's own skills (now also `terminal.run`, whose tier still comes from
+the command: a plan can't make `git push` Low). You see the plan first and say "yes" (with the PIN if one step is High);
+each step is decided by Guardian, each result is checked, and a step that doesn't work stops the rest and says why.
+"Kairu, stop" or Ctrl+Alt+K halts it between steps or mid-step. A plan still has at most 8 steps and one High step.
+
+**PC7.** While a plan runs, `data/plan-journal.json` keeps its steps and how many are done (on this PC only; never sent,
+never in the audit log). Each step is one Guardian action that either finished or was ended whole, so nothing is left
+half-done: what a finished step changed is in the undo log as always. If the plan is cut off (a stop, Safe Mode, Guardian
+ending or restarting, the bar closing), Kairu says which steps were done and which weren't, and says it once more on your
+next order. **"go on with the plan"** shows you only the steps left and runs them after your "yes", each decided by Guardian
+again; **"forget the plan"** empties the journal. A journal naming a skill plans may not use is forgotten, never run.
+
+`kairu doctor` (an owner command, read only): Guardian's state, the memory each of Kairu's programs uses (budget 1,200 MB
+together), the PC's free memory, and whether a cut-off plan is waiting.
+
+### The PC6 + PC7 test (you, about 10 minutes)
+
+1. "open notepad, type hello team in notepad and set the volume to 20" → three known steps, done one by one.
+2. "check git status in kairu and then run the tests" → a plan is shown (git status Low, tests Medium); "yes" → both run.
+3. A plan of three steps: press Ctrl+Alt+K during step 2 → "Stopped …"; `kairu resume`; type any order → it ends with
+   "Your last plan was cut off after 1 of 3 steps …"; "go on with the plan" → only the rest is shown; "yes" → done.
+4. Same, then "forget the plan" → "go on with the plan" says there's no plan waiting.
+5. `kairu doctor` → Guardian running, each Kairu program's MB, the PC's free memory.
+
+## The Part 1 gate test (PC7: every row again, about 40 minutes)
+
+Re-run, in order: the Sprint Day 1 gate test, the Day 4 gate test, the hand test, the PC4 test, the PC5 test and the PC6 +
+PC7 test above. Then, while a plan runs, restart Guardian (tray → Stop, then `kairu guardian`): the step that was running
+ended whole, the rest didn't run, and the next order tells you what was cut off. Ctrl+Alt+K ends everything in under 1 s
+(`kairu audit` shows `seconds_since_stop`). `kairu doctor` stays within budget with the bar, the workspace and voice on.
+
 ## The work folder
 
 `tasks.work_folder` in Guardian's `config.yaml`. By default a new, empty `Kairu-files` in your user folder, made on first use.

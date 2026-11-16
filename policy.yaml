@@ -388,6 +388,44 @@ actions:
     private: true
     description: Shut this PC down; whatever is open and unsaved may be lost
 
+  # Clones (TEAM.md): Main Kairu splits a project across Kairus on other laptops; each Clone's own Guardian decides every step
+  team.add:
+    tier: High
+    private: true
+    description: Make a Clone - pair Main Kairu with a Kairu on another laptop, with the offer and 6-digit code that laptop showed; from then on Main Kairu can send it orders, which that laptop's Guardian still decides one by one
+  team.remove:
+    tier: Medium
+    description: Forget a Clone and Main Kairu's keys for it
+  team.split:
+    tier: Low
+    private: true
+    description: Ask the free cloud AI to split a project brief into tasks for your Clones (a public brief only, as with plans); kept on this PC until you start it
+  team.run:
+    tier: Medium
+    description: Run a project - send each Clone its next order through Kairu Link and read what each says; every order is a request that the Clone's own Guardian decides, with that laptop's PIN for High
+
+  # PC5 (BAR.md "Commands and installs"): commands as a list of words, no shell, in the work folder or Kairu's own folder
+  terminal.run:
+    tier: Low
+    private: true
+    description: Run a read-only command from the safe list (git status, log or diff, version checks, pip or winget list) in your work folder or Kairu's folder
+  terminal.run_work:
+    tier: Medium
+    private: true
+    description: Run a work command from the safe list (git pull, add or commit, a test run such as pytest or npm test) in your work folder or Kairu's folder
+  terminal.run_any:
+    tier: High
+    private: true
+    description: Run a command that is not on the safe list, exactly as shown, with no shell, in your work folder or Kairu's folder
+  apps.install:
+    tier: High
+    private: true
+    description: Install an app with winget, Windows' own installer, by its exact name or id
+  apps.uninstall:
+    tier: High
+    private: true
+    description: Uninstall an app with winget
+
   # Critical (Master Plan v2.0: money, banking and security settings are always blocked)
   money.spend:
     tier: Critical
@@ -407,3 +445,9 @@ actions:
   system.destroy:
     tier: Critical
     description: Irreversible damage to the system, such as formatting a drive
+  terminal.admin:
+    tier: Critical
+    description: Run a command with admin rights, or one that changes Windows' security, boot, users, disks, services or machine-wide registry
+  apps.install_hidden:
+    tier: Critical
+    description: Install an app silently, quietly or hidden, without you seeing it

@@ -47,7 +47,9 @@ QUIET_BEFORE_SPEAKING = 0.6  # you have been silent this long
 ECHO_TAIL = 0.4  # the mic stays paused this long after Kairu has spoken, for the last sound in the room
 NOT_CAUGHT = "Sorry, I didn't catch that. Could you say it again?"
 NOT_YOU = {"not yours": "That didn't sound like your voice, so I didn't do it.",  # voice.only_my_voice
-           "too short": "I couldn't tell it was you. Please say it a little longer."}
+           "too short": "I couldn't tell it was you. Please say it a little longer.",
+           "lips still": "Your lips weren't moving, so that was someone else. I didn't do it.",  # voice.camera
+           "no face": "I couldn't see you at the camera, so I didn't do it. Face the laptop and say it again."}
 REPLY_SECONDS = 8  # after Kairu asks a question aloud, with the mic on: it listens this long for your answer (VOICE.md)
 SPOKEN_STEPS = ("web.ask", "web.ask_private", "web.read_page", "screen.read_text")  # their reply is an answer, so it is spoken
 # only a real answer, never a refusal ("Notepad shows: ..." is screen.read_text's, PC4)

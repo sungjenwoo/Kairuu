@@ -453,6 +453,12 @@ class Windows:
         typing stops there."""
         from kairu import hands
         hands.keys_released()
+        if len(text) >= hands.PASTE_FROM:
+            if not hands.in_front(window.handle):
+                raise PcProblem("I stopped typing: another window came to the front")
+            if hands.paste_text(text, window.handle):
+                time.sleep(0.15)
+                return
         units = text.encode("utf-16-le")
         letters = [int.from_bytes(units[at:at + 2], "little") for at in range(0, len(units), 2)]
         # One letter at a time (a surrogate pair stays together). Sent in batches, Windows 11's Notepad and other new apps
@@ -463,6 +469,13 @@ class Windows:
             size = 2 if 0xD800 <= letters[at] <= 0xDBFF and at + 1 < len(letters) else 1
             if not hands.in_front(window.handle):
                 raise PcProblem("I stopped typing: another window came to the front")
+            if letters[at] in (10, 13):  # a new line is Enter (a typed line break is not one in most apps)
+                if letters[at] == 13 and at + 1 < len(letters) and letters[at + 1] == 10:
+                    at += 1
+                hands.send([hands.key(0x0D, False), hands.key(0x0D, True)], window.handle)
+                at += 1
+                time.sleep(hands.TYPE_GAP)
+                continue
             events = []
             for unit in letters[at:at + size]:
                 events += [hands.key(0, False, unit), hands.key(0, True, unit)]

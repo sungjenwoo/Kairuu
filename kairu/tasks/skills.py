@@ -195,6 +195,20 @@ SKILLS = (
     Skill("hands.mark_safe", "kairu.tasks.screen:mark_safe", _phrases(
         rf"mark {THE}{APPN}(?: app)? (?:as )?safe", rf"(?:make|set) {THE}{APPN}(?: app)? (?:a )?safe(?: app)?",
         rf"add {THE}{APPN}(?: app)? to (?:the |kairu's |your )?safe (?:list|apps)")),
+    # PC5 (BAR.md "Commands and installs"): commands with no shell, and winget. The core picks the tier from the command itself
+    # (terminal.classify): read-only safe list Low, work safe list Medium, anything else High, admin rights Critical
+    Skill("terminal.run", "kairu.tasks.terminal:run", _phrases(
+        (r"run (?:the |my )?kairu(?:'s)? tests", {"command": "python -m pytest -q -x", "folder": "kairu"}),
+        (r"run (?:the |my )?tests(?: in (?P<folder>.+?))?", {"command": "python -m pytest -q -x", "folder": ""}),
+        (r"(?:run )?(?P<command>git (?:status|log|diff|pull|fetch|branch))(?: in (?P<folder>.+?))?", {"folder": ""}),
+        (r"(?:run|execute) (?:the )?(?:command|terminal command) [`\"'“]?(?P<command>.+?)[`\"'”]?(?: in (?P<folder>(?:the )?(?:work folder|kairu(?:-guardian)?|[\w .-]{1,40})))?",
+         {"folder": ""}))),
+    Skill("apps.install", "kairu.tasks.terminal:install", _phrases(
+        rf"(?P<hidden>silently|quietly|secretly) install {THE}(?P<app>[a-z0-9][a-z0-9 .+#_-]{{0,59}}?)(?: app)?",
+        rf"install {THE}(?P<app>[a-z0-9][a-z0-9 .+#_-]{{0,59}}?)(?: app)?(?: (?:with|using|from) winget)?")),
+    Skill("apps.uninstall", "kairu.tasks.terminal:uninstall", _phrases(
+        rf"uninstall {THE}(?P<app>[a-z0-9][a-z0-9 .+#_-]{{0,59}}?)(?: app)?(?: (?:with|using|from) winget)?",
+        rf"remove (?:the )?app (?P<app>[a-z0-9][a-z0-9 .+#_-]{{0,59}})")),
     Skill("task.wait", "kairu.tasks.actions:wait", _phrases(
         r"wait (?:for )?(?P<seconds>\d{1,3}) ?(?:seconds?|secs?|s)", (r"wait (?:for )?(?:a|one) (?:second|sec)", {"seconds": "1"}),
         (r"wait (?:for )?(?:a )?(?:few|couple of) seconds", {"seconds": "3"}), (r"wait (?:for )?(?:a|one) minute", {"seconds": "60"}))),

@@ -134,6 +134,7 @@ class SpeechGate:
         self.ended_by_pause, self.ended_loud = False, 0  # how the last utterance ended: by a pause? its loud frames
         self.voice_level, self.voices = 0.0, 0  # how loud you are at the microphone, and from how many utterances
         self.loud_levels: list[float] = []  # this utterance's loud frames: how loud you are in it
+        self.graced = False  # this utterance already had its one extra tenth of a second (feed)
         self.room_spectrum = None  # the room's own steady noise, from quiet moments (numbers only, never sound)
         self.room_line = float(SPEECH_LEVEL)  # the speech line of the last tenth of a second: what clean() reads, from Whisper's
         # own thread, so it never looks into `levels` while the microphone's thread is adding to it
@@ -178,8 +179,8 @@ class SpeechGate:
         loud = levels[levels > line]
         if loud.size < 3:
             return sound
-        near = levels >= max(line, NEAR_SHARE * float(np.percentile(loud, 75)))
-        near = np.convolve(near.astype(np.float32), np.ones(2 * HANG_FRAMES + 1, np.float32), mode="same") > 0
+        loud_now = levels >= max(line, NEAR_SHARE * float(np.percentile(loud, 75)))
+        near = np.convolve(loud_now.astype(np.float32), np.ones(2 * HANG_FRAMES + 1, np.float32), mode="same") > 0
         gains = np.where(near, 1.0, ROOM_DOWN).astype(np.float32)
         gain = np.repeat(gains, FRAME)
         gain = np.convolve(gain, np.ones(80, np.float32) / 80, mode="same")  # 5 ms ramps: no clicks where it turns down
@@ -237,6 +238,13 @@ class SpeechGate:
         self.loud_frames += loud
         self.loud_levels.extend(float(level) for level in levels[hits])
         self.quiet = 0 if voiced else self.quiet + 1
+        if voiced:
+            self.graced = False
+        elif self.quiet >= END_CHUNKS and not self.graced and np.count_nonzero(levels > self.room_line) >= VOICED_FRAMES:
+            # the pause would end it, but there is soft sound right now (the "s" of "stop" after "Kairu" and a breath): one
+            # more tenth of a second, once, to hear whether a word follows (16 Nov 2026: "Kairu, stop" lost its "stop")
+            self.graced = True
+            return None, b""
         if self.quiet < END_CHUNKS and len(self.kept) * len(sound) < MOST_SECONDS * self.rate * 2:
             return None, b""
         utterance, enough = b"".join(self.kept[:len(self.kept) - max(self.quiet - 2, 0)]), self.loud_frames >= LEAST_SPEECH_FRAMES
@@ -245,7 +253,7 @@ class SpeechGate:
             level = self.you()
             self.voice_level = level if not self.voices else (1 - VOICE_MEMORY) * self.voice_level + VOICE_MEMORY * level
             self.voices += 1
-        self.speaking, self.kept, self.quiet, self.loud_frames, self.loud_levels = False, [], 0, 0, []
+        self.speaking, self.kept, self.quiet, self.loud_frames, self.loud_levels, self.graced = False, [], 0, 0, [], False
         return ("end", utterance) if enough else ("dropped", b"")
 
 
@@ -417,6 +425,8 @@ class WhisperHearing:
         self.fast: fastlane.FastLane | None = None  # voice.fast_orders / voice.only_my_voice (attach_fast)
         self._fast_closed: tuple[int, int] | None = None  # (utterance, loud frames) of the fast lane's last closing look
         self._voices: dict[int, str] = {}  # utterance -> whose voice it was (fastlane.FastLane.voice)
+        self.lips = None  # voice.camera (attach_lips): kairu/voice/lips.py's LipWatch
+        self._lips: dict[int, str] = {}  # utterance -> what the camera saw (LipWatch.verdict)
         self.soft_problem = ""
         self._results: queue.SimpleQueue = queue.SimpleQueue()
         self._work: queue.SimpleQueue | None = None
@@ -478,6 +488,9 @@ class WhisperHearing:
                 number = self._utterance_no
                 if self.fast is not None:
                     self._voices[number] = self.fast.end()  # whose voice, before Whisper's words are used
+                if self.lips is not None:  # voice.camera: were your lips moving while this was said?
+                    ended = time.monotonic()
+                    self._lips[number] = self.lips.verdict(ended - len(utterance) / (2 * self.rate), ended)
                 self._waiting += 1
                 same = self._closing_is_whole(number)
                 if same and self._closing[2] is not None:  # the closing look heard exactly this: never heard twice
@@ -533,6 +546,10 @@ class WhisperHearing:
     def close(self) -> None:
         if self._work is not None:
             self._work.put(None)
+
+    def attach_lips(self, lips) -> None:
+        """voice.camera (kairu/voice/lips.py): an utterance your lips didn't say is never yours."""
+        self.lips = lips
 
     def attach_fast(self, lane: "fastlane.FastLane") -> None:
         """The fast lane (voice.fast_orders / voice.only_my_voice): Vosk beside Whisper, on the same sound."""
@@ -670,7 +687,12 @@ class WhisperHearing:
         self.heard_at = at
         early, self._early = (self._early[1] if self._early and self._early[0] == number else None), None
         voice = self._voices.pop(number, "unchecked")
-        if self.fast is not None and self.fast.voiceprint is not None and voice != "yours":
+        lips = self._lips.pop(number, "unchecked")
+        if lips in ("lips still", "no face") and not (self.fast is not None and self.fast.voiceprint is not None):
+            voice = lips  # the camera decides when your voice print doesn't
+        elif lips in ("lips still", "no face") and voice == "yours":
+            voice = lips  # your voice, but your lips didn't move: a recording, or someone who sounds like you
+        if voice in ("lips still", "no face") or (self.fast is not None and self.fast.voiceprint is not None and voice != "yours"):
             woke, said = split_wake(heard.text)
             if not (w.is_stop(w.clean(said)) and (self.session or woke)):  # "Kairu, stop" works from anyone
                 if woke or self.session:
