@@ -134,6 +134,7 @@ class SpeechGate:
         self.ended_by_pause, self.ended_loud = False, 0  # how the last utterance ended: by a pause? its loud frames
         self.voice_level, self.voices = 0.0, 0  # how loud you are at the microphone, and from how many utterances
         self.loud_levels: list[float] = []  # this utterance's loud frames: how loud you are in it
+        self.graced = False  # this utterance already had its one extra tenth of a second (feed)
         self.room_spectrum = None  # the room's own steady noise, from quiet moments (numbers only, never sound)
         self.room_line = float(SPEECH_LEVEL)  # the speech line of the last tenth of a second: what clean() reads, from Whisper's
         # own thread, so it never looks into `levels` while the microphone's thread is adding to it
@@ -178,8 +179,8 @@ class SpeechGate:
         loud = levels[levels > line]
         if loud.size < 3:
             return sound
-        near = levels >= max(line, NEAR_SHARE * float(np.percentile(loud, 75)))
-        near = np.convolve(near.astype(np.float32), np.ones(2 * HANG_FRAMES + 1, np.float32), mode="same") > 0
+        loud_now = levels >= max(line, NEAR_SHARE * float(np.percentile(loud, 75)))
+        near = np.convolve(loud_now.astype(np.float32), np.ones(2 * HANG_FRAMES + 1, np.float32), mode="same") > 0
         gains = np.where(near, 1.0, ROOM_DOWN).astype(np.float32)
         gain = np.repeat(gains, FRAME)
         gain = np.convolve(gain, np.ones(80, np.float32) / 80, mode="same")  # 5 ms ramps: no clicks where it turns down
@@ -237,6 +238,13 @@ class SpeechGate:
         self.loud_frames += loud
         self.loud_levels.extend(float(level) for level in levels[hits])
         self.quiet = 0 if voiced else self.quiet + 1
+        if voiced:
+            self.graced = False
+        elif self.quiet >= END_CHUNKS and not self.graced and np.count_nonzero(levels > self.room_line) >= VOICED_FRAMES:
+            # the pause would end it, but there is soft sound right now (the "s" of "stop" after "Kairu" and a breath): one
+            # more tenth of a second, once, to hear whether a word follows (16 Nov 2026: "Kairu, stop" lost its "stop")
+            self.graced = True
+            return None, b""
         if self.quiet < END_CHUNKS and len(self.kept) * len(sound) < MOST_SECONDS * self.rate * 2:
             return None, b""
         utterance, enough = b"".join(self.kept[:len(self.kept) - max(self.quiet - 2, 0)]), self.loud_frames >= LEAST_SPEECH_FRAMES
@@ -245,7 +253,7 @@ class SpeechGate:
             level = self.you()
             self.voice_level = level if not self.voices else (1 - VOICE_MEMORY) * self.voice_level + VOICE_MEMORY * level
             self.voices += 1
-        self.speaking, self.kept, self.quiet, self.loud_frames, self.loud_levels = False, [], 0, 0, []
+        self.speaking, self.kept, self.quiet, self.loud_frames, self.loud_levels, self.graced = False, [], 0, 0, [], False
         return ("end", utterance) if enough else ("dropped", b"")
 
 
@@ -333,8 +341,8 @@ class StandInWhisper:
 def warm(hear) -> None:
     """Whisper's first sentence pays for setting itself up (several seconds with a big model on a laptop CPU): this pays
     it with half a second of silence while the model loads, never on your first real sentence (laptop test, 15 Nov 2026)."""
-    if isinstance(hear, StandInWhisper):
-        return  # the tests' pretend Whisper has nothing to set up, and would count it as a sentence
+    if not isinstance(hear, Whisper):
+        return  # only the real Whisper sets itself up; a pretend one in the tests would count it as a sentence
     try:
         hear(bytes(RATE))  # 0.5 s of 16-bit silence
     except Exception:  # only a warm-up: a real problem shows on the first real sentence, as before
