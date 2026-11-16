@@ -455,14 +455,20 @@ class Windows:
         hands.keys_released()
         units = text.encode("utf-16-le")
         letters = [int.from_bytes(units[at:at + 2], "little") for at in range(0, len(units), 2)]
-        for start in range(0, len(letters), hands.TYPE_CHUNK):
+        # One letter at a time (a surrogate pair stays together). Sent in batches, Windows 11's Notepad and other new apps
+        # read a typed letter only when they get to it, by then the batch's last one: "milk is white" came out as
+        # "milk    eeeee" (laptop test, 16 Nov 2026).
+        at = 0
+        while at < len(letters):
+            size = 2 if 0xD800 <= letters[at] <= 0xDBFF and at + 1 < len(letters) else 1
             if not hands.in_front(window.handle):
                 raise PcProblem("I stopped typing: another window came to the front")
             events = []
-            for unit in letters[start:start + hands.TYPE_CHUNK]:
+            for unit in letters[at:at + size]:
                 events += [hands.key(0, False, unit), hands.key(0, True, unit)]
             hands.send(events, window.handle)
-            time.sleep(0.02)
+            at += size
+            time.sleep(hands.TYPE_GAP)
         time.sleep(0.15)  # the app's own suggestions settle before Enter
 
     def press(self, window: Window, keys: str) -> None:
