@@ -652,7 +652,7 @@ py -3.12 -m kairu guardian quit; py -3.12 -m kairu guardian run
   data/voice/my-voice.json. No sound, no words. It prints how close each sentence was (Kairu takes 0.50 or more as you).
   `kairu voice enroll --forget` deletes it.
 - Then every utterance's voice print is compared with yours. Not yours: never an order, a wake or an answer; the bar says
-  "That didn't sound like your voice". Too short to tell (under about 0.6 s of voice): treated as not yours, "say it a
+  "That didn't sound like your voice". Too short to tell (under about 0.3 s of voice, was 0.6 s until 16 Nov 2026): treated as not yours, "say it a
   little longer". "Kairu, stop" works from anyone, always.
 - It fails closed: with only_my_voice on but no voice print or models, the mic does not switch on and the bar says why.
 - Honest limit: a voice print is not a password. A recording of you, or someone with a very similar voice, can pass; High
@@ -737,3 +737,18 @@ while the mic is on and is released when it goes off; Windows' camera light show
 
 Files: kairu/voice/lips.py, kairu/voice/whisper.py (attach_lips, _final), kairu/voice/listen.py (_camera),
 tests_kairu/test_voice_camera.py.
+
+
+## Short orders and your voice (16 Nov 2026)
+
+Laptop test, 16 Nov 2026, with `only_my_voice: true`: orders ran, but "most of the time it says I couldn't tell it was you".
+Vosk's speaker model counts only the 10 ms frames it is sure are speech, and Kairu asked for 60 of them (0.6 s) before it
+compared your voice at all: a short order like "Kairu, open Notepad" often had fewer. Now (kairu/voice/fastlane.py):
+
+- **Too short** is under 30 frames (about 0.3 s of voice), not 60.
+- **A short order** (under 80 frames) is yours from a cosine of 0.42 (MATCH_SHORT), a longer one from 0.50 as before: a voice
+  print from little sound wavers more, even for you. Someone else's voice is usually far below both. A voice print is still
+  not a password: High steps still need your typed "yes" and PIN, and "Kairu, stop" still works from anyone.
+- **`kairu voice enroll` now also asks for three short orders** ("Kairu, open Notepad.", "Kairu, volume fifty.", "Kairu,
+  what's open?"; at least 0.6 s each), and every sentence counts the same in your voice print (each made the same length
+  first), so short orders weigh as much as the long sentences. **Run `kairu voice enroll` again** to get this.

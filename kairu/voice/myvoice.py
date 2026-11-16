@@ -20,8 +20,13 @@ SENTENCES = (
     "The quick brown fox jumps over the lazy dog near the river bank.",
     "Kairu, what is the weather like in Hyderabad today?",
     "I am setting up my own voice so that only I can give you orders.",
+    "Kairu, open Notepad.",  # short orders too (16 Nov 2026): most orders are short, and a short one's voice print differs
+    "Kairu, volume fifty.",
+    "Kairu, what's open?",
 )
-LEAST_SECONDS = 1.5  # a sentence shorter than this gives a poor voice print: asked again
+SHORT_SENTENCES = frozenset(SENTENCES[5:])
+LEAST_SECONDS = 1.5  # a long sentence shorter than this gives a poor voice print: asked again
+SHORTEST_SECONDS = 0.6  # and a short order shorter than this
 ENROLL_SECONDS = 120
 
 
@@ -62,6 +67,19 @@ def forget(data_dir) -> bool:
 def average(prints: list[tuple[list[float], int]]) -> list[float]:
     frames = sum(count for _, count in prints)
     return [sum(vector[i] * count for vector, count in prints) / frames for i in range(SIZE)]
+
+
+def blend(prints: list[tuple[list[float], int]]) -> list[float]:
+    """Your voice print from your sentences: each one counts the same (made the same length first), so the short orders
+    weigh as much as the long sentences, however few frames they have."""
+    import math
+    units, sizes = [], []
+    for vector, _ in prints:
+        size = math.sqrt(sum(value * value for value in vector)) or 1.0
+        units.append([value / size for value in vector])
+        sizes.append(size)
+    scale = sum(sizes) / len(sizes)  # back to a voice print's own size (the match looks only at its direction)
+    return [scale * sum(unit[i] for unit in units) / len(units) for i in range(SIZE)]
 
 
 def enroll(cfg, say=print, clock=time.monotonic, opened=None) -> int:
@@ -105,7 +123,8 @@ def enroll(cfg, say=print, clock=time.monotonic, opened=None) -> int:
                     lane._piece(json.loads(lane.words.FinalResult()))
                     got, frames = lane._prints, sum(count for _, count in lane._prints)
                     lane.drop()
-                    if len(utterance) / 2 / kw.RATE < LEAST_SECONDS or frames < fastlane.LEAST_FRAMES:
+                    least = SHORTEST_SECONDS if sentence in SHORT_SENTENCES else LEAST_SECONDS
+                    if len(utterance) / 2 / kw.RATE < least or frames < fastlane.LEAST_FRAMES:
                         say("  That was short; please say the whole sentence again.")
                         continue
                     prints.append((average(got), frames))
@@ -115,13 +134,13 @@ def enroll(cfg, say=print, clock=time.monotonic, opened=None) -> int:
                 return 1
     finally:
         mic.close()
-    mine = average(prints)
+    mine = blend(prints)
     scores = [fastlane.cosine(vector, mine) for vector, _ in prints]
     place = save(cfg.data_dir, mine, len(prints))
     say(f"Kept your voice print in {place} (numbers only, no sound).")
-    say("How close each sentence was to it (1.00 is the same; Kairu takes " f"{fastlane.MATCH:.2f} or more as you): "
-        + ", ".join(f"{score:.2f}" for score in scores))
-    if min(scores) < fastlane.MATCH + 0.1:
+    say("How close each sentence was to it (1.00 is the same; Kairu takes " f"{fastlane.MATCH:.2f} or more as you, "
+        f"{fastlane.MATCH_SHORT:.2f} for a short order): " + ", ".join(f"{score:.2f}" for score in scores))
+    if min(scores) < fastlane.MATCH_SHORT + 0.1:
         say("One sentence was close to the line: run this again in a quiet room, in your usual voice.")
     say("To use it: voice.only_my_voice: true in config.yaml, then restart Guardian.")
     return 0
