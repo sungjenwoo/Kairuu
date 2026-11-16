@@ -90,6 +90,96 @@ def send(events, to: int) -> None:
         raise PcProblem("Windows blocked the keys (an app run as administrator can't be typed into)")
 
 
+PASTE_FROM = 20  # letters: longer words are pasted (pc.Windows.type_text); typed letter by letter, Windows 11's Notepad
+# garbled them even at 35 ms a letter ("a short to-do list" came out as "a hhort sssssssst", laptop test, 16 Nov 2026)
+TEXT_FORMATS = {1, 7, 13, 16}  # CF_TEXT, CF_OEMTEXT, CF_UNICODETEXT, CF_LOCALE: what Windows makes from one piece of text
+
+
+def _clipboard():
+    import ctypes
+    from ctypes import wintypes
+    user32, kernel32 = ctypes.WinDLL("user32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
+    user32.OpenClipboard.argtypes, user32.OpenClipboard.restype = [wintypes.HWND], wintypes.BOOL
+    user32.GetClipboardData.argtypes, user32.GetClipboardData.restype = [wintypes.UINT], wintypes.HANDLE
+    user32.SetClipboardData.argtypes, user32.SetClipboardData.restype = [wintypes.UINT, wintypes.HANDLE], wintypes.HANDLE
+    user32.EnumClipboardFormats.argtypes, user32.EnumClipboardFormats.restype = [wintypes.UINT], wintypes.UINT
+    kernel32.GlobalAlloc.argtypes, kernel32.GlobalAlloc.restype = [wintypes.UINT, ctypes.c_size_t], wintypes.HGLOBAL
+    kernel32.GlobalLock.argtypes, kernel32.GlobalLock.restype = [wintypes.HGLOBAL], ctypes.c_void_p
+    kernel32.GlobalUnlock.argtypes, kernel32.GlobalFree.argtypes = [wintypes.HGLOBAL], [wintypes.HGLOBAL]
+    return user32, kernel32
+
+
+def _open_clipboard(user32) -> bool:
+    for _ in range(20):  # another program may hold it a moment
+        if user32.OpenClipboard(None):
+            return True
+        time.sleep(0.025)
+    return False
+
+
+def _put_text(user32, kernel32, text: str | None) -> bool:
+    """With the clipboard open: empty it and, if text is given, put it there."""
+    import ctypes
+    user32.EmptyClipboard()
+    if text is None:
+        return True
+    data = text.encode("utf-16-le") + b"\0\0"
+    handle = kernel32.GlobalAlloc(0x0002, len(data))  # GMEM_MOVEABLE
+    pointer = kernel32.GlobalLock(handle) if handle else None
+    if not pointer:
+        return False
+    ctypes.memmove(pointer, data, len(data))
+    kernel32.GlobalUnlock(handle)
+    if not user32.SetClipboardData(13, handle):  # CF_UNICODETEXT; Windows owns the memory once it is set
+        kernel32.GlobalFree(handle)
+        return False
+    return True
+
+
+def paste_text(text: str, to: int) -> bool:
+    """Paste these words into window `to` with Ctrl+V, and give your clipboard back as it was. Only when your clipboard holds
+    nothing or plain text (a picture or copied files are never touched: then False, and the words are typed instead).
+    The keys go through the one sender above and its checks. Windows only; False anywhere else or if the clipboard can't be had."""
+    import ctypes
+    try:
+        user32, kernel32 = _clipboard()
+    except (AttributeError, OSError):
+        return False
+    if not _open_clipboard(user32):
+        return False
+    try:
+        kind, kinds = 0, set()
+        while True:
+            kind = user32.EnumClipboardFormats(kind)
+            if not kind:
+                break
+            kinds.add(kind)
+        if kinds - TEXT_FORMATS:
+            return False
+        before = None
+        if 13 in kinds:
+            handle = user32.GetClipboardData(13)
+            pointer = kernel32.GlobalLock(handle) if handle else None
+            if pointer:
+                before = ctypes.wstring_at(pointer)
+                kernel32.GlobalUnlock(handle)
+        if not _put_text(user32, kernel32, text):
+            return False
+    finally:
+        user32.CloseClipboard()
+    try:
+        events = [key(VK["ctrl"], False), key(0x56, False), key(0x56, True), key(VK["ctrl"], True)]  # Ctrl+V
+        send(events, to)
+        time.sleep(0.35)  # the app reads the clipboard
+    finally:
+        if _open_clipboard(user32):
+            try:
+                _put_text(user32, kernel32, before)
+            finally:
+                user32.CloseClipboard()
+    return True
+
+
 def keys_released(seconds: float = 2.0) -> None:
     """Wait until you have let go of Ctrl, Alt, Shift and the Windows key, so a held key never joins Kairu's keys."""
     import ctypes

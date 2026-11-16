@@ -43,7 +43,8 @@ WHAT = {
     "files.rename": ("rename one file in the work folder", "old: its name now; new: its new name"),
     "files.delete": ("move ONE file or folder to the Recycle Bin (the owner must approve it)", "name: its name; no patterns"),
     "files.write": ("make a NEW text file in the work folder; overwrites nothing",
-                    'name: its name with .txt, .md, .csv, .json or .html; text: its words, one line (may be "")'),
+                    'name: its name with .txt, .md, .csv, .json or .html; text: its words on one line (may be ""); for a list '
+                    'or note of several lines put \\n between the lines, then files.open it to show it'),
     "files.open": ("open one file in the work folder with its own app (documents, pictures, sound, video, text)", "name: its name"),
     "files.show": ("show one file or folder of the work folder in Explorer", "name: its name"),
     "web.open": ("open a web page in the browser", 'url: an http or https address, or a site such as "youtube"'),
@@ -58,7 +59,8 @@ WHAT = {
     "system.lock": ("lock the PC", "no details"),
     "task.wait": ("wait between steps", "seconds: 1 to 60"),
     "screen.type": ("type words in an app's window, where the cursor is or into its search or address bar",
-                    'app: the app\'s name, or "" for the app just opened or in front; text: the words; field: "", "search" or '
+                    'app: the app\'s name, or "" for the app just opened or in front; text: the words, one short line (a list or '
+                    'a note of several lines is files.write then files.open instead); field: "", "search" or '
                     '"address"; enter: "yes" to press Enter after typing into a search or address bar, else "no"'),
     "screen.press": ("press keys in an app", 'app; keys: such as "tab", "ctrl+t", "alt+left", "pagedown" or "enter"'),
     "screen.click": ("click a button, link or tab by the name shown on it", "app; target: the name on it"),

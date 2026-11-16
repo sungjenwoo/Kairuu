@@ -453,6 +453,12 @@ class Windows:
         typing stops there."""
         from kairu import hands
         hands.keys_released()
+        if len(text) >= hands.PASTE_FROM:
+            if not hands.in_front(window.handle):
+                raise PcProblem("I stopped typing: another window came to the front")
+            if hands.paste_text(text, window.handle):
+                time.sleep(0.15)
+                return
         units = text.encode("utf-16-le")
         letters = [int.from_bytes(units[at:at + 2], "little") for at in range(0, len(units), 2)]
         # One letter at a time (a surrogate pair stays together). Sent in batches, Windows 11's Notepad and other new apps

@@ -155,6 +155,9 @@ Clones (Main Kairu splits a project across Kairus on teammates' laptops; each Cl
   never takes an app in NEVER_SAFE (terminals, editors with a terminal, remote desktop, frame and shell hosts, security,
   password, money, Kairu's own); every read of data/hands-safe.json checks each name again. Plans never use hands.* or
   screen.numbers. In File Explorer's address bar only a folder that exists is Medium; anything else there stays High.
+  Words of PASTE_FROM letters or more are pasted (kairu/hands.py paste_text: Ctrl+V through send() and its checks, only when
+  the clipboard holds nothing or plain text, which is put back right after; a picture or copied files are never touched, and
+  then the words are typed). The words pass the same checks first (never a secret).
 - Clones (kairu/team/, TEAM.md, ADR-043 proposed): towards a Clone, Main Kairu is a paired device like the phone, so every
   order is a D4 mission (task.order) that the Clone's own Guardian decides; High waits for "yes" and the PIN typed on that
   laptop, and Main Kairu never sends or holds an approval for a Clone. A Clone's reports are data: kept in data/team.db for the
