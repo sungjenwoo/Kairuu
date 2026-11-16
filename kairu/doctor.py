@@ -47,8 +47,19 @@ def _linux() -> list[tuple[int, str, float]]:
 
 
 def _windows() -> list[tuple[int, str, float]]:
+    """Kairu's programs on Windows: those started from Kairu's folder, and every program they started (a venv's pythonw.exe
+    is a small launcher that starts the real Python from where Python is installed; Piper, Kokoro and each action are its
+    children too)."""
     from ctypes import wintypes
     psapi, kernel32 = ctypes.WinDLL("psapi"), ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                    ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", wintypes.LONG), ("dwFlags", wintypes.DWORD),
+                    ("szExeFile", ctypes.c_wchar * 260)]
 
     class Counters(ctypes.Structure):
         _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD), ("PeakWorkingSetSize", ctypes.c_size_t),
@@ -56,27 +67,50 @@ def _windows() -> list[tuple[int, str, float]]:
                     ("QuotaPagedPoolUsage", ctypes.c_size_t), ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
                     ("QuotaNonPagedPoolUsage", ctypes.c_size_t), ("PagefileUsage", ctypes.c_size_t),
                     ("PeakPagefileUsage", ctypes.c_size_t)]
-    pids = (wintypes.DWORD * 4096)()
-    got = wintypes.DWORD()
-    if not psapi.EnumProcesses(pids, ctypes.sizeof(pids), ctypes.byref(got)):
+
+    snapshot = kernel32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if not snapshot or snapshot == wintypes.HANDLE(-1).value:
         return []
-    found = []
-    for pid in pids[:got.value // ctypes.sizeof(wintypes.DWORD)]:
+    parents, names = {}, {}
+    try:
+        entry = Entry()
+        entry.dwSize = ctypes.sizeof(Entry)
+        more = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while more:
+            parents[entry.th32ProcessID], names[entry.th32ProcessID] = entry.th32ParentProcessID, entry.szExeFile
+            more = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+    finally:
+        kernel32.CloseHandle(snapshot)
+
+    def image(pid: int) -> str:
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ""
+        try:
+            size, path = wintypes.DWORD(1024), ctypes.create_unicode_buffer(1024)
+            return path.value if kernel32.QueryFullProcessImageNameW(handle, 0, path, ctypes.byref(size)) else ""
+        finally:
+            kernel32.CloseHandle(handle)
+
+    ours = {pid for pid in parents if pid and pid != os.getpid() and _ours(image(pid))}
+    grown = True
+    while grown:  # and every program they started, and theirs
+        found = {pid for pid, parent in parents.items() if parent in ours and pid not in ours and pid != os.getpid()}
+        grown = bool(found)
+        ours |= found
+    out = []
+    for pid in ours:
         handle = kernel32.OpenProcess(0x1000 | 0x0010, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ
         if not handle:
             continue
         try:
-            size = wintypes.DWORD(1024)
-            path = ctypes.create_unicode_buffer(1024)
-            if not kernel32.QueryFullProcessImageNameW(handle, 0, path, ctypes.byref(size)) or not _ours(path.value):
-                continue
             counters = Counters()
             counters.cb = ctypes.sizeof(Counters)
-            if psapi.GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb) and pid != os.getpid():
-                found.append((pid, Path(path.value).name, counters.WorkingSetSize / MB))
+            if psapi.GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb):
+                out.append((pid, names.get(pid, "?"), counters.WorkingSetSize / MB))
         finally:
             kernel32.CloseHandle(handle)
-    return found
+    return out
 
 
 def free_memory() -> tuple[float, float] | None:
