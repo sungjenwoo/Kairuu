@@ -28,7 +28,11 @@ from kairu.voice import words as w
 
 SURE_WORD = 0.85  # Vosk's own confidence for each word of a quick order
 MATCH = 0.5  # cosine similarity of an utterance's voice print to yours, from which it is yours (`kairu voice enroll` shows yours)
-LEAST_FRAMES = 60  # voice-print frames (10 ms each) below which the voice is too short to tell
+# Laptop test, 16 Nov 2026: "most of the time it says I couldn't tell it was you". Vosk counts only the frames it is sure are
+# speech, so a short order ("Kairu, open Notepad") often had fewer than the 60 asked for, and was never even compared.
+LEAST_FRAMES = 30  # voice-print frames (10 ms each) below which the voice is too short to tell (was 60)
+SHORT_FRAMES = 80  # under this, the voice print comes from little sound and wavers more, even for you:
+MATCH_SHORT = 0.42  # so a short order is yours from this line (someone else's voice is usually far below both)
 
 WAKE_WORDS = ("cairo", "carew", "kai", "ru", "rue")  # how the small model hears "Kairu" (kairu/voice/words.py)
 GREETINGS = ("hey", "okay")
@@ -146,4 +150,5 @@ class FastLane:
             return "too short"
         size = len(self._prints[0][0])
         mean = [sum(vector[i] * count for vector, count in self._prints) / frames for i in range(size)]
-        return "yours" if cosine(mean, self.voiceprint) >= MATCH else "not yours"
+        line = MATCH if frames >= SHORT_FRAMES else MATCH_SHORT
+        return "yours" if cosine(mean, self.voiceprint) >= line else "not yours"
