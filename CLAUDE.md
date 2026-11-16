@@ -14,6 +14,7 @@ Kairu's light voice (Sprint Day 2: the small offline model, "Kairu" and Ctrl+Alt
 The Kairu App workspace (W1: projects and missions in one window, orders through the task core, Guardian's card; W2: files panel and file skills, voice, Ember Glow): WORKSPACE.md.
 The Kairu phone app (Phase D: Kotlin in phone/, built on GitHub, installed with `kairu phone install`): PHONE.md.
 Shadows (Phase H, Shadow v0: a temporary helper on a friend's laptop that comes home with a use case, a skill pack): SHADOW.md.
+Clones (Main Kairu splits a project across Kairus on teammates' laptops; each Clone's own Guardian decides every step): TEAM.md.
 
 ## The plan (locked 28 Oct 2026)
 
@@ -154,4 +155,17 @@ Shadows (Phase H, Shadow v0: a temporary helper on a friend's laptop that comes 
   never takes an app in NEVER_SAFE (terminals, editors with a terminal, remote desktop, frame and shell hosts, security,
   password, money, Kairu's own); every read of data/hands-safe.json checks each name again. Plans never use hands.* or
   screen.numbers. In File Explorer's address bar only a folder that exists is Medium; anything else there stays High.
+- Clones (kairu/team/, TEAM.md, ADR-043 proposed): towards a Clone, Main Kairu is a paired device like the phone, so every
+  order is a D4 mission (task.order) that the Clone's own Guardian decides; High waits for "yes" and the PIN typed on that
+  laptop, and Main Kairu never sends or holds an approval for a Clone. A Clone's reports are data: kept in data/team.db for the
+  board, never handed to Guardian, an AI or another Clone; a report moves a task only when its tag names that Clone's running
+  task and step. team.split uses the brain like brain.plan (same privacy filter, public briefs only) and its answer is read
+  strictly (kairu/team/split.py): no order may carry a PIN, a password or a "yes". team.add is High. Main Kairu's side uses
+  kairu/link/testclient.py's crypto, so the `kairu` command and the Guardian program still never load PyNaCl.
+- Commands and installs (PC5, kairu/tasks/terminal.py, BAR.md "Commands and installs"): a command runs as a Guardian action,
+  as a list of words with no shell (no pipes, chains or redirection), only in the work folder or Kairu's own folder; its tier
+  comes from terminal.classify, in the core and again inside the action: read-only safe list Low, work safe list Medium,
+  anything else High, admin rights and Windows security, boot, users, disks, services or HKLM Critical (terminal.admin, no
+  executor). apps.install and apps.uninstall (winget) are High; a silent or hidden install is apps.install_hidden, Critical.
+  What a command prints is data, shown to you only. The hands still never type into a terminal window.
 - Run the checks before pushing: `python tools/check_guardian.py` (Windows: `py -3.12 tools\check_guardian.py`).

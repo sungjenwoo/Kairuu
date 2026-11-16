@@ -34,6 +34,7 @@ from kairu.tasks import ask_ai, fence
 from kairu.tasks import plan as planner
 from kairu.tasks import screen
 from kairu.tasks import skills as skill_list
+from kairu.tasks import terminal
 from kairu.tasks import web
 from kairu.tasks.store import TaskStore
 
@@ -425,7 +426,7 @@ class TaskCore:
             return False, refused
         if step.warning and not self.confirmer(step.warning):
             return False, "Not done."
-        step = _screen_checked(_searched_privately(step))
+        step = _terminal_checked(_screen_checked(_searched_privately(step)))
         job = job or secrets.token_hex(8)
         action = Action(step.action, {**step.details, "job": job})
         if granted is None:
@@ -439,7 +440,8 @@ class TaskCore:
                     return False, f"Not done: {str(refusal).rstrip('.')}."
                 if granted is None:
                     return False, "Not done: you refused it."
-        outcome = self._run(action, granted, ask_ai.STEP_SECONDS if step.action in ask_ai.ACTIONS else STEP_SECONDS)
+        outcome = self._run(action, granted, ask_ai.STEP_SECONDS if step.action in ask_ai.ACTIONS
+                            else terminal.SECONDS.get(step.action, 0) + 15 if step.action in terminal.SECONDS else STEP_SECONDS)
         reply = TaskStore(self.cfg.data_dir).take_reply(job) if outcome in ("finished", "refused", "failed") else None
         if step.action == "web.search" and reply and not reply.ok and reply.text.startswith(PERSONAL_SEARCH):
             return self._run_step(Step("web.search_private", step.details))  # the filter's word wins: it asks first
@@ -621,6 +623,23 @@ def _never_safe(step: Step) -> str:
         return ""
     why = screen.never_safe_why(screen.program_of(step.details.get("app", "")))
     return f"Refused: {why}" if why and not why.startswith("that isn't") else ""
+
+
+def _terminal_checked(step: Step) -> Step:
+    """PC5: a command's tier comes from the command (terminal.classify), never from the words around it; an install said with
+    "silently", "quietly" or "hidden" is apps.install_hidden, which is Critical. Only picks the action: Guardian decides it,
+    and the action classifies the command again before it runs anything."""
+    if step.action in terminal.COMMAND_ACTIONS:
+        try:
+            return Step(terminal.classify(step.details.get("command", "")), step.details, step.warning)
+        except terminal.TerminalRefused:
+            return step  # the action says why
+    if step.action == "apps.install":
+        details = {key: value for key, value in step.details.items() if key != "hidden"}
+        if "hidden" in step.details or terminal.HIDDEN_INSTALL.search(details.get("app", "")):
+            return Step("apps.install_hidden", details, step.warning)
+        return Step(step.action, details, step.warning)
+    return step
 
 
 def _searched_privately(step: Step) -> Step:

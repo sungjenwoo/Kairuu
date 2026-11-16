@@ -135,6 +135,16 @@ class Workspace:
             found = []
         return {"devices": [{"name": device.name, "paired": device.paired_at, "seen": device.last_seen} for device in found]}
 
+    def team(self, project: int | None = None) -> dict:
+        """The Clones page (TEAM.md): the team board from data/team.db. Read only: adding Clones and starting projects stay
+        `kairu team` commands, so this window still holds no authority."""
+        try:
+            from kairu.team.board import board
+            return board(self.cfg.data_dir, project)
+        except Exception as error:
+            print(f"kairu workspace: team: {type(error).__name__}", file=sys.stderr, flush=True)
+            return {"clones": [], "projects": [], "project": None}
+
     # --- an order ----------------------------------------------------------------------------------
 
     def order(self, mission: int | None, text: str, project: int | None = None) -> dict:
@@ -520,6 +530,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(HTTPStatus.OK, workspace.protection())
             if path == "/api/devices":
                 return self._json(HTTPStatus.OK, workspace.devices())
+            if path == "/api/team":
+                number = query.get("project", "")
+                return self._json(HTTPStatus.OK, workspace.team(int(number) if number.isdigit() else None))
             if path == "/api/search":
                 from urllib.parse import unquote_plus
                 return self._json(HTTPStatus.OK, {"missions": workspace.store.search(unquote_plus(query.get("q", "")))})

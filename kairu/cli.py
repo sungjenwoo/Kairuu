@@ -73,6 +73,11 @@ Shadows (Phase H, SHADOW.md): a temporary helper on a friend's laptop that comes
   kairu shadow lessons | keep K | drop K   what your Shadows learned: kept only after your yes
   kairu pack list | run NAME [WORDS] | remove NAME   the installed use cases; running one needs "yes" and your PIN
 
+Clones (TEAM.md): Main Kairu splits a project across Kairus on your team's laptops; each Clone's own Guardian decides.
+  kairu team add NAME "OFFER" CODE  make a Clone from what `kairu device pair` shows on its laptop ("yes" and your PIN)
+  kairu team split "BRIEF" --hours 6   Main Kairu splits the project into tasks for the Clones
+  kairu team start [N] | show [N]   run it, and the team board: progress, each Clone's last words, slipping tasks
+
 Requests, approvals, actions, resume, the PIN and re-anchoring go to the Guardian program over its
 private channel (kairu/client.py); if it is not running, they are refused. Guardian starts every
 action itself and holds Ctrl+Alt+K. `kairu stop` needs only the database, so it works without Guardian.
@@ -213,6 +218,8 @@ def _parser() -> argparse.ArgumentParser:
     phone.add_parser("status", help="adb, the phone and the newest app file")
     from kairu.shadow import commands as shadow_commands  # argparse only: nothing of the Link or its crypto is loaded
     shadow_commands.add_parsers(commands)
+    from kairu.team import commands as team_commands  # argparse only
+    team_commands.add_parsers(commands)
     workspace = commands.add_parser("workspace", help="the Kairu workspace: projects and missions in one window (WORKSPACE.md)")
     workspace.add_argument("workspace_command", nargs="?", default="start", choices=("start", "quit", "status"))
     voice = commands.add_parser("voice", help="Kairu's light voice: the offline speech model").add_subparsers(
@@ -1893,6 +1900,11 @@ def _shadow(args, cfg) -> int:
     return commands.shadow(args, cfg)
 
 
+def _team(args, cfg) -> int:
+    from kairu.team import commands
+    return commands.team(args, cfg)
+
+
 def _pack(args, cfg) -> int:
     from kairu.shadow import commands
     return commands.pack(args, cfg)
@@ -1902,4 +1914,4 @@ COMMANDS = {"guardian": _guardian, "status": _status, "resume": _resume, "pin": 
             "audit": _audit, "demo": _demo, "hotkey": _hotkey, "alerts": _alerts, "protect": _protect,
             "deadline": _deadline, "device": _device, "link": _link, "mission-mode": _mission_mode,
             "ask": _ask, "usage": _usage, "provider": _provider, "mission": _mission, "bar": _bar, "voice": _voice, "workspace": _workspace, "phone": _phone,
-            "shadow": _shadow, "pack": _pack}
+            "shadow": _shadow, "pack": _pack, "team": _team}

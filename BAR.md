@@ -303,6 +303,34 @@ Restart Guardian and the bar first (`kairu guardian quit`, `kairu guardian run`,
 Then `kairu audit show -n 40`: `screen.read_text`, `screen.numbers`, `hands.mark_safe` (with WhatsApp's name: not private),
 `hands.unmark_safe`, and none of your words.
 
+## Commands and installs (PC5, ADR-044 proposed)
+
+Kairu never types into a terminal window. A command runs as a Guardian action (kairu/tasks/terminal.py), as a list of words
+with **no shell**: no pipes, `&&`, `;` or redirection, one program at a time, only in your **work folder** (or a folder in it)
+or **Kairu's own folder**. Its tier comes from the command itself, decided in the core and again inside the action:
+
+| Orders | Action | Tier |
+| --- | --- | --- |
+| "git status", "git log in kairu", "run the command pip list", winget list/search, version checks | terminal.run | Low |
+| "run the kairu tests", "run the tests in site", "git pull in kairu", git add/commit, npm test/build | terminal.run_work | Medium |
+| "run the command git push", anything not on the two safe lists | terminal.run_any | High: shown in full, yes + PIN |
+| runas, sudo, gsudo, bcdedit, netsh, sc, net user, reg on HKLM, Defender, encoded PowerShell | terminal.admin | Critical: refused |
+| "install VLC", "uninstall Zoom" (winget, by its exact id for common apps, else its exact name) | apps.install / apps.uninstall | High |
+| "install VLC silently", "quietly install …" | apps.install_hidden | Critical: refused |
+
+What a command prints is data: the last 1,200 characters, cleaned of colours and progress bars, shown to you, never sent and
+never in the audit log. `python` always means Kairu's own Python (never the Microsoft Store stand-in). Test runs may take 15
+minutes, installs 20; `kairu stop` ends them at once with everything they started.
+
+### The PC5 test (you, about 10 minutes)
+
+1. `git status in kairu` → the branch and changes, at once (Low).
+2. `run the kairu tests` → runs `python -m pytest -q -x` in Kairu's folder; the bar shows the last lines (Medium).
+3. `install vlc` → the card with yes + PIN; winget installs VLC; `uninstall vlc` → card again.
+4. `install vlc silently` → refused (Critical). `run the command runas /user:Administrator cmd` → refused (Critical).
+5. `run the command git status | findstr main` → refused: one command at a time.
+6. `run the command curl https://example.com` → the card (High); refuse it: nothing ran.
+
 ## The work folder
 
 `tasks.work_folder` in Guardian's `config.yaml`. By default a new, empty `Kairu-files` in your user folder, made on first use.
