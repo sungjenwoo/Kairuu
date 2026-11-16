@@ -11,12 +11,18 @@
                                                              Guardian; `kairu stop` ends it with everything else
   kairu team set NAME [--share 2] [--skills "research, writing"]   change a Clone's share or skills
   kairu team move PROJECT TASK NAME                          give a task that hasn't started to another Clone
+  kairu team growth [NAME]                                   the growth record: what each Clone's tasks delivered, and
+                                                             suggestions for you to decide (no score, no ranking)
+  kairu team check PROJECT TASK                              confirm a done task met its "done when" check
+  kairu team offer NAME "Lead the next research task"        offer a bigger task; its person accepts or declines
 
 On a Clone's laptop:
   kairu team join NAME                                       pair this laptop with Main Kairu (`kairu device pair` with the
                                                              exact line to type on Main Kairu)
   kairu team inbox                                           Main Kairu's notes to this laptop
   kairu team say "WORDS"                                     tell Main Kairu's board something ("logo is ready")
+  kairu team record                                          everything Main Kairu recorded about this laptop's work
+  kairu team accept N / kairu team decline N                 answer the manager's offer #N
 """
 
 import secrets
@@ -55,6 +61,16 @@ def add_parsers(commands) -> None:
     join.add_argument("name", help="this laptop's name on the team, such as Ravi-laptop")
     team.add_parser("inbox", help="on a Clone's laptop: Main Kairu's notes")
     team.add_parser("say", help="on a Clone's laptop: tell Main Kairu's board something").add_argument("words")
+    team.add_parser("growth", help="the growth record and suggestions for you to decide").add_argument("name", nargs="?")
+    check = team.add_parser("check", help='confirm a done task met its "done when" check')
+    check.add_argument("project", type=int)
+    check.add_argument("task", type=int)
+    offer = team.add_parser("offer", help="offer a Clone's person a bigger task")
+    offer.add_argument("name")
+    offer.add_argument("words")
+    team.add_parser("record", help="on a Clone's laptop: what Main Kairu recorded about this laptop's work")
+    team.add_parser("accept", help="on a Clone's laptop: accept the manager's offer").add_argument("offer", type=int)
+    team.add_parser("decline", help="on a Clone's laptop: decline the manager's offer").add_argument("offer", type=int)
 
 
 def _deadline(args) -> float:
@@ -149,6 +165,29 @@ def team(args, cfg) -> int:
         return 0
     if which == "say":
         return say(cfg, args.words)
+    if which == "growth":
+        from kairu.team.growth import lines as growth_lines
+        print("\n".join(growth_lines(TeamStore(cfg.data_dir), args.name)))
+        return 0
+    if which == "check":
+        problem = _act(cfg, "team.check", {"project": args.project, "task": args.task})
+        print(problem or f"Task {args.task} of project {args.project} checked; its person sees it with their next order.")
+        return 1 if problem else 0
+    if which == "offer":
+        problem = _act(cfg, "team.offer", {"clone": args.name, "words": args.words})
+        print(problem or f"Offer made. It reaches {args.name} with their next order; only they can accept it.")
+        return 1 if problem else 0
+    if which == "record":
+        from kairu.team.inbox import read
+        notes = [n for n in read(cfg.data_dir) if "Record:" in n["words"] or "Offer #" in n["words"]]
+        for note in notes:
+            print(f"{datetime.fromtimestamp(note['time']).strftime('%d %b %H:%M')}  {note['words']}")
+        if not notes:
+            print("Nothing recorded yet. Each entry Main Kairu keeps about your work comes here with its next order.")
+        return 0
+    if which in ("accept", "decline"):
+        return _send(cfg, f"[Kanswer] {args.offer} {'yes' if which == 'accept' else 'no'}",
+                     f"Your answer to offer #{args.offer} is on its way to Main Kairu.")
     return 2
 
 
@@ -177,23 +216,28 @@ def join(cfg, name: str) -> int:
 def say(cfg, words: str) -> int:
     """On a Clone's laptop: words for Main Kairu's team board, sent with Guardian's own link.send to the paired Main Kairu.
     On Main Kairu they are shown on the board only, never an order and never passed to another Clone."""
-    from kairu import channel
-    from kairu.client import GuardianClient
-    from kairu.guardian import Action, Refused
-    from kairu.link import store as link_store
     from kairu.team.conduct import SAY
     words = " ".join(str(words).split())[:400]
     if not words:
         print("Say something: kairu team say \"the logo is ready\".")
         return 2
+    return _send(cfg, f"{SAY} {words}", "Sent to Main Kairu's board.")
+
+
+def _send(cfg, text: str, done: str) -> int:
+    """Guardian's link.send to this laptop's paired Main Kairu (a report: data there, never an order)."""
+    from kairu import channel
+    from kairu.client import GuardianClient
+    from kairu.guardian import Action, Refused
+    from kairu.link import store as link_store
     main = [device for device in link_store.paired(cfg.data_dir) if device.name == MAIN_NAME]
     if not main:
         print("This laptop isn't a Clone yet: `kairu team join NAME` first.")
         return 1
     try:
-        GuardianClient(cfg).run(Action("link.send", {"device": main[-1].id, "type": "report", "text": f"{SAY} {words}"}))
+        GuardianClient(cfg).run(Action("link.send", {"device": main[-1].id, "type": "report", "text": text}))
     except (Refused, channel.ChannelError) as why:
         print(f"Not sent: {why}")
         return 1
-    print("Sent to Main Kairu's board.")
+    print(done)
     return 0

@@ -821,6 +821,34 @@ textarea.field { min-height: 90px; resize: vertical; }
     }
   }
 
+  function renderGrowth(view, g) {  // what each Clone's tasks delivered: tasks, not people; no score, no ranking
+    if (!g || !g.people || !g.people.some(r => r.delivered || r.open)) return;
+    view.append(el("div", "section-h", "Growth record"), el("p", "muted", "What each Clone's tasks delivered (no score, no ranking). Each entry also reaches that person's laptop with their next order."));
+    const list = el("div", "list team-feed");
+    for (const r of g.people) {
+      const row = el("div", "item");
+      let words = r.delivered + " delivered (" + r.early + " early, " + r["on time"] + " on time, " + r.late + " after plan)";
+      if (r.unblocked) words += " · " + r.unblocked + " let other tasks start";
+      if (r.stepped_in) words += " · " + r.stepped_in + " finished after a block";
+      if (r.checked) words += " · " + r.checked + " checked by you";
+      if (r.pending) words += " · " + r.pending + " waiting to reach their laptop";
+      row.append(el("span", "who", r.clone), el("span", "", words));
+      list.append(row);
+    }
+    view.append(list);
+    if ((g.suggestions || []).length) {
+      view.append(el("div", "section-h", "Suggestions for you to decide"));
+      const ideas = el("div", "list team-feed");
+      for (const i of g.suggestions) { const row = el("div", "item"); row.append(el("span", "who", i.clone), el("span", "", i.offer + " (" + i.evidence + "). kairu team offer " + i.clone + " \"" + i.offer + "\"")); ideas.append(row); }
+      view.append(ideas, el("p", "muted", "Kairu never assigns or promotes: you decide, and the person accepts or declines on their own laptop."));
+    }
+    if ((g.offers || []).length) {
+      const offers = el("div", "list team-feed");
+      for (const o of g.offers.slice().reverse()) { const row = el("div", "item"); row.append(el("span", "who", "#" + o.number + " " + o.clone), el("span", "", o.words + " (" + o.state + ")")); offers.append(row); }
+      view.append(el("div", "section-h", "Offers"), offers);
+    }
+  }
+
   async function renderClones() {
     setCrumb([{ text: "Clones" }]);
     showComposer(false); showPanel(false);
@@ -898,6 +926,7 @@ textarea.field { min-height: 90px; resize: vertical; }
       }
       view.append(feed);
     }
+    renderGrowth(view, data.growth);
     if (data.projects.length > 1) {
       const others = el("div", "actions");
       for (const q of data.projects.slice(0, 6)) { const b = el("button", "btn" + (q.number === p.number ? " primary" : ""), q.number + ". " + q.name); b.addEventListener("click", () => { state.teamProject = q.number; renderClones(); }); others.append(b); }

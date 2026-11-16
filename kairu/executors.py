@@ -155,6 +155,8 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     "team.move": Executor("kairu.team.conduct:move", _takes(project=float, task=float, clone=str), ("data_dir",)),
     "team.status": Executor("kairu.team.conduct:status", _takes(job=str), ("data_dir",)),
     "team.note": Executor("kairu.team.inbox:note", _takes(text=str, device=str), ("data_dir",)),
+    "team.check": Executor("kairu.team.conduct:check", _takes(project=float, task=float), ("data_dir",)),
+    "team.offer": Executor("kairu.team.conduct:offer", _takes(clone=str, words=str), ("data_dir",)),
     # PC5 (BAR.md "Commands and installs"): a command as a list of words, no shell, in the work folder or Kairu's own folder
     "terminal.run": Executor("kairu.tasks.terminal:run", _takes(job=str, command=str, folder=str), ("data_dir", "work_folder")),
     "terminal.run_work": Executor("kairu.tasks.terminal:run_work", _takes(job=str, command=str, folder=str),

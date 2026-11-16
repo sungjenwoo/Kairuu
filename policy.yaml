@@ -416,6 +416,12 @@ actions:
     tier: Low
     private: true
     description: Keep a note Main Kairu sent with its order in this laptop's team inbox, to show you (never an order)
+  team.check:
+    tier: Medium
+    description: Confirm that a team task which is done met its "done when" check (an entry in that person's growth record, which they see too)
+  team.offer:
+    tier: Medium
+    description: Offer a teammate a bigger task; it reaches their laptop with their next order and only they can accept or decline it
 
   # PC5 (BAR.md "Commands and installs"): commands as a list of words, no shell, in the work folder or Kairu's own folder
   terminal.run:

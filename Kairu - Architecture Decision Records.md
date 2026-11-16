@@ -905,3 +905,21 @@ items of the tracker (a Clone on each laptop, the manager splits, the Clones tal
   Kairu's own PC only (an order from a phone or from Main Kairu never splits or starts a project there).
 - Unchanged: each Clone's own Guardian decides every step, High needs "yes" and that laptop's PIN, Main Kairu holds no
   approval. Still through Main Kairu as the hub; Clones don't message each other directly.
+
+
+## ADR-049 — The growth record, the safe version (17 Nov 2026, proposed)
+
+**Why (the owner, 17 Nov 2026):** "with good progress the employee gets high positions and more big projects ... OK GOO with
+safe version". Under the EU AI Act, AI that decides promotions, allocates tasks on individual behaviour or evaluates
+performance is high-risk (Annex III point 4); the safe version keeps a person deciding.
+
+**Proposed (TEAM.md "Growth", kairu/team/growth.py):**
+- A record per Clone, by rules from team.db, no AI: delivered, early / on time / after plan, let others start, finished
+  after a block, checked by the manager (team.check, Medium), kinds of work from the task titles.
+- Tasks, not people: every entry is about a task; nothing is a score; nothing ranks; Clones are listed by name.
+- The employee sees everything recorded about them: entries and the manager's checks wait in clones.pending and ride on the
+  Clone's next order (within the note's 600 letters; the rest waits), so they reach its inbox; `kairu team record` there.
+- Suggestions only for the manager, with the evidence, for a kind of work with 3+ tasks delivered early or on time and none
+  after plan. team.offer (Medium): the manager's own words, delivered with the next order; only that Clone's
+  "[Kanswer] N yes|no" (link.send from that laptop) changes that offer, once. An answer never moves a task.
+- Unchanged: no Guardian rule loosened; a Clone's words still never reach another Clone, an AI or Guardian.
