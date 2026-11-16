@@ -457,7 +457,38 @@ def test_the_picture_is_never_written_to_disk_or_sent():
         assert never not in script, never
 
 
+def test_a_status_bar_is_left_out_of_a_windows_words():
+    """Laptop test, 16 Nov 2026: "read it" in Notepad also gave "Line 1, Column 19, 18 characters, Plain text, UTF-8"."""
+    hands = (ROOT / "kairu" / "hands.py").read_text(encoding="utf-8")
+    text_mode = hands[hands.index("if ($mode -eq 'text')"):hands.index("if ($mode -eq 'page' -or $mode -eq 'ask')")]
+    assert "$CT::StatusBar.Id" in text_mode and "$skip.ContainsKey(" in text_mode
+    assert text_mode.index("$skip.ContainsKey(") < text_mode.index("TextPattern")
+
+
 def test_a_password_box_is_never_read():
     hands = (ROOT / "kairu" / "hands.py").read_text(encoding="utf-8")
     text_mode = hands[hands.index("if ($mode -eq 'text')"):hands.index("if ($mode -eq 'page' -or $mode -eq 'ask')")]
     assert text_mode.index("$c.IsPassword") < text_mode.index("TextPattern")
+
+
+# --- typing: one letter at a time (laptop test, 16 Nov 2026) ---------------------------------------------------------
+
+def test_each_letter_is_its_own_sendinput_so_new_notepad_types_every_letter(monkeypatch):
+    """Sent 8 at a time, Windows 11's Notepad typed "milk is whiteeeeee" as "milk    eeeeeeeeee". Now every letter (a
+    surrogate pair together) goes to Windows on its own, after checking the window is still in front."""
+    from kairu import hands
+    batches, fronts = [], []
+    monkeypatch.setattr(hands, "keys_released", lambda: None)
+    monkeypatch.setattr(hands, "in_front", lambda handle: fronts.append(handle) or True)
+    monkeypatch.setattr(hands, "key", lambda vk, up, unit=None: (unit, up))
+    monkeypatch.setattr(hands, "send", lambda events, to: batches.append((list(events), to)))
+    monkeypatch.setattr(hands, "TYPE_GAP", 0)
+    monkeypatch.setattr(pc.time, "sleep", lambda seconds: None)
+    pc.Windows().type_text(pc.Window(7, "notepad", "Untitled - Notepad"), "milk is white 😀")
+    typed = "".join(chr(events[0][0]) if len(events) == 2 else
+                    (chr(events[0][0]) + chr(events[2][0])).encode("utf-16-le", "surrogatepass").decode("utf-16-le")
+                    for events, _ in batches)
+    assert typed == "milk is white 😀"
+    assert [len(events) for events, _ in batches] == [2] * 14 + [4]  # one letter each; the emoji's two halves together
+    assert all(to == 7 for _, to in batches) and len(fronts) == len(batches)
+    assert all(events[0][1] is False and events[-1][1] is True for events, _ in batches)

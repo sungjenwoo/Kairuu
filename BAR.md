@@ -1,6 +1,7 @@
 # The Kairu bar (Sprint Day 1: PC0 + PC1; Sprint Day 4: files, web, free-form orders)
 
-A small dark bar at the top centre, over every app. You type an order, press Enter, and get one short line back. Guardian
+A dark rounded bar at the bottom centre, over every app, where the Ember Glow pill is (since 15 Nov 2026; it was a strip
+at the top centre). You type an order, press Enter, and get one short line back, above the line you type in. Guardian
 decides every step: Low and Medium run, High waits for "yes" and your PIN on a card in the bar, Critical is refused, and an
 unknown action is denied. The bar is its own program, so if it crashes, Guardian and running actions carry on.
 
@@ -12,6 +13,26 @@ isn't running, the same as `kairu workspace` (WORKSPACE.md). It starts Kairu's o
 
 **Ember Glow (W2).** While Kairu works on an order, a thin red line of light with small embers drifting up shows under the
 box; while it listens to you, it is blue; when there is no work, it is gone. The mic button is blue while on.
+
+**The pill (Ember Glow, the owner's design of 15 Nov 2026).** What Kairu is doing also shows at the bottom centre of the
+screen, a little above the taskbar, over every app: a dark glass pill with a soft pool of light under it that breathes and
+three small embers drifting up. It only shows: clicks pass through it to the app under it, it never takes the keyboard, and
+it has no box or button, so orders, "yes" and the PIN are typed in the bar: Ctrl+Alt+Q (or your tasks.bar_key) opens
+it in the pill's place, and the pill then shows only its light round it. Saying "Kairu" no longer pops the bar up: the pill
+shows the talk, and a problem (say, the mic can't be used) shows on the pill for a few seconds.
+
+| The pill | When | What it says |
+| --- | --- | --- |
+| Hidden | nothing in hand | no pill |
+| Listening | the mic is starting, or you are in a talk with Kairu | blue; "Listening…", then your words: grey with "…" while you speak, white once heard |
+| Working | an order is in hand | warm red; "Opening Chrome…" for an order that opens an app, "Working…" for any other |
+| Done | the order has ended, for about 3 seconds | no glow; a tick and "Done · Chrome is open" |
+
+An order is never shown as you typed it, only the name of an app it opens. A reply that is not a finished task (a refusal,
+"Not done", Safe Mode) is shown as it is, with no tick and no "Done"; a long answer shows "Done" and stays in the bar's own
+line. Windows only (kairu/bar/pill.py: ctypes, no new package), drawn per-monitor DPI aware and sized to the display scale
+(at 125% everything is a quarter bigger); if Windows refuses to draw it, the bar carries on without it and
+`data/bar.log` says why. `tools\show_pill.py` shows it for 25 seconds without Guardian. After updating: `kairu bar quit`, then `kairu bar`.
 
 ## Start it
 

@@ -1,4 +1,5 @@
-"""The Kairu bar's window: Tkinter, borderless, always on top, top centre, dark, with no taskbar button.
+"""The Kairu bar's window: Tkinter, borderless, always on top, bottom centre where the pill is, dark and rounded, with no
+taskbar button.
 
     python -m kairu.bar.app --config config.yaml [--show]     (`kairu bar` starts it for you, in the background)
 
@@ -20,6 +21,9 @@ The mic goes off on Stop, on every emergency stop, and when the PC locks or slee
 A plan for a free-form order (Sprint Day 4) is shown on the same card before anything runs: "yes" runs it, and if one of
 its steps is High, the card has the PIN box too, once for the whole plan. Typing "stop" (or "Kairu, stop") does what Stop
 does, even while a task is running: the step that runs halts, and the rest of the plan never starts.
+
+The Ember Glow pill (kairu/bar/pill.py, the owner's design of 15 Nov 2026) shows what Kairu is doing at the bottom centre
+of the screen: blue while it listens, warm red while it works, "Done" when the order has ended. It only shows.
 """
 
 import argparse
@@ -36,14 +40,17 @@ from kairu.client import GuardianClient
 from kairu.guardian import Refused
 from kairu.tasks.core import NOT_RUNNING, TaskCore
 
-WIDTH, HEIGHT = 560, 48
-TOP = 8
+WIDTH, HEIGHT = 560, 64
+FROM_BOTTOM = 46  # the typing bar sits where the Ember Glow pill is: bottom centre, this far above the taskbar
+INSET_X, INSET_Y = 22, 12  # the bar's contents, inside its round ends
 CARD_SECONDS = 110  # a little less than Guardian's own limit on an approval
-BACKGROUND, FIELD, TEXT, QUIET, RED, GREEN = "#1f2023", "#2b2d31", "#f2f3f5", "#a9adb4", "#d9363e", "#2e8b57"
+BACKGROUND, FIELD, TEXT, QUIET, RED, GREEN = "#1a1a1d", "#26262a", "#f2f3f5", "#a9adb4", "#d9363e", "#2e8b57"
+RING, SEE_THROUGH = "#3a3a40", "#010203"  # the bar's hairline edge; the colour Windows leaves out, for its round ends
 LISTENING, ON_LISTENING = "#4fc3ff", "#0b0b0c"  # Ember Glow (W2): the mic and the strip are blue while Kairu listens
 GLOW_MS = 150
 HIDDEN_FROM_THE_CARD = ("job", "ask", "source")
 QUIT_FILE, LOG_FILE, ALREADY_RUNNING = "bar.quit", "bar.log", 3
+QUIT_WAIT_SECONDS = 4  # `kairu bar` right after `kairu bar quit` waits this long for the old bar to end
 KEY_LOOK_MS = 1500
 STOP_WORDS = re.compile(r"(?:(?:hey )?kairu[,.!]? )?(?:stop|stop it|stop everything|cancel)[.!]?", re.IGNORECASE)
 WINDOW_TRIES = 3
@@ -63,14 +70,22 @@ class Bar:
         root.title("Kairu bar")
         root.overrideredirect(True)  # no border, no title bar, no taskbar button
         root.attributes("-topmost", True)
-        root.configure(bg=BACKGROUND)
-        self.left = (root.winfo_screenwidth() - WIDTH) // 2
+        root.configure(bg=SEE_THROUGH)
+        if sys.platform == "win32":
+            root.attributes("-transparentcolor", SEE_THROUGH)  # round ends, like the Ember Glow pill
         font, small = ("Segoe UI", 10), ("Segoe UI", 9)
+        # The Ember Glow look (owner's GO, 15 Nov 2026): no strip at the top of the screen any more. The bar is a dark
+        # rounded bar at the bottom centre, where the pill is; replies and the card open above the line you type in.
+        self.backdrop = tk.Canvas(root, bg=SEE_THROUGH, highlightthickness=0, bd=0)
+        self.backdrop.place(x=0, y=0, relwidth=1, relheight=1)
+        self.inner = inner = tk.Frame(root, bg=BACKGROUND)
+        inner.pack(fill="both", expand=True, padx=INSET_X, pady=INSET_Y)
 
-        top = tk.Frame(root, bg=BACKGROUND)
-        top.pack(fill="x", padx=6, pady=(4, 0))
-        self.order_box = tk.Entry(top, bg=FIELD, fg=TEXT, insertbackground=TEXT, relief="flat", font=font)
-        self.order_box.pack(side="left", fill="x", expand=True, ipady=1)
+        top = tk.Frame(inner, bg=BACKGROUND)
+        top.pack(side="bottom", fill="x")
+        self.order_box = tk.Entry(top, bg=BACKGROUND, fg=TEXT, insertbackground=TEXT, relief="flat", font=("Segoe UI", 12),
+                                  highlightthickness=0, bd=0)
+        self.order_box.pack(side="left", fill="x", expand=True, ipady=6)
         self.order_box.bind("<Return>", lambda event: self.send())
         self.order_box.bind("<Escape>", lambda event: self.hide())
         self.hide_button = tk.Button(top, text="–", command=self.hide, bg=FIELD, fg=TEXT, relief="flat", width=2, font=small)
@@ -82,11 +97,13 @@ class Bar:
         if cfg.voice_enabled:
             self.mic_button = tk.Button(top, text="Mic", command=self._mic_clicked, bg=FIELD, fg=QUIET, relief="flat", width=6, font=small)
             self.mic_button.pack(side="right", padx=(4, 0))
-            self.heard_line = tk.Label(root, text="", bg=BACKGROUND, fg=TEXT, font=small, anchor="w", justify="left", wraplength=WIDTH - 14)
-        self.reply_line = tk.Label(root, text="", bg=BACKGROUND, fg=QUIET, font=small, anchor="w", justify="left", wraplength=WIDTH - 14)
-        self.reply_line.pack(fill="x", padx=7, pady=(0, 2))
-        from kairu.bar.ember import EmberStrip
-        self.ember = EmberStrip(root, BACKGROUND, WIDTH)
+            self.heard_line = tk.Label(inner, text="", bg=BACKGROUND, fg=TEXT, font=small, anchor="w", justify="left",
+                                       wraplength=WIDTH - 2 * INSET_X)
+        self.reply_line = tk.Label(inner, text="", bg=BACKGROUND, fg=QUIET, font=small, anchor="w", justify="left",
+                                   wraplength=WIDTH - 2 * INSET_X)  # shown above the line you type in, when it has words
+        from kairu.bar.pill import Pill
+        self.pill = Pill(root.after, root.after_cancel)
+        self._pill_raises = 0
         self.card = self._build_card(font, small)
         self._answer = None
         self._fit()
@@ -102,22 +119,50 @@ class Bar:
     # --- the window --------------------------------------------------------------------------------
 
     def _glow(self) -> None:
-        """Ember Glow (W2): blue while Kairu listens, red while it works, gone when there is no work. It only shows."""
+        """Ember Glow: the pill at the bottom centre is blue while Kairu listens, red while it works, gone when there is no
+        work. It only shows."""
         from kairu.bar.ember import mode_of
         try:
-            if self.ember.show(mode_of(self.busy, self.voice), before=self.heard_line if self.heard_line and self.heard_line.winfo_ismapped() else self.reply_line):
-                self._fit()
+            self.pill.show(mode_of(self.busy, self.voice), bool(self.voice and self.voice.state == "on" and self.voice.session))
+            if self.visible and self.pill.raises != self._pill_raises:  # the pill came over every app: the bar goes over it
+                self._pill_raises = self.pill.raises
+                self.root.lift()
             self.root.after(GLOW_MS, self._glow)
         except self.tk.TclError:
             pass
 
+    @staticmethod
+    def _work_area(root) -> tuple:
+        """The screen without the taskbar, as the bar's window counts it: (left, top, right, bottom)."""
+        if sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+            area = wintypes.RECT()
+            if ctypes.WinDLL("user32").SystemParametersInfoW(0x0030, 0, ctypes.byref(area), 0):  # SPI_GETWORKAREA
+                return area.left, area.top, area.right, area.bottom
+        return 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
+
     def _fit(self) -> None:
+        """Bottom centre, where the pill is; taller upwards when a reply or the card is shown."""
         self.root.update_idletasks()
-        height = max(HEIGHT, self.root.winfo_reqheight())
-        self.root.geometry(f"{WIDTH}x{height}+{self.left}+{TOP}")
+        height = max(HEIGHT, self.inner.winfo_reqheight() + 2 * INSET_Y)
+        left, top, right, bottom = self._work_area(self.root)
+        self.root.geometry(f"{WIDTH}x{height}+{(left + right - WIDTH) // 2}+{bottom - FROM_BOTTOM - height}")
+        self._draw_backdrop(height)
+
+    def _draw_backdrop(self, height: int) -> None:
+        """The dark rounded bar behind the contents: a pill while it is one line, rounded corners when it is taller."""
+        canvas, radius = self.backdrop, min(HEIGHT // 2, height // 2)
+        canvas.delete("all")
+        x1, y1, x2, y2, r = 0, 0, WIDTH - 1, height - 1, radius
+        points = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2, x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r,
+                  x1, y1 + r, x1, y1]
+        canvas.create_polygon(points, smooth=True, fill=BACKGROUND, outline=RING, width=1)
 
     def show(self) -> None:
         self.visible = True
+        self.say("")  # a line left from before (an old "Safe Mode") is not shown again; _say_state says it if still true
+        self.pill.cover(True)
         self.root.deiconify()
         self.root.lift()
         self.root.attributes("-topmost", True)
@@ -129,15 +174,11 @@ class Bar:
     def hide(self) -> None:
         self.visible = False
         self.root.withdraw()
+        self.pill.cover(False)
 
     def _show_quietly(self) -> None:
-        """Shown over every app, as when you say "Kairu", without taking the keyboard from the app you are in."""
-        if not self.visible:
-            self.visible = True
-            self.root.deiconify()
-        self.root.lift()
-        self.root.attributes("-topmost", True)
-        self._fit()
+        """When you say "Kairu" or press the listen key: the Ember Glow pill shows the talk, so the bar stays hidden (the
+        owner's GO of 15 Nov 2026: no bar popping up). A problem the voice reports reaches the pill through say()."""
 
     def toggle(self) -> None:
         self.hide() if self.visible else self.show()
@@ -172,7 +213,14 @@ class Bar:
         self.root.after(1000, self._look_for_quit)
 
     def say(self, text: str) -> None:
+        """The reply line, above the line you type in. With the bar hidden, a problem shows on the pill instead."""
         self.reply_line.configure(text=text)
+        if text and not self.reply_line.winfo_manager():
+            self.reply_line.pack(fill="x", pady=(0, 6))
+        elif not text and self.reply_line.winfo_manager():
+            self.reply_line.pack_forget()
+        if text and not self.visible:
+            self.pill.note(text)
         self._fit()
 
     def _say_from_worker(self, text: str) -> None:
@@ -209,7 +257,13 @@ class Bar:
 
     def handle(self, order: str) -> str:
         """An order, typed or said: "open the workspace" opens Kairu's own window (W2, ADR-036); anything else goes to the
-        task core, so Guardian decides it."""
+        task core, so Guardian decides it. The pill is told that an order is in hand, and its reply: it only shows them."""
+        self._ui.put(lambda: self.pill.order(order))
+        reply = self._handle(order)
+        self._ui.put(lambda: self.pill.done(reply))
+        return reply
+
+    def _handle(self, order: str) -> str:
         from kairu.workspace import app as workspace
         if workspace.OPEN_WORKSPACE.fullmatch(" ".join(order.split())):
             return workspace.open_or_start(self.cfg, self.config_file)[1]
@@ -259,11 +313,11 @@ class Bar:
 
     def _build_card(self, font, small):
         tk = self.tk
-        card = tk.Frame(self.root, bg=FIELD)
+        card = tk.Frame(self.inner, bg=FIELD)
         self.card_heading = tk.Label(card, bg=FIELD, fg=TEXT, font=(font[0], font[1], "bold"), anchor="w", justify="left",
-                                     wraplength=WIDTH - 24)
+                                     wraplength=WIDTH - 2 * INSET_X - 16)
         self.card_heading.pack(fill="x", padx=8, pady=(6, 0))
-        self.card_text = tk.Label(card, bg=FIELD, fg=TEXT, font=small, anchor="w", justify="left", wraplength=WIDTH - 24)
+        self.card_text = tk.Label(card, bg=FIELD, fg=TEXT, font=small, anchor="w", justify="left", wraplength=WIDTH - 2 * INSET_X - 16)
         self.card_text.pack(fill="x", padx=8, pady=(2, 4))
         row = tk.Frame(card, bg=FIELD)
         row.pack(fill="x", padx=8, pady=(0, 8))
@@ -300,8 +354,10 @@ class Bar:
         else:
             self.pin_box.pack_forget()
             self.pin_label.pack_forget()
-        self.card.pack(fill="x", padx=6, pady=(0, 6))
+        self.card.pack(fill="x", pady=(0, 8), before=self.heard_line if self.heard_line and self.heard_line.winfo_manager()
+                       else self.reply_line if self.reply_line.winfo_manager() else None)
         self.visible = True
+        self.pill.cover(True)
         self.root.deiconify()
         self.root.lift()
         self._fit()
@@ -399,16 +455,20 @@ class Bar:
         self.mic_button.configure(text="Mic on" if on else "Mic", bg=LISTENING if on else FIELD, fg=ON_LISTENING if on else QUIET,
                                   activebackground=LISTENING if on else FIELD)
         if on:
-            self.heard_line.pack(fill="x", padx=7, pady=(0, 0), before=self.reply_line)
+            self.heard_line.pack(fill="x", pady=(0, 4), **({"before": self.reply_line} if self.reply_line.winfo_manager() else {}))
         else:
             self.heard_line.configure(text="")
             self.heard_line.pack_forget()
         self._fit()
 
-    def _show_heard(self, text: str) -> None:
+    def _show_heard(self, text: str, live: bool = False) -> None:
+        """What you said, in the words line: grey and with "…" while you are still speaking (voice.live_caption_every),
+        white once the whole sentence is heard."""
         if self.heard_line:
-            self.heard_line.configure(text=f"\N{STUDIO MICROPHONE} {text}" if text else "")
+            self.heard_line.configure(text=f"\N{STUDIO MICROPHONE} {text}{' …' if live else ''}" if text else "",
+                                      fg=QUIET if live else TEXT)
             self._fit()
+            self.pill.heard(text, live)
 
     def start_thread(self, target, *args) -> threading.Thread:
         """Work off the main thread, followed so close() can wait for it."""
@@ -424,6 +484,7 @@ class Bar:
             self.voice.close()
         if self.watch:
             self.watch.close()
+        self.pill.close()
         for thread in self._threads:
             while thread.is_alive() and seconds > 0:  # the window keeps answering meanwhile, so a card can still close
                 thread.join(0.05)
@@ -487,6 +548,9 @@ class _Screen:
     def heard(self, text: str) -> None:
         self._post("_show_heard", text)
 
+    def hearing(self, text: str) -> None:
+        self._post("_show_heard", text, True)
+
     def show(self) -> None:
         self._post("_show_quietly")
 
@@ -536,10 +600,16 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     cfg = kairu_config.load(args.config)
     Path(cfg.data_dir).mkdir(parents=True, exist_ok=True)
-    (Path(cfg.data_dir) / QUIT_FILE).unlink(missing_ok=True)
+    quit_file = Path(cfg.data_dir) / QUIT_FILE
     one = OneBar(cfg.data_dir)
+    waits = QUIT_WAIT_SECONDS * 10 if one.held is None and quit_file.exists() else 0
+    while one.held is None and waits:  # `kairu bar quit` just now: the old bar takes its note, then ends
+        time.sleep(0.1)
+        waits -= 1
+        one = OneBar(cfg.data_dir)
     if one.held is None:
-        return ALREADY_RUNNING
+        return ALREADY_RUNNING  # its quit note stays, for it to find
+    quit_file.unlink(missing_ok=True)  # a note left from before, with no bar to read it
     import tkinter
     for tries_left in range(WINDOW_TRIES - 1, -1, -1):
         try:

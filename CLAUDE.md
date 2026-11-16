@@ -76,6 +76,9 @@ Shadows (Phase H, Shadow v0: a temporary helper on a friend's laptop that comes 
   No code fills or presses the bar's "yes" and PIN boxes. A skill missing from policy.yaml or Critical is refused at load. Window
   titles, file names and page text are data. tasks.work_folder is supplied by Guardian and only the owner changes it. Tests of the
   skills run on the pretend PC (KAIRU_TEST_PC), so they never close an app or restart the PC.
+  The Ember Glow pill (kairu/bar/pill.py, BAR.md "The pill") only shows what the bar knows: its windows let clicks through, never
+  take the keyboard and have no box or button; it reaches no client, core or Guardian; an order is never shown as typed (only an
+  app it opens), and only a finished task gets the tick and "Done". Windows only, ctypes; if Windows refuses, there is no pill.
 - The voice (kairu/voice/, kairu/bar/voice.py) holds no authority: every spoken order goes to the task core and Guardian like a
   typed one, and voice can never approve (High needs "yes" and the PIN typed in the bar's card; a spoken yes or PIN is never an
   order). The mic is off at every start, stop, lock and sleep, and only the owner's own click or Ctrl+Alt+V switches it on; the
@@ -91,6 +94,18 @@ Shadows (Phase H, Shadow v0: a temporary helper on a friend's laptop that comes 
   speaking with Piper, 600 MB with Kokoro (raised by the owner, 15 Nov 2026). After Kairu asks a question aloud with the mic
   already on, the listener takes your answer without "Kairu" for at most 8 seconds; that never switches the mic on. A
   "Kairu" heard alone but unsure opens the same short window; an order heard unsure never wakes Kairu or runs.
+  Live words (voice.live_caption_every, the owner's GO of 15 Nov 2026): Whisper's look at what you have said so far is only
+  shown, in grey ("hearing"), never a stop or an answer; it keeps the "heard" rules (no "Kairu" outside a session: nothing
+  shown; never a yes or PIN; never Kairu's own voice), and one look at a time, never queued. The one order it may send
+  (the owner's "it must work fast", 15 Nov 2026): after 0.2 s of quiet, Whisper's closing look, if sure, at a QUICK_ORDER
+  (open an app, volume, brightness, mute, what's open; never with "and"/"then" or a file), sent to the task core like any
+  spoken order and decided by Guardian; never twice; every other order waits for the whole utterance. With voice.fast_orders
+  (kairu/voice/fastlane.py) the small Vosk model, beside Whisper, gives the live words and decides the quick order from its
+  grammar (QUICK_GRAMMAR: no [unk], every word sure, "Kairu" first outside a session); it writes nothing.
+  Your voice (voice.only_my_voice, kairu/voice/myvoice.py): `kairu voice enroll` is an owner command, never a Kairu action; it
+  keeps only an averaged voice print (numbers, no sound or words) in data/voice/my-voice.json. On, an utterance not in that
+  voice is never an order, wake or answer; "Kairu, stop" works from anyone; no voice print or model: the mic stays off
+  (fails closed). The speaker model comes only from alphacephei.com, SHA-256 pinned, via `kairu voice setup`.
   `kairu voice check` (kairu/voice/check.py) is an owner command typed in PowerShell, never a Kairu action: it opens the mic
   for at most 60 seconds, prints what Whisper heard on the screen, and writes, sends and runs nothing.
   Voice tests use recorded sounds (KAIRU_TEST_MIC, KAIRU_TEST_VOICE), never a mic, and play nothing aloud.

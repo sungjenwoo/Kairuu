@@ -37,6 +37,14 @@ voice.listen_at_start (true/false, default false; your GO of 15 Nov 2026): the b
 starts and when you unlock the PC, listening for "Kairu" (never a session without it). Off: the mic is off at every start.
 voice.barge_in (true/false, default false; your GO of 15 Nov 2026): while Kairu speaks, it still listens (Whisper only),
 and stops talking when you talk over it; what it hears of its own voice is left out.
+voice.live_caption_every (seconds, default 0: off; your GO of 15 Nov 2026: 0.20): while you speak, the bar shows your words
+in grey as Whisper hears them, this often, as Google does; when you stop, the whole sentence replaces them (Whisper only).
+0, or a number from 0.1 to 2.
+voice.fast_orders (true/false, default false; your "it must work fast", 15 Nov 2026): the small Vosk model (voice.model) hears
+beside Whisper, so the live words come word by word and a quick order (open an app, volume, brightness, mute, what's open)
+starts 0.2 s after you stop speaking. `kairu voice setup` downloads it.
+voice.only_my_voice (true/false, default false): orders only in your own voice (`kairu voice enroll` first); "Kairu, stop"
+always works, from anyone. Needs the Vosk model and its speaker model (`kairu voice setup`).
 """
 
 import os
@@ -111,6 +119,9 @@ class Config:
     voice_kokoro: str = "af_heart"
     voice_listen_at_start: bool = False
     voice_barge_in: bool = False
+    voice_live_every: float = 0.0  # voice.live_caption_every: 0 (off) or 0.1 to 2 seconds
+    voice_fast: bool = False  # voice.fast_orders
+    voice_only_mine: bool = False  # voice.only_my_voice
 
     @property
     def work_folder(self) -> Path:
@@ -207,14 +218,20 @@ def load(path: Path | None = None) -> Config:
 
 def _voice(path, section, bar_key: str) -> dict:
     section = section or {}
-    if set(section) - {"enabled", "engine", "model", "key", "voice", "style", "tts", "kokoro_voice", "listen_at_start", "barge_in"}:
-        raise ConfigError(f"{path}: voice takes only enabled, engine, model, key, voice, style, tts, kokoro_voice, listen_at_start and barge_in")
+    if set(section) - {"enabled", "engine", "model", "key", "voice", "style", "tts", "kokoro_voice", "listen_at_start", "barge_in",
+                       "live_caption_every", "fast_orders", "only_my_voice"}:
+        raise ConfigError(f"{path}: voice takes only enabled, engine, model, key, voice, style, tts, kokoro_voice, listen_at_start, "
+                          "barge_in, live_caption_every, fast_orders and only_my_voice")
     switches = {}
-    for name in ("listen_at_start", "barge_in"):
+    for name, field_name in (("listen_at_start", "listen_at_start"), ("barge_in", "barge_in"), ("fast_orders", "fast"),
+                             ("only_my_voice", "only_mine")):
         value = section.get(name, False)
         if not isinstance(value, bool):
             raise ConfigError(f"{path}: voice.{name} must be true or false")
-        switches[f"voice_{name}"] = value
+        switches[f"voice_{field_name}"] = value
+    live = section.get("live_caption_every", 0)
+    if isinstance(live, bool) or not isinstance(live, (int, float)) or not (live == 0 or 0.1 <= live <= 2):
+        raise ConfigError(f"{path}: voice.live_caption_every must be 0 (off) or a number of seconds from 0.1 to 2")
     engine = section.get("engine", VOICE_ENGINES[0])
     engine = VOICE_ENGINE_NAMES.get(engine, engine) if isinstance(engine, str) else engine
     if engine not in VOICE_ENGINES:
@@ -240,7 +257,7 @@ def _voice(path, section, bar_key: str) -> dict:
     if kokoro not in KOKORO_VOICES:
         raise ConfigError(f"{path}: voice.kokoro_voice must be one of {', '.join(KOKORO_VOICES)}")
     return {"voice_model": model, "voice_engine": engine, "voice_key": key.upper(), "voice_voice": voice, "voice_style": style,
-            "voice_tts": tts, "voice_kokoro": kokoro, **switches}
+            "voice_tts": tts, "voice_kokoro": kokoro, "voice_live_every": float(live), **switches}
 
 
 def _bar_key(path, section) -> str:

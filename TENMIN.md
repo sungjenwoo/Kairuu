@@ -71,11 +71,14 @@ question, just answer: it listens 8 seconds without "Kairu". VOICE.md "Kokoro" h
 | ask Claude what is photosynthesis and summarise it | "In short: ..." then "Claude says: ..." (ASK.md) |
 | set `listen_at_start: true` under voice: in config.yaml, then `kairu bar quit`, `kairu bar` | The mic comes on by itself and waits for "Kairu" (again after you unlock the PC) |
 | set `barge_in: true`, ask a question by voice, and say "wait" while Kairu answers | Kairu stops talking; the answer stays in the bar |
+| set `live_caption_every: 0.20` under voice:, restart Guardian, then say "Kairu, open Notepad" slowly | The words appear in grey as you speak, then turn white when you stop (VOICE.md "Live words") |
+| with live words on, say "Kairu, open Edge" | Edge starts about 0.2 s after you stop speaking plus the app's own start, not 3-5 s (VOICE.md "Quick orders"); turn on Edge's Startup boost too |
+| `kairu voice setup`, `fast_orders: true` under voice:, restart Guardian, say "Kairu, open Edge" | The grey words appear word by word; Edge starts about 0.3 s after you stop (VOICE.md "Fast orders") |
+| `kairu voice enroll`, `only_my_voice: true`, restart Guardian; then let someone else say "Kairu, open Notepad" | The bar says "That didn't sound like your voice"; yours still works; "Kairu, stop" works from anyone (VOICE.md "Only your voice") |
 | `py -3.12 tools\pin_whisper.py`, then `engine: whisper-large-v3-turbo` under voice:, then `kairu voice setup` | The top hearing model (about 1.6 GB). Commit kairu\voice\whisper_pins.json. VOICE.md "The top hearing model" |
 
 ## What is still not built
 
 - **A voice exactly like Tenmin's**: Kokoro is close, but Tenmin uses a bigger cloud voice; Kairu's stays on your PC.
-- **Your-voice-only**: anyone at the PC can still talk to Kairu and ask "what do you remember".
 - **Starting to speak while the AI is still writing**: not picked (15 Nov).
 - **Understanding meaning in memory**: related words work now ("who is Anu"); real meaning needs a model on the PC.

@@ -416,3 +416,16 @@ def test_the_bigger_hearing_models_take_one_best_guess(monkeypatch):
     whisper.transcriber("data/voice/faster-whisper-large-v3-turbo")
     whisper.transcriber("data/voice/faster-whisper-base.en")
     assert made[0][1]["beam"] == 1 and made[1][1] == {}
+
+
+def test_whisper_sets_itself_up_on_silence_while_it_loads_and_never_on_the_stand_in():
+    from kairu.voice import whisper
+    heard = []
+    whisper.warm(lambda sound: heard.append(len(sound)))
+    assert heard == [whisper.RATE]  # half a second of 16-bit silence
+    whisper.warm(lambda sound: 1 / 0)  # a warm-up never fails the listener
+    stand_in = whisper.StandInWhisper.__new__(whisper.StandInWhisper)
+    whisper.warm(stand_in)  # returns at once: nothing is "heard"
+    from kairu.config import ROOT
+    assert "warm(hear)" in (ROOT / "kairu" / "voice" / "listen.py").read_text(encoding="utf-8")
+    assert "kw.warm(hear)" in (ROOT / "kairu" / "voice" / "check.py").read_text(encoding="utf-8")

@@ -49,6 +49,12 @@ MODELS = {
                          "20663dcac4d5cb783a579c54d98339344a688e4ec6e1b4a4b059fd1235454cc7", 37573330, "Indian English"),
 }
 DEFAULT = "small-en-us"  # config.VOICE_MODELS lists the same names, this one first
+# The speaker model for voice.only_my_voice (kairu/voice/myvoice.py): from alphacephei.com like the others. Its SHA-256 is the
+# Git LFS oid of the copy on Hugging Face (mychen76/vosk-models, speaker_id/vosk-model-spk-0.4.zip, 13.9 MB, 15 Nov 2026):
+# alphacephei publishes no hashes, so setup takes the file from alphacephei.com only if it is that same file. The size is
+# a ceiling (the download stops past it); the SHA-256 is the check.
+SPEAKER = Model("spk", "vosk-model-spk-0.4", "a74d8f51144484813e16af689bb0f916b7a111e2347f467c4933c1166097b5a7", 15_000_000,
+                "speaker")
 
 
 class SetupError(Exception):
@@ -60,12 +66,21 @@ class NotSetUp(Exception):
 
 
 def folder(data_dir, key: str) -> Path:
-    return Path(data_dir) / FOLDER / MODELS[key].name
+    return Path(data_dir) / FOLDER / (SPEAKER if key == SPEAKER.key else MODELS[key]).name
+
+
+def speaker_ready(data_dir) -> Path:
+    """The speaker model's folder (voice.only_my_voice), if `kairu voice setup` put it there and checked it."""
+    return ready(data_dir, SPEAKER.key)
+
+
+def setup_speaker(data_dir, say=print, opener=None) -> Path:
+    return setup(data_dir, SPEAKER.key, say, opener)
 
 
 def ready(data_dir, key: str) -> Path:
     """The model's folder, if `kairu voice setup` put it there and checked it. Raises NotSetUp otherwise."""
-    model = MODELS[key]
+    model = SPEAKER if key == SPEAKER.key else MODELS[key]
     place = folder(data_dir, key)
     try:
         mark = json.loads((place / MARK).read_text(encoding="utf-8"))
@@ -80,7 +95,7 @@ def ready(data_dir, key: str) -> Path:
 
 def setup(data_dir, key: str, say=print, opener=None) -> Path:
     """Download, check and unpack one model. Returns its folder. Raises SetupError; then nothing is left half-done."""
-    model = MODELS[key]
+    model = SPEAKER if key == SPEAKER.key else MODELS[key]
     target = folder(data_dir, key)
     try:
         return ready(data_dir, key)

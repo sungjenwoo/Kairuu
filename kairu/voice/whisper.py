@@ -16,6 +16,28 @@ session), as with Vosk: outside a session, an utterance without "Kairu" is dropp
 "Kairu, stop" (or "stop" in a session) is the emergency stop; the listener writes it as soon as Whisper's words are ready.
 
 Sound is only ever in memory: each utterance is handed to Whisper as numbers and dropped after it; nothing is written.
+
+Live words (voice.live_caption_every, your setting of 15 Nov 2026: 0.20 s): while you are still speaking, Whisper also hears
+what you have said so far, this often, and the bar shows it in grey ("hearing"), the way Google shows your words as you
+speak; when you stop, the whole utterance is heard once more and its words ("heard") replace the grey ones. The live words
+are only shown: never a stop or an answer, and never an order except a quick one on the closing look (below). They follow the same
+rules as "heard": outside a session they show only once Whisper is sure they began with "Kairu", a spoken yes or PIN is
+never shown, Kairu's own voice is never shown, and nothing is kept or written. If Whisper is still busy with the last look
+(a big model on a laptop CPU), the next one waits: the bar shows the words as fast as the PC can, and they never pile up.
+
+Quick orders (your "it must work fast", 15 Nov 2026; needs the live words on): when you stop for 0.2 s, Whisper takes one
+closing look at the whole of what you said. If that is a short, harmless order (QUICK_ORDER: open an app, the volume, the
+brightness, mute, what's open) and Whisper is sure of it, it goes to the bar at once, without waiting for the 0.6 s pause
+and a second hearing. When the pause comes, that same closing look is used as the whole utterance (the sound is the same),
+so Whisper never hears it twice; if you said more after all ("open Edge and close Notepad"), only the rest is sent. Every
+other order (close, delete, files, typing, restart, anything with a card) still waits for the whole utterance, as before,
+and Guardian decides every step either way.
+
+With the fast lane (voice.fast_orders, kairu/voice/fastlane.py) the small Vosk model hears beside Whisper: the live words
+come from it, word by word, and the quick order is decided by its grammar recognizer 0.2 s after you stop, in a few
+milliseconds, instead of by a Whisper look (about a second each on a laptop CPU). Whisper then takes no live looks at all,
+so it is free for the whole utterance. With your-voice-only (voice.only_my_voice) an utterance that is not in your voice is
+never an order, a wake or an answer; "Kairu, stop" always is the stop.
 """
 
 import difflib
@@ -28,6 +50,7 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 
+from kairu.voice import fastlane
 from kairu.voice import words as w
 
 RATE = 16000
@@ -40,12 +63,36 @@ BEFORE_CHUNKS = 3  # 0.3 s from before the first loud frame, so the first sound 
 LEAST_SPEECH_FRAMES = 12  # 0.24 s of loud frames at least, or it was a click, a tap or a cough, and Whisper never hears it
 MOST_SECONDS = 12.0  # an utterance longer than this is heard in parts
 NOISE_FRAMES = 150  # the room's noise: the quietest tenth of the last 3 s
+# Your voice over the room (laptop test, 16 Nov 2026: "it hears me but at the same time the sound of my surroundings, so it
+# mixes and captures wrong"). You talk close to the microphone, so your words are much louder than people, a TV or traffic
+# further away. The gate learns how loud you are and leaves quieter sound out; Whisper hears a cleaned copy (clean below).
+NEAR_SHARE = 0.3  # within an utterance: a frame quieter than this share of your own words (about -10 dB) is the room, not you
+START_SHARE = 0.25  # once your level is known: sound quieter than this share of it (about -12 dB) never starts an utterance
+VOICE_MEMORY = 0.3  # each utterance moves your level this far towards its own
+VOICE_LEARNED = 2  # utterances heard before your level is used to start one
+VOICE_FADE = 0.998  # a tenth of a second of quiet lowers it this much (halves in about 35 s), so moving away never locks you out
+ROOM_DOWN = 0.1  # the room between your words is turned down this far (-20 dB) in what Whisper hears
+HANG_FRAMES = 3  # 60 ms kept on each side of your loud frames, so the edges of words are never cut
+NOISE_OVER = 1.5  # steady noise (a fan, AC, traffic hum) taken out: this many times the room's own spectrum
+NOISE_FLOOR = 0.08  # never below this share of the sound, so words never come out hollow
+NOISE_MEMORY = 0.1  # each quiet tenth of a second moves the room's spectrum this far
+FFT = 512  # samples (32 ms) for the room's spectrum; half of it is the step
 SESSION_SECONDS = 30.0
 REPLY_SECONDS = 8.0  # after Kairu asks its follow-up question: this long for your answer, then quiet
 ECHO_GRACE = 1.5  # voice.barge_in: an utterance that ends this soon after Kairu stopped speaking may still be its echo
 ECHO_SHARE = 0.6  # of the words heard, this share or more are words Kairu was saying: it is Kairu's own voice, left out
 BARGE_WORDS = frozenset({"wait", "stop", "enough", "quiet", "hold", "pause", "shush", "sorry", "no", "excuse", "hey", "listen", "on", "me", "a", "sec", "second", "minute"})
 ASKED_SECONDS = 20.0  # an answer to "Did you mean 30?" this soon after it
+LIVE_EVERY = 0.0  # voice.live_caption_every: how often the live words are heard while you speak (0: never; 0.20 for you)
+LIVE_FASTEST = 0.1  # the microphone gives a tenth of a second at a time: no faster than that
+QUICK_QUIET = 2  # 0.2 s of quiet after your words: Whisper's closing look at the whole of what you said
+QUICK_ORDER = re.compile(  # short, harmless orders that start on the closing look (Low or read-only skills only)
+    r"(?:open|launch|start) [a-z][a-z0-9+']*(?: [a-z][a-z0-9+']*)?"
+    r"|(?:set |turn )?(?:the )?(?:volume|brightness)(?: to)? \d{1,3}"
+    r"|(?:turn )?(?:the )?(?:volume|brightness) (?:up|down)"
+    r"|(?:mute|unmute)(?: the volume)?"
+    r"|what's open")
+NOT_QUICK = frozenset({"and", "then", "also", "file", "files", "folder", "folders", "document", "page", "tab", "website"})
 
 PROMPT = "Kairu, Notepad, Chrome."  # Whisper's prompt: how the names are spelled (the only hint before 10 Nov 2026)
 VOCABULARY = ("Kairu, volume, brightness, open, close, Chrome, Notepad, what's open, search, weather, Google, find, move, "
@@ -84,11 +131,79 @@ class SpeechGate:
         self.quiet = 0
         self.loud_frames = 0
         self.gated = 0  # tenths of a second the gate kept from Whisper (for the idle measure)
+        self.ended_by_pause, self.ended_loud = False, 0  # how the last utterance ended: by a pause? its loud frames
+        self.voice_level, self.voices = 0.0, 0  # how loud you are at the microphone, and from how many utterances
+        self.loud_levels: list[float] = []  # this utterance's loud frames: how loud you are in it
+        self.room_spectrum = None  # the room's own steady noise, from quiet moments (numbers only, never sound)
+        self.room_line = float(SPEECH_LEVEL)  # the speech line of the last tenth of a second: what clean() reads, from Whisper's
+        # own thread, so it never looks into `levels` while the microphone's thread is adding to it
+        window = numpy.hanning(FFT + 1)[:-1].astype(numpy.float32)  # periodic: at half steps the windows add up to 1
+        self.window = window
 
     def noise(self) -> float:
         if len(self.levels) < 10:
             return 0.0
         return float(self.numpy.percentile(self.numpy.fromiter(self.levels, float), 10))
+
+    def you(self) -> float:
+        """How loud your words are in this utterance so far (0 until there are enough of them)."""
+        if len(self.loud_levels) < 5:
+            return 0.0
+        return float(self.numpy.percentile(self.numpy.asarray(self.loud_levels, dtype=float), 75))
+
+    def _start_line(self, line: float) -> float:
+        return max(line, START_SHARE * self.voice_level) if self.voices >= VOICE_LEARNED else line
+
+    def _learn_room(self, samples) -> None:
+        np = self.numpy
+        if samples.size < FFT:
+            return
+        steps = range(0, samples.size - FFT + 1, FFT // 2)
+        spectrum = np.mean([np.abs(np.fft.rfft(samples[at:at + FFT] * self.window)) for at in steps], axis=0)
+        self.room_spectrum = spectrum if self.room_spectrum is None else \
+            (1 - NOISE_MEMORY) * self.room_spectrum + NOISE_MEMORY * spectrum
+
+    def clean(self, sound: bytes) -> bytes:
+        """What Whisper hears: the utterance with the room turned down between your words (frames much quieter than your own
+        words, kept 60 ms around them) and the room's steady noise taken out of every moment. In memory only, like the sound
+        itself; nothing is written. Sound too short or with nothing loud in it comes back as it was."""
+        np = self.numpy
+        samples = np.frombuffer(sound[:len(sound) - len(sound) % 2], np.int16).astype(np.float32)
+        count = samples.size // FRAME
+        if count < 3:
+            return sound
+        frames = samples[:count * FRAME].reshape(count, FRAME)
+        levels = np.sqrt(np.mean((frames - frames.mean(axis=1, keepdims=True)) ** 2, axis=1))
+        line, room_spectrum = self.room_line, self.room_spectrum  # read once: both are replaced whole, never changed in place
+        loud = levels[levels > line]
+        if loud.size < 3:
+            return sound
+        near = levels >= max(line, NEAR_SHARE * float(np.percentile(loud, 75)))
+        near = np.convolve(near.astype(np.float32), np.ones(2 * HANG_FRAMES + 1, np.float32), mode="same") > 0
+        gains = np.where(near, 1.0, ROOM_DOWN).astype(np.float32)
+        gain = np.repeat(gains, FRAME)
+        gain = np.convolve(gain, np.ones(80, np.float32) / 80, mode="same")  # 5 ms ramps: no clicks where it turns down
+        out = samples.copy()
+        out[:gain.size] *= gain
+        if room_spectrum is not None and float(room_spectrum.max()) > 1.0:  # a silent room has no noise to take out
+            out = self._without_room(out, room_spectrum)
+        return np.clip(out, -32768, 32767).astype(np.int16).tobytes()
+
+    def _without_room(self, samples, room_spectrum):
+        """The room's steady noise taken out (spectral subtraction, half-overlapping 32 ms windows, all in one numpy call)."""
+        np = self.numpy
+        step = FFT // 2
+        padded = np.concatenate([np.zeros(FFT, np.float32), samples, np.zeros(FFT + step, np.float32)])
+        count = (padded.size - FFT) // step + 1
+        starts = np.arange(count) * step
+        pieces = padded[starts[:, None] + np.arange(FFT)] * self.window
+        spectra = np.fft.rfft(pieces, axis=1)
+        size = np.abs(spectra)
+        kept = np.maximum(size - NOISE_OVER * room_spectrum, NOISE_FLOOR * size) / np.maximum(size, 1e-9)
+        back = np.fft.irfft(spectra * kept, FFT, axis=1).astype(np.float32)
+        out = np.zeros(padded.size, np.float32)
+        np.add.at(out, (starts[:, None] + np.arange(FFT)).ravel(), back.ravel())
+        return out[FFT:FFT + samples.size]
 
     def feed(self, sound: bytes) -> tuple[str | None, bytes]:
         """("start", b""), ("end", the utterance), ("dropped", b"") or (None, b"")."""
@@ -97,24 +212,40 @@ class SpeechGate:
         frames = samples.reshape(-1, FRAME) if samples.size else samples.reshape(0, FRAME)
         levels = np.sqrt(np.mean((frames - frames.mean(axis=1, keepdims=True)) ** 2, axis=1)) if len(frames) else np.zeros(0)
         line = max(SPEECH_LEVEL, OVER_NOISE * self.noise())
-        loud = int(np.count_nonzero(levels > line))
+        self.room_line = line
+        if self.speaking:  # the room is not you: only frames near your own loudness keep the utterance going
+            line = max(line, NEAR_SHARE * self.you())
+        else:
+            line = self._start_line(line)
+        hits = levels > line
+        loud = int(np.count_nonzero(hits))
         self.levels.extend(float(level) for level in levels)
         voiced = loud >= min(VOICED_FRAMES, max(len(levels), 1))
         if not self.speaking:
             self.before.append(sound)
             if not voiced:
                 self.gated += 1
+                self.voice_level *= VOICE_FADE
+                if not loud:
+                    self._learn_room(samples)
                 return None, b""
             self.speaking, self.kept, self.quiet, self.loud_frames = True, list(self.before), 0, loud
+            self.loud_levels = [float(level) for level in levels[hits]]
             self.before.clear()
             return "start", b""
         self.kept.append(sound)
         self.loud_frames += loud
+        self.loud_levels.extend(float(level) for level in levels[hits])
         self.quiet = 0 if voiced else self.quiet + 1
         if self.quiet < END_CHUNKS and len(self.kept) * len(sound) < MOST_SECONDS * self.rate * 2:
             return None, b""
         utterance, enough = b"".join(self.kept[:len(self.kept) - max(self.quiet - 2, 0)]), self.loud_frames >= LEAST_SPEECH_FRAMES
-        self.speaking, self.kept, self.quiet, self.loud_frames = False, [], 0, 0
+        self.ended_by_pause, self.ended_loud = self.quiet >= END_CHUNKS, self.loud_frames
+        if enough and self.you():
+            level = self.you()
+            self.voice_level = level if not self.voices else (1 - VOICE_MEMORY) * self.voice_level + VOICE_MEMORY * level
+            self.voices += 1
+        self.speaking, self.kept, self.quiet, self.loud_frames, self.loud_levels = False, [], 0, 0, []
         return ("end", utterance) if enough else ("dropped", b"")
 
 
@@ -199,6 +330,17 @@ class StandInWhisper:
         return Heard(text, True)
 
 
+def warm(hear) -> None:
+    """Whisper's first sentence pays for setting itself up (several seconds with a big model on a laptop CPU): this pays
+    it with half a second of silence while the model loads, never on your first real sentence (laptop test, 15 Nov 2026)."""
+    if isinstance(hear, StandInWhisper):
+        return  # the tests' pretend Whisper has nothing to set up, and would count it as a sentence
+    try:
+        hear(bytes(RATE))  # 0.5 s of 16-bit silence
+    except Exception:  # only a warm-up: a real problem shows on the first real sentence, as before
+        pass
+
+
 def transcriber(folder):
     """The real Whisper, or the tests' pretend one."""
     if os.environ.get(TEST_WHISPER):
@@ -248,8 +390,9 @@ class WhisperHearing:
     """Sound in, events out, as kairu/voice/hearing.py's Hearing: the listener uses either. `hear` is a Whisper (or the
     tests' stand-in); with background=True it hears in its own thread, so the microphone is read on time meanwhile."""
 
-    def __init__(self, hear, rate: int = RATE, background: bool = True):
+    def __init__(self, hear, rate: int = RATE, background: bool = True, live_every: float = LIVE_EVERY):
         self.hear, self.rate = hear, rate
+        self.live_every = max(float(live_every), LIVE_FASTEST) if live_every and live_every > 0 else 0.0
         self.gate = SpeechGate(rate)
         self.session = False
         self.stopped = False
@@ -263,6 +406,18 @@ class WhisperHearing:
         self._asked = None  # (the order to say instead, when) after "Did you mean 30?"
         self._echo: tuple[set, float] | None = None  # voice.barge_in: (the words Kairu is saying, until when)
         self._waiting = 0  # utterances handed to Whisper and not heard yet
+        self._utterance_no = 0  # counts utterances, so live words that come back late are never shown for the next one
+        self._live_at = 0.0  # when Whisper was last asked for the live words
+        self._live_busy = False  # a look at the live words is with Whisper: the next waits (never piled up)
+        self._shown_live = ""  # the grey words in the bar now
+        self.live_runs = 0
+        self._closing: list | None = None  # [utterance, its loud frames then, what Whisper heard (None while it hears)]
+        self._final_from_look: int | None = None  # this utterance's whole sound is the closing look still with Whisper
+        self._early: tuple[int, str] | None = None  # (utterance, the quick order sent on its closing look)
+        self.fast: fastlane.FastLane | None = None  # voice.fast_orders / voice.only_my_voice (attach_fast)
+        self._fast_closed: tuple[int, int] | None = None  # (utterance, loud frames) of the fast lane's last closing look
+        self._voices: dict[int, str] = {}  # utterance -> whose voice it was (fastlane.FastLane.voice)
+        self.soft_problem = ""
         self._results: queue.SimpleQueue = queue.SimpleQueue()
         self._work: queue.SimpleQueue | None = None
         if background:
@@ -304,20 +459,59 @@ class WhisperHearing:
         if self.stopped:
             return events
         happened, utterance = self.gate.feed(sound)
+        caption = None
         if happened == "start":
             self.talking = True
+            self._utterance_no += 1
+            self._live_at = self.clock
+            if self.fast is not None:
+                caption = self.fast.begin(self.gate.kept)
             events.append({"talking": True})
         elif happened in ("end", "dropped"):
             self.talking = False
             events.append({"talking": False})
+            if happened == "dropped":
+                if self.fast is not None:
+                    self.fast.drop()
+                self._clear_live(events)  # a click or a cough: no grey words left behind
             if happened == "end":
+                number = self._utterance_no
+                if self.fast is not None:
+                    self._voices[number] = self.fast.end()  # whose voice, before Whisper's words are used
                 self._waiting += 1
-                self.whisper_runs += 1
-                if self._work is None:
-                    self._results.put((self._heard(utterance), time.time()))
+                same = self._closing_is_whole(number)
+                if same and self._closing[2] is not None:  # the closing look heard exactly this: never heard twice
+                    self._results.put(("heard", self._closing[2], (time.time(), number)))
                     self._collect(events)
+                elif same and self._live_busy:
+                    self._final_from_look = number  # the closing look, still with Whisper, is the whole utterance
                 else:
-                    self._work.put(utterance)
+                    self.whisper_runs += 1
+                    if self._work is None:
+                        self._results.put(("heard", self._heard(utterance), (time.time(), number)))
+                        self._collect(events)
+                    else:
+                        self._work.put(("heard", utterance, number))
+        elif self.fast is not None and self.gate.speaking:
+            caption = self.fast.feed(sound)
+            if self.gate.quiet >= QUICK_QUIET:
+                self._fast_closing(events)
+        elif self._live_due():
+            closing = self.gate.quiet >= QUICK_QUIET
+            self._live_busy, self._live_at = True, self.clock
+            self.live_runs += 1
+            number = self._utterance_no
+            if closing:
+                self._closing = [number, self.gate.loud_frames, None]
+            so_far = b"".join(self.gate.kept)  # a copy, in memory only, like the utterance itself
+            if self._work is None:
+                self._results.put(("live", (number, closing), self._heard(so_far)))
+                self._collect(events)
+            else:
+                self._work.put(("live", number, so_far, closing))
+        if caption is not None and self.live_every and self.gate.speaking and self.clock - self._live_at >= self.live_every - 1e-6:
+            self._live_at = self.clock
+            self._caption(caption, events)
         if self.session and not self.talking and not self._waiting and self.clock - self.last_word > self._quiet_after():
             self.session = False
             events.append({"quiet": True})
@@ -340,15 +534,114 @@ class WhisperHearing:
         if self._work is not None:
             self._work.put(None)
 
+    def attach_fast(self, lane: "fastlane.FastLane") -> None:
+        """The fast lane (voice.fast_orders / voice.only_my_voice): Vosk beside Whisper, on the same sound."""
+        self.fast = lane
+
+    # --- the fast lane: live words from Vosk, quick orders from its grammar --------------------------
+
+    def _caption(self, said: str, events: list[dict]) -> None:
+        """Vosk's words so far, shown in grey: the same rules as Whisper's live words."""
+        if self._echo_near() or self.stopped:
+            return
+        woke, rest = split_wake(said)
+        if not woke and rest and rest[0] in w.KAIRU_LIKE:  # the small model's own spellings of "Kairu"
+            woke, rest = True, [word for word in rest[1:] if word not in fastlane.WAKE_WORDS]
+        if not self.session and not woke:
+            return  # outside a session, nothing is shown until it begins with "Kairu"
+        text = w.clean(rest)
+        if not text or w.is_yes_or_digits(text):
+            return
+        if text != self._shown_live:
+            self._shown_live = text
+            events.append({"hearing": text})
+
+    def _fast_closing(self, events: list[dict]) -> None:
+        """0.2 s of quiet: the grammar recognizer's words. A quick order, sure, and (with your-voice-only) yours: sent now."""
+        marker = (self._utterance_no, self.gate.loud_frames)
+        if self._fast_closed == marker:
+            return  # once per pause; again only if you speak again
+        self._fast_closed = marker
+        found = self.fast.closing_words()
+        if self._echo_near() or self.stopped:
+            return
+        text = fastlane.quick_order(found, self.session)
+        if not text or (self.fast.voiceprint is not None and self.fast.voice() != "yours"):
+            return  # not quick, not sure, or not your voice: the whole utterance decides, as before
+        self._send_early(self._utterance_no, text, events)
+
+    def _send_early(self, number: int, text: str, events: list[dict]) -> None:
+        if not self.session:
+            self.session = True
+            events.append({"wake": True, "alone": False})
+        self.breath += 1
+        self.last_word = self.clock
+        self._early = (number, text)
+        events.append({"order": text, "breath": self.breath})  # quick: it starts as you finish speaking
+
+    # --- live words, while you speak (voice.live_caption_every) --------------------------------------
+
+    def _live_due(self) -> bool:
+        """Time for another look at what you have said so far: you are speaking, long enough to be a word, the last look is
+        back, no whole utterance is waiting for Whisper (it always goes first), and Kairu is not speaking. While you speak,
+        every live_every; once you have been quiet QUICK_QUIET, one closing look at once (again only if you speak again)."""
+        if self.fast is not None:
+            return False  # the fast lane gives the live words; Whisper stays free for the whole utterance
+        if not (self.live_every and self.gate.speaking and not self._live_busy and not self._waiting
+                and self.gate.loud_frames >= LEAST_SPEECH_FRAMES and not self._echo_near()):
+            return False
+        if self.gate.quiet >= QUICK_QUIET:
+            return not (self._closing and self._closing[:2] == [self._utterance_no, self.gate.loud_frames])
+        return self.gate.quiet == 0 and self.clock - self._live_at >= self.live_every - 1e-6  # Whisper free for the closing look
+
+    def _closing_is_whole(self, number: int) -> bool:
+        """The closing look had all of this utterance's words: it ended by a pause and nothing loud came after the look."""
+        return bool(self._closing) and self._closing[0] == number and self.gate.ended_by_pause \
+            and self._closing[1] == self.gate.ended_loud
+
+    @staticmethod
+    def quick(text: str) -> bool:
+        """A short, harmless order that may start on the closing look (QUICK_ORDER), never one with more after it."""
+        return bool(QUICK_ORDER.fullmatch(text)) and not NOT_QUICK & set(text.split())
+
+    def _echo_near(self) -> bool:
+        """voice.barge_in: Kairu is speaking, or stopped only moments ago (what is heard may still be its echo)."""
+        return bool(self._echo) and self.clock <= self._echo[1] + END_CHUNKS * 0.1
+
+    def _live(self, number: int, closing: bool, heard: Heard, events: list[dict]) -> None:
+        """Whisper's words for what you have said so far: shown in grey. Only on the closing look, and only a quick order
+        Whisper is sure of, is it sent at once; anything else waits for the whole utterance."""
+        if number != self._utterance_no or not self.gate.speaking or self._echo_near() or self.stopped:
+            return  # it came back after you stopped (the whole utterance is with Whisper now), or Kairu is speaking
+        woke, said = split_wake(heard.text)
+        if not self.session and not (woke and heard.sure):
+            return  # outside a session, nothing is shown until Whisper is sure it began with "Kairu"
+        text = w.clean(said)
+        if not text or w.is_yes_or_digits(text):
+            return  # nothing yet, or a spoken yes or PIN: never shown
+        if text != self._shown_live:
+            self._shown_live = text
+            events.append({"hearing": text})
+        if closing and heard.sure and self.quick(text) and not w.unclear(text, 1.0) and not w.is_stop(text):
+            self._send_early(number, text, events)
+
+    def _clear_live(self, events: list[dict]) -> None:
+        if self._shown_live:
+            self._shown_live = ""
+            events.append({"hearing": ""})
+
     # --- Whisper, in its own thread ------------------------------------------------------------------
 
     def _hearing(self) -> None:
-        while (utterance := self._work.get()) is not None:
-            self._results.put((self._heard(utterance), time.time()))
+        while (work := self._work.get()) is not None:
+            if work[0] == "live":
+                self._results.put(("live", (work[1], work[3]), self._heard(work[2])))
+            else:
+                self._results.put(("heard", self._heard(work[1]), (time.time(), work[2])))
 
     def _heard(self, utterance: bytes) -> Heard:
         try:
-            return self.hear(utterance)
+            return self.hear(self.gate.clean(utterance))  # your words, with the room turned down (SpeechGate.clean)
         except Exception as error:  # Whisper failing on one utterance must not end the listener
             print(f"voice.listen: Whisper could not hear that ({type(error).__name__})", file=sys.stderr, flush=True)
             return Heard("", False)
@@ -356,16 +649,44 @@ class WhisperHearing:
     def _collect(self, events: list[dict]) -> None:
         while not self.stopped:
             try:
-                heard, at = self._results.get_nowait()
+                kind, first, second = self._results.get_nowait()
             except queue.Empty:
                 return
-            self._waiting -= 1
-            self.heard_at = at
-            self._utterance(heard, events)
+            if kind == "live":
+                self._live_busy = False
+                (number, closing), heard = first, second
+                if closing and self._closing and self._closing[0] == number:
+                    self._closing[2] = heard
+                if self._final_from_look == number:  # you had stopped: this look was the whole utterance
+                    self._final_from_look = None
+                    self._final(heard, time.time(), number, events)
+                else:
+                    self._live(number, closing, heard, events)
+                continue
+            self._final(first, *second, events)
+
+    def _final(self, heard: Heard, at: float, number: int, events: list[dict]) -> None:
+        self._waiting -= 1
+        self.heard_at = at
+        early, self._early = (self._early[1] if self._early and self._early[0] == number else None), None
+        voice = self._voices.pop(number, "unchecked")
+        if self.fast is not None and self.fast.voiceprint is not None and voice != "yours":
+            woke, said = split_wake(heard.text)
+            if not (w.is_stop(w.clean(said)) and (self.session or woke)):  # "Kairu, stop" works from anyone
+                if woke or self.session:
+                    events.append({"not_you": voice})  # never an order, a wake or an answer
+                self._clear_live(events)
+                self._shown_live = ""
+                return
+        before = len(events)
+        self._utterance(heard, events, early)
+        if not any("heard" in event for event in events[before:]):
+            self._clear_live(events)  # the whole utterance showed nothing (no "Kairu", Kairu's echo, a PIN): grey words go
+        self._shown_live = ""  # "heard" has replaced them
 
     # --- what was heard, made into events, the same way as Vosk's ----------------------------------------
 
-    def _utterance(self, heard: Heard, events: list[dict]) -> None:
+    def _utterance(self, heard: Heard, events: list[dict], early: str | None = None) -> None:
         spoken = self._echoing()
         if spoken is not None:  # Kairu was speaking (voice.barge_in)
             words = tokens(heard.text)
@@ -398,6 +719,13 @@ class WhisperHearing:
             return
         if not w.is_yes_or_digits(text):
             events.append({"heard": text})  # what you said, in the bar's words line; never a PIN said aloud
+        if early is not None:  # its quick order went at the closing look
+            if text == early:
+                return  # already started: never twice
+            if text.startswith(early + " "):  # you said more after all: only the rest
+                text = re.sub(r"^(?:and then|and|then)\s+", "", text[len(early):].strip())
+                if not text:
+                    return
         asked, self._asked = self._asked, None
         if w.is_stop(text):
             self.stopped, self.session = True, False

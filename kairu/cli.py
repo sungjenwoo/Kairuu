@@ -63,6 +63,7 @@ Kairu's light voice (Sprint Day 2, VOICE.md): the mic button in the bar, "Kairu"
   kairu voice setup [--model M]    download the speech model (voice.engine's: Whisper base.en by default; with --model a
                                    Vosk one), Piper and the voices, each SHA-256 checked; you run it
   kairu voice status               the voice switch, the model, the key, and Windows' microphone setting
+  kairu voice enroll [--forget]    keep (or delete) your voice print, for voice.only_my_voice; you run it
 
 Shadows (Phase H, SHADOW.md): a temporary helper on a friend's laptop that comes home with a use case; it holds no authority.
   kairu shadow create --for NAME --mission TEXT   an invite and a 6-digit code, valid 15 minutes ("yes" and your PIN)
@@ -223,6 +224,8 @@ def _parser() -> argparse.ArgumentParser:
     from kairu.config import VOICE_STYLES, VOICE_VOICES
     check = voice.add_parser("check", help="what your microphone and Whisper hear, and whether it wakes Kairu (you run it)")
     check.add_argument("--seconds", type=float, default=15, help="how long to listen (3 to 60; default 15)")
+    enroll = voice.add_parser("enroll", help="keep your voice print for voice.only_my_voice (you run it; no sound is kept)")
+    enroll.add_argument("--forget", action="store_true", help="delete your voice print instead")
     hear = voice.add_parser("try", help="hear how Kairu says an answer in each style (you run it; nothing is sent or kept)")
     hear.add_argument("--style", choices=VOICE_STYLES, help="only this style (default: all four, one after the other)")
     from kairu.config import KOKORO_VOICES, VOICE_TTS
@@ -1524,6 +1527,12 @@ def _voice(args, cfg) -> int:
     if args.voice_command == "check":
         from kairu.voice import check
         return check.run(cfg, args.seconds)
+    if args.voice_command == "enroll":
+        from kairu.voice import myvoice
+        if args.forget:
+            print("Your voice print is deleted." if myvoice.forget(cfg.data_dir) else "There was no voice print.")
+            return 0
+        return myvoice.enroll(cfg)
     key = args.model if args.voice_command == "setup" and args.model else cfg.voice_model
     model = models.MODELS[key]
     whisper = models.WHISPERS.get(models.WHISPER_ENGINES.get(cfg.voice_engine, ""))  # None: the engine is Vosk
@@ -1535,6 +1544,9 @@ def _voice(args, cfg) -> int:
         try:
             if whisper and not args.model:  # the engine's own model; --model sets up a Vosk one
                 print(f"Ready: Whisper {whisper.key} in {models.setup_whisper(cfg.data_dir, whisper.key)}.")
+                # the fast lane (voice.fast_orders) and your-voice-only (voice.only_my_voice) hear beside Whisper
+                print(f"Ready: {model.name} for fast orders in {models.setup(cfg.data_dir, key)}.")
+                print(f"Ready: {models.SPEAKER.name} for your-voice-only in {models.setup_speaker(cfg.data_dir)}.")
             else:
                 place = models.setup(cfg.data_dir, key)
                 print(f"Ready: {model.name} ({model.language}) in {place}.")
@@ -1573,6 +1585,13 @@ def _voice(args, cfg) -> int:
     else:
         print(f"  hears:  Vosk (voice.engine: vosk), {key}, {model.name} ({model.language}, {model.mib:.1f} MiB): "
               f"{state(lambda: models.ready(cfg.data_dir, key))}")
+    if whisper:
+        from kairu.voice import myvoice
+        print(f"  fast:   {'on' if cfg.voice_fast else 'off'} (voice.fast_orders), {model.name}: "
+              f"{state(lambda: models.ready(cfg.data_dir, key))}")
+        print(f"  mine:   {'on' if cfg.voice_only_mine else 'off'} (voice.only_my_voice), {models.SPEAKER.name}: "
+              f"{state(lambda: models.speaker_ready(cfg.data_dir))}, voice print: "
+              f"{'kept' if myvoice.load(cfg.data_dir) else 'none (`kairu voice enroll`)'}")
     print(f"  speaks: Piper {models.PIPER_RELEASE}: {state(lambda: models.piper_ready(cfg.data_dir).parent)}")
     print(f"          voice {cfg.voice_voice}, {voice.label}: {state(lambda: models.voice_ready(cfg.data_dir, cfg.voice_voice)[0])}")
     print(f"          style {cfg.voice_style} (voice.style; `kairu voice try` lets you hear each)")
