@@ -92,12 +92,33 @@ def _windows() -> list[tuple[int, str, float]]:
         finally:
             kernel32.CloseHandle(handle)
 
+    def started(pid: int) -> int:
+        """When the program started (Windows' file time), or 0 if it can't be read."""
+        handle = kernel32.OpenProcess(0x1000, False, pid)
+        if not handle:
+            return 0
+        try:
+            times = [wintypes.FILETIME() for _ in range(4)]
+            if not kernel32.GetProcessTimes(handle, *[ctypes.byref(t) for t in times]):
+                return 0
+            return (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+        finally:
+            kernel32.CloseHandle(handle)
+
     ours = {pid for pid in parents if pid and pid != os.getpid() and _ours(image(pid))}
+    begun = {pid: started(pid) for pid in ours}
     grown = True
-    while grown:  # and every program they started, and theirs
-        found = {pid for pid, parent in parents.items() if parent in ours and pid not in ours and pid != os.getpid()}
+    while grown:  # and every program they started, and theirs. Windows reuses numbers: a program whose parent number is one
+        # of ours but which started before it had another parent long gone, so it is never counted (laptop, 16 Nov 2026)
+        found = {}
+        for pid, parent in parents.items():
+            if parent in ours and pid not in ours and pid != os.getpid():
+                when = started(pid)
+                if when and begun.get(parent) and when >= begun[parent]:
+                    found[pid] = when
         grown = bool(found)
-        ours |= found
+        ours |= set(found)
+        begun.update(found)
     out = []
     for pid in ours:
         handle = kernel32.OpenProcess(0x1000 | 0x0010, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ
