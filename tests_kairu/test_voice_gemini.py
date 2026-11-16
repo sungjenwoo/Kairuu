@@ -111,11 +111,13 @@ def test_the_listener_gets_the_setting_only_from_guardian():
 
 def test_the_listener_hears_with_gemini_and_keeps_whisper_for_when_it_cannot(monkeypatch, tmp_path):
     from kairu.voice import listen, whisper
-    loaded = []
+    loaded, warmed = [], []
     monkeypatch.setattr(whisper, "transcriber", lambda place: loaded.append(place) or Offline())
+    monkeypatch.setattr(gemini.Connection, "warm", lambda self: warmed.append(1))
     hearing = listen._gemini_hearing(tmp_path / "model", str(tmp_path), "gemini-flash-latest")
     assert isinstance(hearing, whisper.WhisperHearing) and isinstance(hearing.hear, gemini.GeminiHearing)
     assert hearing.hear.models[0] == "gemini-flash-latest" and loaded == []  # Whisper not loaded until it is needed
+    assert warmed == [1]  # the connection to Gemini is opened before the first sentence
     hearing.close()
 
 
@@ -125,3 +127,41 @@ def test_a_gemini_key_can_be_added_but_the_brain_asks_gemini_only_if_you_list_it
     path = tmp_path / "config.yaml"
     path.write_text("voice:\n  hearing: gemini\n", encoding="utf-8")
     assert "gemini" not in config.load(path).brain_providers
+
+
+def test_one_connection_is_kept_for_every_sentence_and_opened_again_if_google_closed_it(monkeypatch):
+    made = []
+
+    class Response:
+        status = 200
+
+        def read(self):
+            return answer("hi")
+
+    class Fake:
+        def __init__(self, host, timeout):
+            self.host, self.timeout, self.sent, self.fail_next = host, timeout, 0, len(made) == 0 and False
+            made.append(self)
+
+        def connect(self):
+            pass
+
+        def request(self, method, path, body, headers):
+            assert method == "POST" and path.startswith("/v1beta/models/") and headers["x-goog-api-key"] == "k" * 39
+            if getattr(self, "broken", False):
+                raise ConnectionResetError()
+            self.sent += 1
+
+        def getresponse(self):
+            return Response()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(gemini.http.client, "HTTPSConnection", Fake)
+    hearing = gemini.GeminiHearing("unused", key="k" * 39)
+    hearing.warm()
+    assert hearing(SOUND).text == "hi" and hearing(SOUND).text == "hi"
+    assert len(made) == 1 and made[0].sent == 2  # one handshake for both sentences
+    made[0].broken = True
+    assert hearing(SOUND).text == "hi" and len(made) == 2  # closed by Google while idle: one fresh connection, same sentence

@@ -167,6 +167,7 @@ def _gemini_hearing(place, data_dir: str, model: str):
     from kairu.voice.gemini import GeminiHearing
     from kairu.voice.whisper import WhisperHearing, transcriber
     hear = GeminiHearing(data_dir, model, fallback=lambda: transcriber(place))
+    hear.warm()  # the connection to Gemini, open before your first sentence
     return WhisperHearing(hear, live_every=0.0)
 
 

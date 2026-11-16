@@ -14,6 +14,7 @@ Whisper instead (loaded only then), and Gemini is left alone for a minute. Stand
 """
 
 import base64
+import http.client
 import io
 import json
 import sys
@@ -64,6 +65,49 @@ def words_of(answer: dict) -> str:
     return "" if text.lower() in ("nothing", "(nothing)", "[silence]", "silence", "no speech", "(no speech)") else text
 
 
+class Connection:
+    """One HTTPS connection to Gemini, kept open between sentences: a new one costs a TLS handshake (0.3-0.5 s from India)
+    on every sentence. Opened again after any problem."""
+
+    def __init__(self, host: str = HOST):
+        self.host, self.connection = host, None
+
+    def warm(self) -> None:
+        """Open it now (when the mic comes on), so the first sentence doesn't pay for the handshake."""
+        try:
+            self._open(SECONDS).connect()
+        except OSError:
+            self.close()
+
+    def _open(self, timeout: float):
+        if self.connection is None:
+            self.connection = http.client.HTTPSConnection(self.host, timeout=timeout)
+        return self.connection
+
+    def __call__(self, url: str, key: str, data: bytes, timeout: float) -> tuple[int, bytes]:
+        path = url.split(self.host, 1)[1]
+        headers = {"x-goog-api-key": key, "Content-Type": "application/json", "User-Agent": "kairu-voice/1"}
+        for attempt in (1, 2):  # a connection Google closed while idle: once more on a fresh one
+            try:
+                connection = self._open(timeout)
+                connection.timeout = timeout
+                connection.request("POST", path, body=data, headers=headers)
+                response = connection.getresponse()
+                return response.status, response.read()
+            except (http.client.HTTPException, OSError):
+                self.close()
+                if attempt == 2:
+                    raise
+        raise OSError("unreachable")
+
+    def close(self) -> None:
+        if self.connection is not None:
+            try:
+                self.connection.close()
+            finally:
+                self.connection = None
+
+
 def _post(url: str, key: str, data: bytes, timeout: float) -> tuple[int, bytes]:
     request = urllib.request.Request(url, data=data, method="POST", headers={
         "x-goog-api-key": key, "Content-Type": "application/json", "User-Agent": "kairu-voice/1"})
@@ -75,8 +119,9 @@ def _post(url: str, key: str, data: bytes, timeout: float) -> tuple[int, bytes]:
 
 
 class GeminiHearing:
-    def __init__(self, data_dir, model: str = "", fallback=None, post=_post, clock=time.monotonic, key=None):
-        self.data_dir, self.post, self.clock = data_dir, post, clock
+    def __init__(self, data_dir, model: str = "", fallback=None, post=None, clock=time.monotonic, key=None):
+        self.data_dir, self.clock = data_dir, clock
+        self.post = post if post is not None else Connection()
         self.models = tuple(dict.fromkeys(([model] if model else []) + list(MODELS)))
         self.fallback_maker, self.fallback = fallback, None
         self.rest_until = 0.0
@@ -130,7 +175,13 @@ class GeminiHearing:
                 self.rest_until = self.clock() + REST_SECONDS
         return self._offline(sound)
 
+    def warm(self) -> None:
+        warm = getattr(self.post, "warm", None)
+        if warm:
+            warm()
+
     def close(self) -> None:
-        close = getattr(self.fallback, "close", None)
-        if close:
-            close()
+        for part in (self.fallback, self.post):
+            close = getattr(part, "close", None)
+            if close:
+                close()
