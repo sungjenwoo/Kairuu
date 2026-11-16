@@ -168,6 +168,42 @@ def test_too_short_to_tell_is_not_yours():
     assert fastlane.FastLane(None, None, None).voice() == "unchecked"
 
 
+def test_a_short_order_is_compared_not_called_too_short():
+    """Laptop test, 16 Nov 2026: "Kairu, open Notepad" often had fewer than 60 voice-print frames, so it was never compared."""
+    lane = fastlane.FastLane(PretendVosk([]), PretendVosk([]), MINE)
+    lane._prints = [(MINE, fastlane.LEAST_FRAMES)]
+    assert lane.voice() == "yours"
+    lane._prints = [(MINE, fastlane.LEAST_FRAMES - 1)]
+    assert lane.voice() == "too short"
+    lane._prints = [(SOMEONE, 50)]
+    assert lane.voice() == "not yours"  # a short order in someone else's voice is still not yours
+
+
+def test_a_short_order_has_its_own_line_and_a_long_one_keeps_the_old_one():
+    import math
+    unit = [value / math.sqrt(sum(v * v for v in MINE)) for value in MINE]
+    other = [value / math.sqrt(sum(v * v for v in SOMEONE)) for value in SOMEONE]
+    # a voice print at cosine 0.46 to yours: between the short line (0.42) and the long one (0.50)
+    side = [o - sum(a * b for a, b in zip(other, unit)) * u for o, u in zip(other, unit)]
+    side = [value / math.sqrt(sum(v * v for v in side)) for value in side]
+    halfway = [0.46 * u + math.sqrt(1 - 0.46 ** 2) * w for u, w in zip(unit, side)]
+    assert fastlane.cosine(halfway, MINE) == pytest.approx(0.46, abs=1e-6)
+    lane = fastlane.FastLane(PretendVosk([]), PretendVosk([]), MINE)
+    lane._prints = [(halfway, fastlane.SHORT_FRAMES - 1)]
+    assert lane.voice() == "yours"
+    lane._prints = [(halfway, fastlane.SHORT_FRAMES)]
+    assert lane.voice() == "not yours"
+    assert fastlane.LEAST_FRAMES < fastlane.SHORT_FRAMES and fastlane.MATCH_SHORT < fastlane.MATCH
+
+
+def test_enroll_asks_for_short_orders_too_and_each_sentence_counts_the_same():
+    assert {"Kairu, open Notepad.", "Kairu, volume fifty.", "Kairu, what's open?"} <= myvoice.SHORT_SENTENCES
+    assert myvoice.SHORT_SENTENCES < set(myvoice.SENTENCES) and myvoice.SHORTEST_SECONDS < myvoice.LEAST_SECONDS
+    long_one, short_one = [1.0] + [0.0] * (myvoice.SIZE - 1), [0.0, 2.0] + [0.0] * (myvoice.SIZE - 2)
+    blended = myvoice.blend([(long_one, 500), (short_one, 40)])
+    assert blended[0] == pytest.approx(blended[1])  # each sentence the same weight: not 500:40, not by loudness
+
+
 def test_close_is_yours_far_is_not():
     near = [value + 0.1 for value in MINE]
     assert fastlane.cosine(near, MINE) > fastlane.MATCH > fastlane.cosine(SOMEONE, MINE)
