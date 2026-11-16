@@ -6,6 +6,8 @@ command (PC5) and the RAM check (`kairu doctor`).
 import json
 import time
 
+import pytest
+
 from kairu import safemode
 from kairu.store import Store
 from kairu.tasks import core as core_module
@@ -157,3 +159,15 @@ def test_a_plan_that_would_type_a_list_makes_a_file_and_opens_it_instead():
     assert steps[2][1]["name"] == steps[1][1]["name"] and steps[1][1]["name"].endswith(".txt")
     short = json.dumps({"steps": [{"action": "screen.type", "details": {"app": "notepad", "text": "hello team"}}]})
     assert plan.parse(short, usable)[0][0] == "screen.type"  # one short line is still typed
+
+
+def test_a_number_written_as_a_number_is_fine_where_a_number_is_meant_but_never_for_a_name():
+    from kairu.tasks import plan
+    usable = {"system.volume", "task.wait", "files.move", "screen.type"}
+    steps = plan.parse(json.dumps({"steps": [{"action": "system.volume", "details": {"setting": 30}},
+                                             {"action": "task.wait", "details": {"seconds": 10}},
+                                             {"action": "screen.type", "details": {"app": "notepad", "text": "hi", "enter": False}}]}),
+                       usable)
+    assert steps[0][1] == {"setting": "30"} and steps[1][1] == {"seconds": "10"} and steps[2][1]["enter"] == "no"
+    with pytest.raises(plan.NoPlan, match="isn't short text"):
+        plan.parse(json.dumps({"steps": [{"action": "files.move", "details": {"name": 5, "to": "b"}}]}), usable)

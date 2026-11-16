@@ -113,6 +113,21 @@ def instructions(usable_actions) -> str:
             "Skills:\n" + catalogue(usable_actions) + "\nExamples:\n" + EXAMPLE)
 
 
+NUMBERS = {("system.volume", "setting"), ("system.brightness", "setting"), ("task.wait", "seconds")}
+
+
+def _plain(action: str, details: dict) -> dict:
+    """An AI often writes a number as a number (30, not "30") and yes/no as true/false. Only these few details take that
+    form; a name or anything else that isn't text is still no plan."""
+    out = dict(details)
+    for name, value in details.items():
+        if (action, name) in NUMBERS and type(value) in (int, float) and not isinstance(value, bool):
+            out[name] = str(int(value)) if float(value).is_integer() else str(value)
+        elif action == "screen.type" and name == "enter" and isinstance(value, bool):
+            out[name] = "yes" if value else "no"
+    return out
+
+
 def _notes_as_files(steps: list, usable_actions) -> list:
     """PC6: a step that would type a list or a note (several lines, or longer than a line) becomes "make a new text file
     with those words, then open it" (files.write never overwrites; files.open shows it in its own app, Notepad for .txt).
@@ -163,7 +178,7 @@ def parse(text: str, usable_actions) -> list[tuple[str, dict]]:
         if not isinstance(details, dict):
             raise NoPlan("a step's details weren't names and text")
         wanted = details_of(action)
-        filled = {**OPTIONAL.get(action, {}), **details}
+        filled = {**OPTIONAL.get(action, {}), **_plain(action, details)}
         if set(filled) != set(wanted):
             raise NoPlan(f"the plan gave {action} the wrong details")
         for name, value in filled.items():
