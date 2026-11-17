@@ -53,7 +53,7 @@ def _json(text: str):
     body = text.strip()
     fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", body, re.DOTALL)
     try:
-        return json.loads(fenced.group(1) if fenced else body)
+        return json.loads(fenced.group(1) if fenced else body, strict=False)
     except ValueError:
         raise NoJudgement("the judge's answer wasn't scores") from None
 

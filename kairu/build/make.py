@@ -101,9 +101,10 @@ def instructions(kind: str) -> str:
     asks = known.asks.format(imports=", ".join(IMPORTS))
     return (
         f"You are Kairu's Builder. Make {asks}.\n"
-        "Reply with JSON only, no other words, no markdown fence:\n"
-        '{"folder": "<a short folder name: lower case letters, digits and dashes>", '
-        '"files": [{"name": "<file name>", "text": "<the whole file>"}]}\n'
+        "Reply in exactly this form and nothing else (no JSON, no markdown fences):\n"
+        "FOLDER: <a short folder name: lower case letters, digits and dashes>\n"
+        "=== FILE: <file name> ===\n<the whole file, as it is>\n=== END FILE ===\n"
+        "(then the next file the same way)\n"
         f"- At most {MOST_FILES} files, all in that one folder (no sub-folders), each at most {LONGEST_FILE} characters. "
         f"File kinds allowed: {', '.join(known.suffixes)}.\n"
         + ("- The page must work offline from the file itself: never load anything from the internet (no CDN, no web fonts, "
@@ -112,24 +113,57 @@ def instructions(kind: str) -> str:
         "- Write complete, working files with no placeholders.")
 
 
+FOLDER_LINE = re.compile(r"^\W{0,3}folder\W{0,3}:\s*(?P<folder>.+?)\s*$", re.I)
+FILE_LINE = re.compile(r"^\s*={2,}\s*file\s*:\s*(?P<name>.+?)\s*={2,}\s*$", re.I)
+END_LINE = re.compile(r"^\s*={2,}\s*end(?: of)? file\s*={2,}\s*$", re.I)
+FENCE = re.compile(r"^\s*```[\w+-]*\s*$")
+
+
+def _blocks(text: str) -> dict | None:
+    """The answer in the file-by-file form ("FOLDER: ...", "=== FILE: name ===" ... "=== END FILE ==="), or None if it
+    has none. A file with no end line is unfinished (the answer was cut off): no build."""
+    folder, files, name, lines = None, [], None, []
+    for line in text.replace("\r\n", "\n").split("\n"):
+        if name is None:
+            start = FILE_LINE.match(line)
+            if start:
+                name, lines = start.group("name").strip("`*\"' "), []
+            elif folder is None and FOLDER_LINE.match(line):
+                folder = FOLDER_LINE.match(line).group("folder").strip("`*\"' ")
+            continue
+        if END_LINE.match(line):
+            while lines and FENCE.match(lines[0]):  # a fence the AI put around the file anyway
+                lines.pop(0)
+            while lines and (FENCE.match(lines[-1]) or not lines[-1].strip()):
+                lines.pop()
+            files.append({"name": name, "text": "\n".join(lines) + "\n"})
+            name = None
+        elif FILE_LINE.match(line):
+            raise NoBuild(f"{name} wasn't finished before the next file began")
+        else:
+            lines.append(line)
+    if name is not None:
+        raise NoBuild(f"{name} wasn't finished (the answer was cut off)")
+    return {"folder": folder or "", "files": files} if files else None
+
+
 def _json(text: str) -> dict:
+    """The build from the AI's answer: the file-by-file form first, else JSON (line breaks inside a file's text allowed)."""
+    blocks = _blocks(text)
+    if blocks is not None:
+        return blocks
     body = text.strip()
     fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", body, re.DOTALL)
     if fenced:
         body = fenced.group(1)
-    try:
-        data = json.loads(body)
-    except ValueError:
-        start, end = body.find("{"), body.rfind("}")
-        if start < 0 or end <= start:
-            raise NoBuild("the AI's answer wasn't a build") from None
+    for attempt in (body, body[body.find("{"):body.rfind("}") + 1] if "{" in body else ""):
         try:
-            data = json.loads(body[start:end + 1])
+            data = json.loads(attempt, strict=False)  # an AI often leaves real line breaks inside a file's text
         except ValueError:
-            raise NoBuild("the AI's answer wasn't a build") from None
-    if not isinstance(data, dict):
-        raise NoBuild("the AI's answer wasn't a build")
-    return data
+            continue
+        if isinstance(data, dict):
+            return data
+    raise NoBuild("the AI's answer wasn't a build: no FILE blocks and no JSON")
 
 
 def folder_name(said, brief: str = "") -> str:

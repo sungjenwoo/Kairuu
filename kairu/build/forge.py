@@ -77,7 +77,7 @@ def _json(text: str) -> dict:
     if fenced:
         body = fenced.group(1)
     try:
-        data = json.loads(body)
+        data = json.loads(body, strict=False)
     except ValueError:
         raise NoRecipe("the AI's answer wasn't a recipe") from None
     if not isinstance(data, dict):

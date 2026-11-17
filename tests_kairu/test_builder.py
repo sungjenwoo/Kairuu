@@ -382,3 +382,40 @@ def test_forge_and_five_paths_orders():
 
 def test_store_digest_is_stable():
     assert digest({"b": 1, "a": [1, 2]}) == digest({"a": [1, 2], "b": 1})
+
+
+# --- the answer, file by file (as the AI is asked), and JSON with real line breaks ----------------------------------
+
+def as_blocks(built) -> str:
+    return f"FOLDER: {built['folder']}\n" + "".join(f"=== FILE: {item['name']} ===\n{item['text']}\n=== END FILE ===\n"
+                                                    for item in built["files"])
+
+
+def test_the_file_by_file_answer_is_read_with_every_line_kept():
+    page = '<!doctype html>\n<html>\n  <body>\n    <h1 class="title">Fresh "Bakes"</h1>\n  </body>\n</html>'
+    built = site(files=[{"name": "index.html", "text": page}, site()["files"][1]])
+    folder, files = make.parse("Here is your site:\n" + as_blocks(built) + "Enjoy!", "site")
+    assert folder == "fresh-bakes" and files[0] == {"name": "index.html", "text": page + "\n"}
+
+
+def test_a_fence_around_a_file_is_taken_off_and_a_cut_off_file_is_no_build():
+    fenced = "FOLDER: x-site\n=== FILE: index.html ===\n```html\n<p>hi</p>\n```\n=== END FILE ===\n"
+    assert make.parse(fenced, "site")[1] == [{"name": "index.html", "text": "<p>hi</p>\n"}]
+    with pytest.raises(make.NoBuild, match="cut off"):
+        make.parse("FOLDER: x-site\n=== FILE: index.html ===\n<p>hi", "site")
+    with pytest.raises(make.NoBuild, match="before the next file"):
+        make.parse("=== FILE: index.html ===\n<p>\n=== FILE: style.css ===\nb{}\n=== END FILE ===", "site")
+
+
+def test_the_same_rules_hold_for_the_file_by_file_answer():
+    bad = site(files=site()["files"][:2] + [{"name": "script.js", "text": "fetch('https://x')"}])
+    with pytest.raises(make.NoBuild, match="network"):
+        make.parse(as_blocks(bad), "site")
+    with pytest.raises(make.NoBuild):
+        make.parse(as_blocks(site(files=[{"name": "../evil.html", "text": "x"}])), "site")
+
+
+def test_json_with_real_line_breaks_in_a_file_is_still_read():
+    raw = '{"folder": "fresh-bakes", "files": [{"name": "index.html", "text": "<html>\n<body>hi</body>\n</html>"}]}'
+    assert make.parse(raw, "site")[1][0]["text"] == "<html>\n<body>hi</body>\n</html>"
+    assert "FILE" in make.instructions("site") and "no JSON" in make.instructions("site")

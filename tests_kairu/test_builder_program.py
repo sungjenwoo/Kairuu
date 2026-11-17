@@ -36,12 +36,13 @@ def ran(program):
 # --- Builder powers -------------------------------------------------------------------------------------------------
 
 def test_a_website_is_drafted_shown_made_in_a_new_folder_and_opened(program_with_pin, owner, providers, work, desk):
-    providers.script["groq"] = [json.dumps(site())]
+    from tests_kairu.test_builder import as_blocks
+    providers.script["groq"] = [as_blocks(site())]  # the form the AI is asked for
     reply = core_for(program_with_pin, owner).handle("build a website for Fresh Bakes, a bakery in Hyderabad")
     assert reply == "Made fresh-bakes in your work folder: index.html, style.css, script.js. Opened fresh-bakes/index.html."
     [shown] = owner.confirmed
     assert shown.startswith("A website in a new folder fresh-bakes: index.html (") and shown.endswith('"yes" to make it in your work folder.')
-    assert (work / "fresh-bakes" / "script.js").read_text() == site()["files"][2]["text"]
+    assert (work / "fresh-bakes" / "script.js").read_text() == site()["files"][2]["text"] + "\n"
     assert "open file index.html" in calls(desk) and owner.cards == []
     assert ran(program_with_pin)[-3:] == ["build.draft", "build.write", "files.open"]
     asked = providers.heard("groq")[0]["body"]
