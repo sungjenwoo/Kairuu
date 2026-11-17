@@ -118,6 +118,24 @@ KAIRU_FACTS = (
     "finish projects. It makes sure good work gets seen, and a person always decides.")
 
 
+HARD_CODED = re.compile(r"\b(?:password|passwd|pwd|passcode|pin|otp|api_?key|secret|token)\s*[:=]\s*[\"'`][^\"'`\s]{4,}[\"'`]", re.I)
+
+
+def secret_in_file(body: str) -> str:
+    """A secret in a built file: a real key or token, a card or ID number, or a password written into the code. Not the
+    privacy filter's sentence rules (a quoted colour code near the word "PIN" is code, not your PIN)."""
+    for label, pattern in privacy.SECRET_PATTERNS:
+        if pattern.search(body):
+            return label
+    for label, pattern, needs in privacy.CONTEXT_IDS:
+        if pattern.search(body) and needs.search(body):
+            return label
+    found = privacy._secret_numbers(body)
+    if found:
+        return found[0]
+    return "a password written into the code" if HARD_CODED.search(body) else ""
+
+
 class NoBuild(Exception):
     """The AI's answer is not a build Kairu makes. Its text says why, shortly."""
 
@@ -240,8 +258,9 @@ def check(kind: str, folder: str, files: list[dict]) -> None:
         if not isinstance(body, str) or not body.strip() or len(body) > LONGEST_FILE or "\x00" in body:
             raise NoBuild(f"{name} is empty or too long")
         total += len(body)
-        if privacy.secrets_in(body):
-            raise NoBuild(f"{name} had something that looks like a password or key, so it isn't made")
+        secret = secret_in_file(body)
+        if secret:
+            raise NoBuild(f"{name} had {secret}, so it isn't made")
         if name.lower().endswith((".html", ".css", ".js", ".svg")):
             found = NETWORK.search(body)
             if found:

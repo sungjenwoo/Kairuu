@@ -119,7 +119,7 @@ def test_a_build_needs_its_page_keeps_its_limits_and_never_holds_a_secret():
                      (site(files=[{"name": f"p{n}.html", "text": "x"} for n in range(7)]), "1 to 6 files"),
                      (site(files=site()["files"] + [{"name": "index.html", "text": "again"}]), "same name"),
                      (site(files=[{"name": "index.html", "text": "x" * 30_001}]), "too long"),
-                     (site(files=[{"name": "index.html", "text": "key = sk-or-" + "a" * 40}]), "password or key"),
+                     (site(files=[{"name": "index.html", "text": "key = sk-or-" + "a" * 40}]), "API key or token"),
                      ({"folder": "x", "files": "index.html"}, "wasn't a build"), ({"files": [], "extra": 1}, "wasn't a build")):
         with pytest.raises(make.NoBuild, match=why):
             make.parse(json.dumps(bad), "site")
@@ -430,3 +430,13 @@ def test_a_brief_about_kairu_brings_the_true_facts_and_no_build_is_told_to_inven
         told = make.instructions(kind, "make it about Kairu")
         assert "Never invent names of people, dates" in told
         assert privacy.secrets_in(told) == []  # the backstop would stop the whole build
+
+
+def test_a_page_about_guardians_pin_is_code_not_a_secret_but_a_real_secret_still_stops_the_build():
+    page = ("<style>body { color: '#1e1e2f'; } .accent { color: '#4a90e2'; }</style>"
+            "<ul><li>Low just runs</li><li>High: yes + PIN on that laptop</li><li>the PIN: on the Clone</li></ul>")
+    assert make.parse(json.dumps(site(files=[{"name": "index.html", "text": page}])), "site")[0] == "fresh-bakes"
+    for secret, why in (("const key = 'gsk_" + "a" * 30 + "';", "API key"), ("password = 'Tiger@123'", "written into the code"),
+                        ("const pin = '4821';", "written into the code"), ("card: 4111 1111 1111 1111", "card number")):
+        with pytest.raises(make.NoBuild, match=why):
+            make.parse(json.dumps(site(files=[{"name": "index.html", "text": f"<p>x</p><script>{secret}</script>"}])), "site")
