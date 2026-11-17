@@ -876,3 +876,50 @@ who is talking". **Proposed (VOICE.md "The camera check"):** voice.camera (defau
 frames in memory only; per utterance "yours", "lips still", "no face" or "unchecked"; not yours is never an order, wake or
 answer, "Kairu, stop" from anyone. Narrowed from "whenever it wants" to "only while the mic is on". New optional dependency:
 opencv-python (pyproject extra camera). Limit, said to the owner: simultaneous talkers stay mixed.
+
+
+## ADR-048 — Clones, the rest: skills and workload, notes that ride on orders, the manager's view (16 Nov 2026, proposed)
+
+**Why (the owner, 16 Nov 2026):** "lets start building the main kairu+clone ... GOO AND FINISH ALL THIS STUFF": the four Clone
+items of the tracker (a Clone on each laptop, the manager splits, the Clones talk and sync, the manager's progress view).
+
+**Proposed (TEAM.md, builds on ADR-043):**
+- `kairu team join NAME` on a Clone's laptop is `kairu device pair` with the exact `kairu team add` line for the manager; an
+  owner command, never a Kairu action. Main Kairu's keys for each Clone are sealed with DPAPI (purpose "Kairu team keys v1");
+  a plain file from before is read once and written back sealed.
+- Skills per Clone (the manager's words, letters and a few marks only, 120 at most) and the minutes each Clone already has in
+  unfinished projects go into team.split's instructions; the split shows the work per Clone against its share.
+  team.set (Medium) changes a share or skills; team.move (Medium) gives a task that hasn't started to another Clone.
+- Talk and sync: Main Kairu's own notes (a welcome on a Clone's first order, a hand-off when the tasks one waited for are
+  done, a heads-up when its task slips) ride on that Clone's next order after a "NOTE " line. They are built only from Main
+  Kairu's own data (the project name, the split's task titles, Clone names, times), never from a Clone's words. On the
+  Clone, kairu/tasks/remote.py takes the note off before the task core sees the order and keeps it in data/team-inbox.json
+  with team.note (Low, private): words to show, never an order. Notes never go as missions of their own, so they can't
+  collide with task.order's one-at-a-time rule.
+- `kairu team say "WORDS"` on a Clone is Guardian's link.send to the paired Main Kairu; on Main Kairu the words are kept in
+  team.db's feed for the board only: never an order, never moving a task (even with a tag inside), never handed to Guardian,
+  an AI or another Clone (the Clones rule unchanged).
+- The manager's view: workload per Clone, time used against work done (the deadline bar), a silent Clone, the team feed,
+  the slip watch (once per task); "how's the project going?" (team.status, Low, read only) answers from the board by rules,
+  Tenmin's way. "split the project: ..." and "start the project" in the bar or by voice are team.split and team.run, at Main
+  Kairu's own PC only (an order from a phone or from Main Kairu never splits or starts a project there).
+- Unchanged: each Clone's own Guardian decides every step, High needs "yes" and that laptop's PIN, Main Kairu holds no
+  approval. Still through Main Kairu as the hub; Clones don't message each other directly.
+
+
+## ADR-049 — The growth record, the safe version (17 Nov 2026, proposed)
+
+**Why (the owner, 17 Nov 2026):** "with good progress the employee gets high positions and more big projects ... OK GOO with
+safe version". Under the EU AI Act, AI that decides promotions, allocates tasks on individual behaviour or evaluates
+performance is high-risk (Annex III point 4); the safe version keeps a person deciding.
+
+**Proposed (TEAM.md "Growth", kairu/team/growth.py):**
+- A record per Clone, by rules from team.db, no AI: delivered, early / on time / after plan, let others start, finished
+  after a block, checked by the manager (team.check, Medium), kinds of work from the task titles.
+- Tasks, not people: every entry is about a task; nothing is a score; nothing ranks; Clones are listed by name.
+- The employee sees everything recorded about them: entries and the manager's checks wait in clones.pending and ride on the
+  Clone's next order (within the note's 600 letters; the rest waits), so they reach its inbox; `kairu team record` there.
+- Suggestions only for the manager, with the evidence, for a kind of work with 3+ tasks delivered early or on time and none
+  after plan. team.offer (Medium): the manager's own words, delivered with the next order; only that Clone's
+  "[Kanswer] N yes|no" (link.send from that laptop) changes that offer, once. An answer never moves a task.
+- Unchanged: no Guardian rule loosened; a Clone's words still never reach another Clone, an AI or Guardian.

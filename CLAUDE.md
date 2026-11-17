@@ -173,6 +173,15 @@ Clones (Main Kairu splits a project across Kairus on teammates' laptops; each Cl
   task and step. team.split uses the brain like brain.plan (same privacy filter, public briefs only) and its answer is read
   strictly (kairu/team/split.py): no order may carry a PIN, a password or a "yes". team.add is High. Main Kairu's side uses
   kairu/link/testclient.py's crypto, so the `kairu` command and the Guardian program still never load PyNaCl.
+  ADR-048 (proposed): Main Kairu's notes to a Clone (welcome, hand-off, heads-up) are built only from its own data, ride on
+  that Clone's next order after a "NOTE " line, are taken off before the Clone's task core sees the order and kept in its
+  inbox with team.note (Low, private): words to show, never an order. `kairu team say` is link.send to Main Kairu; its words go
+  on the board's feed only. team.set and team.move are Medium, team.status Low (read only). "split the project" and "start
+  the project" work only at Main Kairu's own PC (source "pc"). Main Kairu's keys for each Clone are DPAPI-sealed.
+  The growth record (ADR-049 proposed, kairu/team/growth.py): by rules, about tasks never people, no score and no ranking
+  (Clones in name order). Every entry reaches that employee's laptop with its next order (clones.pending); Kairu only
+  suggests to the manager, never assigns, promotes or marks anyone down; team.check and team.offer are Medium, and only the
+  offered Clone's own answer changes its offer.
 - Commands and installs (PC5, kairu/tasks/terminal.py, BAR.md "Commands and installs"): a command runs as a Guardian action,
   as a list of words with no shell (no pipes, chains or redirection), only in the work folder or Kairu's own folder; its tier
   comes from terminal.classify, in the core and again inside the action: read-only safe list Low, work safe list Medium,

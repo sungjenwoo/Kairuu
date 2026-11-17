@@ -49,6 +49,12 @@ COMPOSE = re.compile(r"\b(?:write|type|draft|compose|jot down|put)\s+(?:me\s+|do
                      r"essay|report|agenda|checklist|tagline|bio|description|outline|ideas?|points)\b", re.I)
 GO_ON = re.compile(r"(?:kairu,? )?(?:go on|carry on|continue|resume|finish)(?: with)? (?:the |my |that )?(?:last )?plan", re.I)
 FORGET_PLAN = re.compile(r"(?:kairu,? )?(?:forget|cancel|drop|clear) (?:the |my |that )?(?:last )?plan", re.I)
+# Clones (TEAM.md): Main Kairu's two team orders, said or typed at this PC; each is a Guardian action like any other
+TEAM_SPLIT = re.compile(r"(?:split|divide|break up|break down|plan out)(?: up)? (?:the |this |a |my |our |new )?(?:team )?project"
+                        r"(?: into tasks)?(?: for (?:the|my|our) (?:team|clones))?\s*[:,-]?\s+(?P<brief>.{10,1900}?)"
+                        r"(?:[,.]? (?:due |deadline |done |finish(?:ed)? )?in (?P<hours>\d{1,2}(?:\.\d)?) hours?)?", re.I)
+TEAM_START = re.compile(r"(?:start|run|begin|go on with|kick off) (?:the |our |my |team )?(?:team )?project(?: (?P<number>\d{1,6}))?", re.I)
+SPLIT_SECONDS = 150
 NOT_RUNNING = "Guardian is not running."
 PERSONAL_SEARCH = "Not searched yet: "  # kairu/tasks/actions.py starts a personal search's refusal with this
 JOINS = re.compile(r"\s*(?:,|;|\band then\b|\bthen\b|\band\b)\s*", re.IGNORECASE)
@@ -351,6 +357,9 @@ class TaskCore:
             had = journal.read() is not None
             journal.clear()
             return "Forgotten: the rest of that plan won't run." if had else "There's no plan waiting."
+        team = self._team(tidy(order))
+        if team is not None:
+            return team
         recent = self.working_in if self.working_in and time.monotonic() - self.working_in[1] < CONTINUE_SECONDS else None
         task = understand(order, self.skills, recent[0] if recent else None)
         if task.steps:
@@ -595,6 +604,38 @@ class TaskCore:
         return self._run_step(Step("task.plan", details))
 
     # --- questions ---------------------------------------------------------------------------------
+
+    def _team(self, text: str) -> str | None:
+        """"split the project: ..." (team.split) and "start the project" (team.run), at Main Kairu's own PC only: an order
+        from a phone or from Main Kairu to a Clone never splits or starts a team project there."""
+        split, start = TEAM_SPLIT.fullmatch(text), TEAM_START.fullmatch(text)
+        if not split and not start:
+            return None
+        if self.source != "pc":
+            return "Team projects are split and started at Main Kairu's own PC."
+        if start:
+            from kairu.team.store import TeamStore, exists
+            number = int(start.group("number")) if start.group("number") else (
+                TeamStore(self.cfg.data_dir).latest() if exists(self.cfg.data_dir) else None)
+            if not number:
+                return "There's no team project yet. Say: split the project, then the brief."
+            try:
+                self.client.run(Action("team.run", {"project": number}))  # it runs on; the board shows how it goes
+            except Refused as refusal:
+                return f"Not started: {str(refusal).rstrip('.')}."
+            except channel.ChannelError:
+                return NOT_RUNNING
+            return f"Project {number} started: each Clone gets its orders. Ask me how the project is going any time."
+        self._tell({"kind": "thinking"})
+        ask = secrets.token_hex(8)
+        hours = float(split.group("hours")) if split.group("hours") else 0
+        details = {"brief": split.group("brief").strip(" .,;:"), "name": "", "deadline": time.time() + hours * 3600 if hours else 0,
+                   "ask": ask, "source": self.source}
+        outcome = self._run(Action("team.split", details), None, SPLIT_SECONDS)
+        if outcome != "finished":
+            return _ended("The split", outcome)
+        answer = BrainStore(self.cfg.data_dir).take_answer(ask)
+        return answer.text if answer else "No split came back; Guardian's log says why."
 
     def _ask(self, question: str) -> str:
         self._tell({"kind": "thinking"})

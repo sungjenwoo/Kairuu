@@ -95,10 +95,11 @@ def test_a_finished_step_that_says_it_failed_blocks_its_task(words, bad):
 
 class FakePeer:
     def __init__(self, name, sent):
-        self.name, self.sent, self.inbox = name, sent, []
+        self.name, self.sent, self.inbox, self.notes = name, sent, [], []
 
-    def send_order(self, project, task, step, order):
+    def send_order(self, project, task, step, order, note=""):
         self.sent.append((self.name, project, task, step, order))
+        self.notes.append((task, step, note))
 
     def news(self, since):
         got, self.inbox = self.inbox, []

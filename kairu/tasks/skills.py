@@ -71,6 +71,12 @@ class Skill:
 
 
 SKILLS = (
+    # Clones (TEAM.md): the team board in two sentences and one question, read only
+    Skill("team.status", "kairu.team.conduct:status", _phrases(
+        r"how(?:'s| is| are) (?:the |my |our )?(?:team|project|team project|clones?)(?: going| doing| looking| coming along)?",
+        r"(?:show |give |tell )?(?:me )?(?:the |our )?(?:team|project|clones?)(?:'s)? (?:status|progress|update)",
+        r"(?:are we|is (?:the |our )?(?:team|project)) on (?:track|time|schedule)",
+        r"how far (?:along )?(?:is|are) (?:the |our )?(?:team|project|clones?)")),
     Skill("apps.list_open", "kairu.tasks.actions:list_open", _phrases(
         r"what(?:'s| is| are) (?:open|running)", r"(?:what|which) (?:apps|windows|programs) are (?:open|running)",
         r"(?:list|show)(?: me)? (?:the |my )?(?:open )?(?:apps|windows|programs)", r"open (?:apps|windows)")),
