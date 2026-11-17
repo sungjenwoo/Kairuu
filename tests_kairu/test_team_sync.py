@@ -309,3 +309,10 @@ def test_a_note_travels_inside_the_sealed_order_and_a_say_comes_back_as_news(tmp
         assert [m["body"] for m in news] == ["[Ksay] the copy is ready"]
     finally:
         gate.close()
+
+
+def test_a_clone_that_was_not_added_says_why_in_the_team_log(tmp_path):
+    with pytest.raises(SystemExit):
+        conduct.add(str(tmp_path), "https://relay.invalid", "Ravi", "kairu-pair:1:not-an-offer", "123456")
+    assert "'Ravi' was not added" in conduct.last_reason(tmp_path)
+    assert conduct.last_reason(tmp_path / "nowhere") == ""
