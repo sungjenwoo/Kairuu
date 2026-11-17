@@ -404,8 +404,11 @@ def test_a_fence_around_a_file_is_taken_off_and_a_cut_off_file_is_no_build():
     assert make.parse(fenced, "site")[1] == [{"name": "index.html", "text": "<p>hi</p>\n"}]
     with pytest.raises(make.NoBuild, match="cut off"):
         make.parse("FOLDER: x-site\n=== FILE: index.html ===\n<p>hi", "site")
-    with pytest.raises(make.NoBuild, match="before the next file"):
+    with pytest.raises(make.NoBuild, match="before the next file"):  # a page cut short, then the next file
         make.parse("=== FILE: index.html ===\n<p>\n=== FILE: style.css ===\nb{}\n=== END FILE ===", "site")
+    no_end_lines = ("FOLDER: cafe\n=== FILE: index.html ===\n<html><body>Hi</body></html>\n=== FILE: style.css ===\n"
+                    "body { color: red; }\n=== FILE: script.js ===\nconsole.log('hi');\n")
+    assert [item["name"] for item in make.parse(no_end_lines, "site", whole=True)[1]] == ["index.html", "style.css", "script.js"]
 
 
 def test_the_same_rules_hold_for_the_file_by_file_answer():
