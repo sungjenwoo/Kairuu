@@ -43,7 +43,8 @@ from urllib.parse import urlsplit
 
 from kairu import channel
 from kairu.brain import keys, privacy, router, rules, tenmin
-from kairu.brain.providers import (PROVIDERS, Backstopped, KeyRefused, Limited, ProviderError, Unreachable, chat)
+from kairu.brain.providers import (PROVIDERS, Backstopped, KeyRefused, Limited, ProviderError, Unreachable, chat,
+                                   gemini_build)
 from kairu.brain.store import BrainStore
 from kairu.brain.usage import clock
 from kairu.memory import recall, talks
@@ -61,7 +62,7 @@ BUILD_ANSWER = 60_000  # the Builder: a small website or app, several files, rea
 BUILD_TOKENS = 16_000
 BUILD_SECONDS = 120  # one Builder request may take this long; Guardian's own limit for the action is longer
 CUT_OFF = "cut off at the token limit"  # a Builder answer the provider stopped writing early (finish_reason "length")
-BUILD_TOKEN_CAP = {"cloudflare": 4096, "openrouter": 8192}  # what these free models take at most; more is refused
+BUILD_TOKEN_CAP = {"cloudflare": 4096, "openrouter": 8192, "gemini": 8192}  # what these free models take at most; more is refused
 KEY_REFUSED = 10 * 365 * 86400  # left alone until you add its key again
 OFFER = re.compile(r"(?<=[.!?…])\s*(?=(?:Want|Would you like|Do you want|Shall I|Should I)\b[^\n]*\?$)")
 
@@ -493,9 +494,14 @@ class Gateway:
                     soonest = min(soonest or limit.until, limit.until)
                 continue
             try:
-                reply = (chat(provider, stored[0], messages, stored[1], models.get(name), self.transport,
-                              max_tokens=min(tokens, BUILD_TOKEN_CAP.get(name, tokens)), timeout=BUILD_SECONDS) if tokens else
-                         chat(provider, stored[0], messages, stored[1], models.get(name), self.transport))
+                if raw and name == "gemini":  # the Builder: Google's own address, several models (providers.gemini_build)
+                    reply = gemini_build(stored[0], messages, models.get(name), self.transport,
+                                         max_tokens=min(tokens or BUILD_TOKENS, BUILD_TOKEN_CAP.get(name, BUILD_TOKENS)),
+                                         timeout=BUILD_SECONDS, sleep=self.sleep)
+                else:
+                    reply = (chat(provider, stored[0], messages, stored[1], models.get(name), self.transport,
+                                  max_tokens=min(tokens, BUILD_TOKEN_CAP.get(name, tokens)), timeout=BUILD_SECONDS) if tokens
+                             else chat(provider, stored[0], messages, stored[1], models.get(name), self.transport))
             except Backstopped as error:
                 return Result(REFUSED, "L3", f"Not sent: {error}.")
             except Limited as error:

@@ -182,6 +182,70 @@ def chat(provider: Provider, key: str, messages: list[dict], account: str = "", 
                  day_limit, day_left, day_reset, finish)
 
 
+# The Builder's Gemini (BUILDER.md, ADR-050 proposed): Google's own generateContent address, as Gemini hearing uses
+# (kairu/voice/gemini.py), not the OpenAI-compatible one. Its models are tried in turn: a name Google no longer serves (404)
+# or one too busy (503, after one short wait) moves on to the next. The same backstop reads everything first.
+GEMINI_MODELS = ("gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite")
+GEMINI_BUSY_WAIT = 3.0
+
+
+def gemini_build(key: str, messages: list[dict], model: str | None = None, transport: Transport | None = None,
+                 max_tokens: int = 8192, timeout: float = TIMEOUT_SECONDS, sleep=time.sleep) -> Reply:
+    """One Builder request to Google Gemini. Raises Backstopped, Limited, KeyRefused, Unreachable or ProviderError."""
+    provider = PROVIDERS["gemini"]
+    leaving = "\n".join(message["content"] for message in messages)
+    found = privacy.secrets_in(leaving)
+    if found:
+        raise Backstopped(f"the backstop found {', '.join(found)} in the text about to leave, so nothing was sent")
+    system = "\n\n".join(message["content"] for message in messages if message["role"] == "system")
+    contents = [{"role": "model" if message["role"] == "assistant" else "user", "parts": [{"text": message["content"]}]}
+                for message in messages if message["role"] != "system"]
+    body = {"contents": contents, "generationConfig": {"temperature": 0.3, "maxOutputTokens": max_tokens}}
+    if system:
+        body["systemInstruction"] = {"parts": [{"text": system}]}
+    data = json.dumps(body).encode("utf-8")
+    headers = {"x-goog-api-key": key, "Content-Type": "application/json", "User-Agent": USER_AGENT}
+    problem: ProviderError = ProviderError(f"{provider.label}: none of its models answered")
+    for name in dict.fromkeys(([model] if model else []) + list(GEMINI_MODELS)):
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", name):
+            continue
+        url = f"https://{provider.host}/v1beta/models/{name}:generateContent"
+        for attempt in (1, 2):
+            started = time.time()
+            try:
+                status, answer_headers, raw = (transport or _post)(url, headers, data, timeout)
+            except (OSError, http.client.HTTPException) as error:
+                raise Unreachable(f"{provider.label} could not be reached ({type(error).__name__})") from None
+            answer_headers = {header.lower(): value for header, value in answer_headers.items()}
+            if status == 200:
+                return _gemini_reply(provider, raw, answer_headers, started)
+            problem = _refusal(provider, status, answer_headers, raw, started)
+            if status == 503 and attempt == 1:
+                sleep(GEMINI_BUSY_WAIT)  # busy: once more, a moment later
+                continue
+            break
+        if status in (404, 500, 503):
+            continue  # this model isn't served, or is too busy: the next one
+        raise problem
+    raise problem
+
+
+def _gemini_reply(provider: Provider, raw: bytes, headers: dict, started: float) -> Reply:
+    try:
+        data = json.loads(raw)
+        candidate = data["candidates"][0]
+        text = "".join(part.get("text", "") for part in candidate["content"]["parts"] if not part.get("thought"))
+        finish = str(candidate.get("finishReason") or "")
+        usage = data.get("usageMetadata") or {}
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+        raise ProviderError(f"{provider.label}'s answer could not be read") from None
+    if not text.strip():
+        raise ProviderError(f"{provider.label} gave an empty answer")
+    day_limit, day_left, day_reset = _day(provider, headers, started)
+    return Reply(text, int(usage.get("promptTokenCount") or 0), int(usage.get("candidatesTokenCount") or 0),
+                 day_limit, day_left, day_reset, "length" if finish == "MAX_TOKENS" else finish.lower()[:20])
+
+
 def _post(url: str, headers: dict, body: bytes, timeout: float) -> tuple[int, dict, bytes]:
     parts = urlsplit(url)
     if parts.scheme == "https":
