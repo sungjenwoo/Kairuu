@@ -74,7 +74,7 @@ KINDS = {
         "unittest (import unittest; class ...(unittest.TestCase)). Pure functions are best. Use only these standard modules: "
         "{imports}. No files, no network, no input(), no os, sys or subprocess. Add a short README.md")),
 }
-IMPORTS = ("unittest", "math", "statistics", "random", "string", "re", "json", "datetime", "time", "collections", "itertools",
+IMPORTS = ("__future__", "argparse", "contextlib", "numbers", "cmath", "pprint", "unittest", "math", "statistics", "random", "string", "re", "json", "datetime", "time", "collections", "itertools",
            "functools", "dataclasses", "typing", "decimal", "fractions", "enum", "textwrap", "operator", "heapq", "bisect",
            "copy", "calendar", "unicodedata", "abc")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,40}")

@@ -471,3 +471,14 @@ def test_the_gateway_marks_a_builder_answer_the_provider_cut_off(tmp_path):
     assert CUT_OFF in cut.note
     done = Gateway(tmp_path, settings, transport=answers("stop")).build("build a website for a bakery", "pc", "make it")
     assert CUT_OFF not in done.note and done.status == "answered"
+
+
+def test_harmless_modules_small_programs_use_are_fine_and_the_dangerous_ones_still_are_not():
+    head = "from __future__ import annotations\nimport argparse\nfrom contextlib import suppress\nimport cmath, numbers, pprint\n"
+    files = program()["files"]
+    files[0] = {"name": "convert.py", "text": head + files[0]["text"]}
+    assert make.parse(json.dumps(program(files=files)), "tests")[0] == "temperature-converter"
+    for module in ("os", "sys", "pathlib", "shutil", "logging", "importlib", "pickle"):
+        files[0] = {"name": "convert.py", "text": f"import {module}\n" + program()["files"][0]["text"]}
+        with pytest.raises(make.NoBuild, match=f"imports {module}"):
+            make.parse(json.dumps(program(files=files)), "tests")
