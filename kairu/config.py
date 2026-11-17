@@ -106,6 +106,7 @@ class Config:
     mission_max_celsius: float = 85
     brain_public_to_cloud: bool = False
     brain_providers: tuple[str, ...] = BRAIN_DEFAULT
+    brain_build_providers: tuple[str, ...] = ()  # brain.build_providers: who the Builder asks (BUILDER.md); () = brain.providers
     brain_daily_cap: int = 0
     brain_talk_history: bool = True
     brain_models: tuple[tuple[str, str], ...] = ()
@@ -134,6 +135,7 @@ class Config:
     def brain_settings(self) -> dict:
         """What the brain's actions get from Guardian's own config.yaml (never from a request)."""
         return {"public_to_cloud": self.brain_public_to_cloud, "providers": list(self.brain_providers),
+                "build_providers": list(self.brain_build_providers or self.brain_providers),
                 "daily_cap": self.brain_daily_cap, "models": dict(self.brain_models), "research": self.research_enabled,
                 "talk_history": self.brain_talk_history}
 
@@ -292,8 +294,10 @@ def _work_folder(path, section) -> Path | None:
 
 def _brain(path, section) -> dict:
     section = section or {}
-    if not isinstance(section, dict) or set(section) - {"public_to_cloud", "providers", "daily_cap", "models", "talk_history"}:
-        raise ConfigError(f"{path}: brain takes only public_to_cloud, providers, daily_cap, models and talk_history")
+    if not isinstance(section, dict) or set(section) - {"public_to_cloud", "providers", "build_providers", "daily_cap", "models",
+                                                        "talk_history"}:
+        raise ConfigError(f"{path}: brain takes only public_to_cloud, providers, build_providers, daily_cap, models and "
+                          "talk_history")
     history = section.get("talk_history", True)
     if not isinstance(history, bool):
         raise ConfigError(f"{path}: brain.talk_history must be true or false")
@@ -304,6 +308,10 @@ def _brain(path, section) -> dict:
     if (not isinstance(providers, list) or not providers or len(set(providers)) != len(providers)
             or not all(name in PROVIDER_NAMES for name in providers)):
         raise ConfigError(f"{path}: brain.providers must list some of {', '.join(PROVIDER_NAMES)}, each once")
+    building = section.get("build_providers", [])
+    if (not isinstance(building, list) or len(set(building)) != len(building)
+            or not all(name in PROVIDER_NAMES for name in building)):
+        raise ConfigError(f"{path}: brain.build_providers must list some of {', '.join(PROVIDER_NAMES)}, each once")
     cap = section.get("daily_cap", 0)
     if type(cap) is not int or not 0 <= cap <= 100000:
         raise ConfigError(f"{path}: brain.daily_cap must be a whole number (0: no cap)")
@@ -311,5 +319,6 @@ def _brain(path, section) -> dict:
     if not isinstance(models, dict) or not all(name in PROVIDER_NAMES and isinstance(model, str) and MODEL.fullmatch(model)
                                                for name, model in models.items()):
         raise ConfigError(f"{path}: brain.models maps a provider ({', '.join(PROVIDER_NAMES)}) to a model name")
-    return {"brain_public_to_cloud": public, "brain_providers": tuple(providers), "brain_daily_cap": cap,
+    return {"brain_public_to_cloud": public, "brain_providers": tuple(providers), "brain_build_providers": tuple(building),
+            "brain_daily_cap": cap,
             "brain_models": tuple(sorted(models.items())), "brain_talk_history": history}

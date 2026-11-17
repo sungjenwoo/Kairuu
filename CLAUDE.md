@@ -15,6 +15,7 @@ The Kairu App workspace (W1: projects and missions in one window, orders through
 The Kairu phone app (Phase D: Kotlin in phone/, built on GitHub, installed with `kairu phone install`): PHONE.md.
 Shadows (Phase H, Shadow v0: a temporary helper on a friend's laptop that comes home with a use case, a skill pack): SHADOW.md.
 Clones (Main Kairu splits a project across Kairus on teammates' laptops; each Clone's own Guardian decides every step): TEAM.md.
+The Builder (sites, apps, slides and tests; Forge writes its own skills; Five Paths, the best of five plans): BUILDER.md.
 
 ## The plan (locked 28 Oct 2026)
 
@@ -193,4 +194,14 @@ Clones (Main Kairu splits a project across Kairus on teammates' laptops; each Cl
   a plan's steps and how many are done, on this PC only; "go on with the plan" runs the rest only as a new plan, shown and
   decided again; a journal step that is not a skill plans may use is forgotten, never run. `kairu doctor` is an owner command,
   read only.
+- The Builder (kairu/build/, BUILDER.md, ADR-050 proposed) holds no authority: the AI only writes drafts (build.draft,
+  forge.draft, paths.draft, Low), kept in data/builder.db; every step that changes anything is a Guardian action decided by
+  its own tier, made, tried or kept only with the sha256 of exactly what you were shown. build.write (Medium) makes a NEW
+  folder in the work folder and overwrites nothing; a built page never reaches the network by itself; built Python uses only
+  the safe standard modules in make.IMPORTS and its own files, and its tests run only with build.test (High), unchanged. A
+  Forge recipe is only plannable skills (never terminal.run); Guardian decides each step first (refused, Critical or two High
+  steps: no skill); forge.test runs it five times on a stand-in laptop only (pc.StandIn, its own temporary folders); forge.save
+  (High) keeps it only after 5 of 5 pass; a kept skill comes after the built-in skills and runs as a plan, shown first. Five
+  Paths drops any plan Guardian refuses a step of, and runs only the one you pick, as a plan. Briefs go to brain.build_providers
+  (Gemini first) through the same privacy filter as brain.plan; the Builder's orders work at Main Kairu's own PC only.
 - Run the checks before pushing: `python tools/check_guardian.py` (Windows: `py -3.12 tools\check_guardian.py`).

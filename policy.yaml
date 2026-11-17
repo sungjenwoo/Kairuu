@@ -423,6 +423,41 @@ actions:
     tier: Medium
     description: Offer a teammate a bigger task; it reaches their laptop with their next order and only they can accept or decline it
 
+  # The Builder (BUILDER.md, ADR-050 proposed): builds from a public brief, skills Forge writes, and Five Paths. The AI only
+  # writes drafts; every step that changes anything is its own action below, or a known skill decided by its own tier
+  build.draft:
+    tier: Low
+    private: true
+    description: Ask the free cloud AI (Gemini first) to write a website, a web app, slides or a small Python program with tests from a public brief; kept as a draft on this PC, nothing written to your work folder yet
+  build.write:
+    tier: Medium
+    private: true
+    description: Make the build you were shown - exactly those files - in a NEW folder in your work folder; it overwrites nothing, and a page it makes never reaches the network by itself
+  build.test:
+    tier: High
+    private: true
+    description: Run the tests of a Python program the Builder made (code an AI wrote), with Python's unittest, in its folder, only while its files are unchanged
+  forge.draft:
+    tier: Low
+    private: true
+    description: Ask the free cloud AI to write a new skill for an order Kairu doesn't know - a recipe of Kairu's known skills only, kept as a draft on this PC
+  forge.test:
+    tier: Low
+    private: true
+    description: Try a recipe Forge wrote five times on a stand-in laptop (a pretend PC in a folder of its own), so nothing on this PC is touched
+  forge.save:
+    tier: High
+    private: true
+    description: Keep a skill Forge wrote, after its five dry runs passed; from then on its order runs as a plan you see first, and Guardian decides each step by its own tier
+  forge.forget:
+    tier: Medium
+    private: true
+    description: Forget a skill Forge learned
+  paths.draft:
+    tier: Low
+    private: true
+    description: Five Paths - ask the free cloud AI for five plans of Kairu's known skills for one public task, and a judge's score for each; nothing runs until you pick one
+
   # PC5 (BAR.md "Commands and installs"): commands as a list of words, no shell, in the work folder or Kairu's own folder
   terminal.run:
     tier: Low

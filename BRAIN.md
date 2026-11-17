@@ -118,6 +118,11 @@ only to its own provider's address, which is fixed in Kairu, never taken from a 
 
 If a provider retires its model, set another in `config.yaml` (`brain: models: groq: ...`) and restart Guardian.
 
+The Builder (BUILDER.md, ADR-050 proposed) has its own order, `brain.build_providers`: the shipped config.yaml puts Google
+Gemini first (the key from `kairu provider add gemini`, as for Gemini hearing), then Groq, then Gemma on OpenRouter. Only
+public briefs go, through the same privacy filter as plans, because Gemini's free tier may use what is sent to improve
+Google's products. Leave `build_providers` out and the Builder asks `brain.providers` instead.
+
 ## The privacy filter
 
 Before anything goes to the cloud, the filter reads it (`kairu/brain/privacy.py`, rules only):

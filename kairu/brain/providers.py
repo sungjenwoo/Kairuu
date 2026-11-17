@@ -86,7 +86,8 @@ PROVIDERS: Mapping[str, Provider] = MappingProxyType({
         50, 20, "50 free questions a day, new at 00:00 UTC", system_role=False, key_start="sk-or-",
         extra=MappingProxyType({"provider": {"data_collection": "deny"}})),
     # Gemini (the owner's GO of 16 Nov 2026): its key is for Gemini hearing (VOICE.md); the brain uses it only if you put
-    # gemini in brain.providers. Google's free tier may use what is sent to improve its products (terms below).
+    # gemini in brain.providers, and the Builder only if it is in brain.build_providers (BUILDER.md, ADR-050 proposed).
+    # Google's free tier may use what is sent to improve its products (terms below).
     "gemini": Provider(
         "gemini", "Google Gemini", "generativelanguage.googleapis.com", "/v1beta/openai/chat/completions",
         "gemini-flash-latest", "https://aistudio.google.com/apikey", "https://ai.google.dev/gemini-api/terms (free tier: "

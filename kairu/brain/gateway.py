@@ -57,6 +57,10 @@ MEMORY = "memory"  # only between ask() and kairu/memory/conduct.py: Guardian is
 LONGEST_QUESTION = 2000
 WAIT_SECONDS = 5  # a provider free again within this long is waited for, once
 LONGEST_ANSWER = 1200
+BUILD_ANSWER = 60_000  # the Builder: a small website or app, several files, read strictly by kairu/build
+BUILD_TOKENS = 16_000
+BUILD_SECONDS = 120  # one Builder request may take this long; Guardian's own limit for the action is longer
+BUILD_TOKEN_CAP = {"cloudflare": 4096, "openrouter": 8192}  # what these free models take at most; more is refused
 KEY_REFUSED = 10 * 365 * 86400  # left alone until you add its key again
 OFFER = re.compile(r"(?<=[.!?…])\s*(?=(?:Want|Would you like|Do you want|Shall I|Should I)\b[^\n]*\?$)")
 
@@ -268,6 +272,36 @@ class Gateway:
         result = self._send(messages, self.order, "", started, longest=longest)
         return Result(result.status, "L3", result.text, result.provider, result.note, (), result.seconds)
 
+    # --- the Builder (BUILDER.md, ADR-050 proposed) ---------------------------------------------------------
+
+    @property
+    def build_order(self) -> list[str]:
+        """Who the Builder asks, in order: brain.build_providers (Gemini first in the shipped config.yaml), else brain.providers."""
+        named = self.settings.get("build_providers") or self.order
+        return [name for name in named if name in PROVIDERS]
+
+    def build(self, brief: str, source: str, instructions: str, longest: int = BUILD_ANSWER, tokens: int = BUILD_TOKENS,
+              lead: str = "Order") -> Result:
+        """The Builder's thinking (Builder powers, Forge, Five Paths): the same privacy filter as plan() first, then one request
+        to brain.build_providers. The answer is raw text (code is never tidied: "__init__" keeps its underscores); kairu/build
+        reads it strictly. The brain runs nothing and writes nothing: Guardian decides every step that follows."""
+        started = self.now()
+        brief = brief.strip()
+        if not brief or len(brief) > LONGEST_QUESTION:
+            return Result(REFUSED, "L3", f"A brief is 1 to {LONGEST_QUESTION} characters long.")
+        verdict = privacy.classify(brief)
+        if verdict.secret:
+            return Result(REFUSED, "L3", f"Not sent: it has {verdict.why()}. Secrets never leave this PC, not even with your "
+                                         "approval.", reasons=verdict.reasons)
+        if verdict.personal:
+            return Result(NOT_SENT, "L3", f"I didn't send it to the Builder: it has personal words ({verdict.why()}), and the "
+                                          "Builder thinks with a cloud AI. Say it without them.", reasons=verdict.reasons)
+        if not self.settings.get("public_to_cloud"):
+            return Result(NOT_SENT, "L3", "I didn't send it to the Builder: brain.public_to_cloud is false.")
+        messages = [{"role": "system", "content": instructions}, {"role": "user", "content": f"{lead}: {brief}"}]
+        result = self._send(messages, self.build_order, "", started, longest=longest, tokens=tokens, raw=True)
+        return Result(result.status, "L3", result.text, result.provider, result.note, (), result.seconds)
+
     # --- what the web said ---------------------------------------------------------------------------
 
     def from_the_web(self, question: str, found, source: str, route: router.Route, started: float) -> Result:
@@ -431,8 +465,9 @@ class Gateway:
         return ASK_TO_SEARCH if self.settings.get("research") else DATED_NOTE
 
     def _send(self, messages: list[dict], names: list[str], after: str, started: float, pinned: bool = False,
-              waited: bool = False, longest: int = LONGEST_ANSWER) -> Result:
-        """after: a note to put under the answer. longest: the most characters of answer kept (a deep report is longer)."""
+              waited: bool = False, longest: int = LONGEST_ANSWER, tokens: int | None = None, raw: bool = False) -> Result:
+        """after: a note to put under the answer. longest: the most characters of answer kept (a deep report is longer).
+        tokens: the most the provider may write (the Builder's are long); raw: the text as it came (code), never tidied."""
         if self._at_cap():
             cap = int(self.settings.get("daily_cap") or 0)
             return Result(NOT_SENT, "L3", f"Not sent: you set a cap of {cap} cloud questions a day (brain.daily_cap), "
@@ -457,7 +492,9 @@ class Gateway:
                     soonest = min(soonest or limit.until, limit.until)
                 continue
             try:
-                reply = chat(provider, stored[0], messages, stored[1], models.get(name), self.transport)
+                reply = (chat(provider, stored[0], messages, stored[1], models.get(name), self.transport,
+                              max_tokens=min(tokens, BUILD_TOKEN_CAP.get(name, tokens)), timeout=BUILD_SECONDS) if tokens else
+                         chat(provider, stored[0], messages, stored[1], models.get(name), self.transport))
             except Backstopped as error:
                 return Result(REFUSED, "L3", f"Not sent: {error}.")
             except Limited as error:
@@ -484,7 +521,7 @@ class Gateway:
             self.store.count(name, reply.tokens_in, reply.tokens_out)
             self.store.note_day(name, reply.day_limit, reply.day_left, reply.day_reset)
             note = self._switched(name, skipped)
-            text = tidy(reply.text, longest) + (f"\n{after}" if after else "")
+            text = (_raw(reply.text, longest) if raw else tidy(reply.text, longest)) + (f"\n{after}" if after else "")
             return Result(ANSWERED, "L3", text, name, note, seconds=self.now() - started)
         if soonest is not None and not waited and soonest - self.now() <= WAIT_SECONDS:
             self.sleep(max(0.0, soonest - self.now()))
@@ -492,7 +529,7 @@ class Gateway:
                 limit = self.store.limit(name)
                 if limit and limit.until <= self.now() + 0.5:
                     self.store.free_again(name)
-            return self._send(messages, names, after, started, pinned, waited=True, longest=longest)
+            return self._send(messages, names, after, started, pinned, waited=True, longest=longest, tokens=tokens, raw=raw)
         if not skipped:
             return Result(NOT_SENT, "L3", "Not sent: no free AI provider is set up yet. `kairu provider add groq` sets "
                                           "one up (BRAIN.md).")
@@ -520,6 +557,11 @@ class Gateway:
 def _today(moment: float) -> str:
     day = datetime.fromtimestamp(moment)
     return f"{day.strftime('%A')}, {day.day} {day.strftime('%B %Y')}"
+
+
+def _raw(text: str, longest: int) -> str:
+    """The Builder's answer as it came: only hidden reasoning taken out, and cut at `longest` (then it is no build)."""
+    return re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()[:longest]
 
 
 def tidy(text: str, longest: int = LONGEST_ANSWER) -> str:
