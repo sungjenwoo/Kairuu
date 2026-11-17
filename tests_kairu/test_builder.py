@@ -491,3 +491,13 @@ def test_a_slot_no_step_uses_is_no_recipe():
     with pytest.raises(forge.NoRecipe, match="the slot subject isn't used by any step"):
         forge.read(unused)
     assert "as few slots as the order needs" in forge.instructions()
+
+
+def test_forge_is_told_how_to_make_and_show_a_folder_without_a_placeholder():
+    told = forge.instructions()
+    assert "files.open of the folder's name" in told and "Never make an empty placeholder file" in told
+    folder = forge.read(recipe(steps=[
+        {"action": "files.write", "details": {"name": "{subject}-notes.txt", "text": "Study notes for {subject}"}},
+        {"action": "files.move", "details": {"name": "{subject}-notes.txt", "to": "{subject}"}},
+        {"action": "files.open", "details": {"name": "{subject}"}}]))
+    assert forge.fill(folder["steps"], {"subject": "art"})[2] == ("files.open", {"name": "art"})
