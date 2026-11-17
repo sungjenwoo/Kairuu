@@ -191,8 +191,12 @@ def _blocks(text: str, whole: bool = False) -> dict | None:
         if END_LINE.match(line):
             files.append(_finished(name, lines))
             name = None
-        elif FILE_LINE.match(line):
-            raise NoBuild(f"{name} wasn't finished before the next file began")
+        elif FILE_LINE.match(line):  # the AI left out the end line: a new file begins, so the one before is whole
+            done = _finished(name, lines)
+            if name.lower().endswith((".html", ".htm")) and "</html>" not in done["text"].lower():
+                raise NoBuild(f"{name} wasn't finished before the next file began")
+            files.append(done)
+            name, lines = FILE_LINE.match(line).group("name").strip("`*\"' "), []
         else:
             lines.append(line)
     if name is not None:
