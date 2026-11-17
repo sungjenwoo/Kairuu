@@ -60,6 +60,7 @@ LONGEST_ANSWER = 1200
 BUILD_ANSWER = 60_000  # the Builder: a small website or app, several files, read strictly by kairu/build
 BUILD_TOKENS = 16_000
 BUILD_SECONDS = 120  # one Builder request may take this long; Guardian's own limit for the action is longer
+CUT_OFF = "cut off at the token limit"  # a Builder answer the provider stopped writing early (finish_reason "length")
 BUILD_TOKEN_CAP = {"cloudflare": 4096, "openrouter": 8192}  # what these free models take at most; more is refused
 KEY_REFUSED = 10 * 365 * 86400  # left alone until you add its key again
 OFFER = re.compile(r"(?<=[.!?…])\s*(?=(?:Want|Would you like|Do you want|Shall I|Should I)\b[^\n]*\?$)")
@@ -521,6 +522,8 @@ class Gateway:
             self.store.count(name, reply.tokens_in, reply.tokens_out)
             self.store.note_day(name, reply.day_limit, reply.day_left, reply.day_reset)
             note = self._switched(name, skipped)
+            if raw and reply.finish == "length":
+                note = f"{note}; {CUT_OFF}" if note else CUT_OFF
             text = (_raw(reply.text, longest) if raw else tidy(reply.text, longest)) + (f"\n{after}" if after else "")
             return Result(ANSWERED, "L3", text, name, note, seconds=self.now() - started)
         if soonest is not None and not waited and soonest - self.now() <= WAIT_SECONDS:

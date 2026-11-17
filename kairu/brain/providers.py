@@ -128,6 +128,7 @@ class Reply:
     day_limit: int | None  # what the provider says about its free day, when it says it
     day_left: int | None
     day_reset: float | None  # when its count is full again (a time), when it says
+    finish: str = ""  # why the provider stopped writing: "length" means it was cut off at the token limit
 
 
 Transport = Callable[[str, dict, bytes, float], tuple[int, dict, bytes]]
@@ -170,6 +171,7 @@ def chat(provider: Provider, key: str, messages: list[dict], account: str = "", 
     try:
         data = json.loads(raw)
         text = data["choices"][0]["message"]["content"]
+        finish = str(data["choices"][0].get("finish_reason") or "")[:20]
         usage = data.get("usage") or {}
     except (ValueError, KeyError, IndexError, TypeError):
         raise ProviderError(f"{provider.label}'s answer could not be read") from None
@@ -177,7 +179,7 @@ def chat(provider: Provider, key: str, messages: list[dict], account: str = "", 
         raise ProviderError(f"{provider.label} gave an empty answer")
     day_limit, day_left, day_reset = _day(provider, answer_headers, started)
     return Reply(text, int(usage.get("prompt_tokens") or 0), int(usage.get("completion_tokens") or 0),
-                 day_limit, day_left, day_reset)
+                 day_limit, day_left, day_reset, finish)
 
 
 def _post(url: str, headers: dict, body: bytes, timeout: float) -> tuple[int, dict, bytes]:

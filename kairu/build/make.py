@@ -167,9 +167,18 @@ END_LINE = re.compile(r"^\s*={2,}\s*end(?: of)? file\s*={2,}\s*$", re.I)
 FENCE = re.compile(r"^\s*```[\w+-]*\s*$")
 
 
-def _blocks(text: str) -> dict | None:
+def _finished(name: str, lines: list[str]) -> dict:
+    while lines and FENCE.match(lines[0]):  # a fence the AI put around the file anyway
+        lines.pop(0)
+    while lines and (FENCE.match(lines[-1]) or not lines[-1].strip()):
+        lines.pop()
+    return {"name": name, "text": "\n".join(lines) + "\n"}
+
+
+def _blocks(text: str, whole: bool = False) -> dict | None:
     """The answer in the file-by-file form ("FOLDER: ...", "=== FILE: name ===" ... "=== END FILE ==="), or None if it
-    has none. A file with no end line is unfinished (the answer was cut off): no build."""
+    has none. whole: the provider said it finished writing (not cut off), so a LAST file with no end line is complete (AIs
+    often leave that line out); a page still needs its </html>. Otherwise a file with no end line is unfinished: no build."""
     folder, files, name, lines = None, [], None, []
     for line in text.replace("\r\n", "\n").split("\n"):
         if name is None:
@@ -180,24 +189,23 @@ def _blocks(text: str) -> dict | None:
                 folder = FOLDER_LINE.match(line).group("folder").strip("`*\"' ")
             continue
         if END_LINE.match(line):
-            while lines and FENCE.match(lines[0]):  # a fence the AI put around the file anyway
-                lines.pop(0)
-            while lines and (FENCE.match(lines[-1]) or not lines[-1].strip()):
-                lines.pop()
-            files.append({"name": name, "text": "\n".join(lines) + "\n"})
+            files.append(_finished(name, lines))
             name = None
         elif FILE_LINE.match(line):
             raise NoBuild(f"{name} wasn't finished before the next file began")
         else:
             lines.append(line)
     if name is not None:
-        raise NoBuild(f"{name} wasn't finished (the answer was cut off)")
+        last = _finished(name, lines)
+        if not whole or (name.lower().endswith((".html", ".htm")) and "</html>" not in last["text"].lower()):
+            raise NoBuild(f"{name} wasn't finished (the answer was cut off)")
+        files.append(last)
     return {"folder": folder or "", "files": files} if files else None
 
 
-def _json(text: str) -> dict:
+def _json(text: str, whole: bool = False) -> dict:
     """The build from the AI's answer: the file-by-file form first, else JSON (line breaks inside a file's text allowed)."""
-    blocks = _blocks(text)
+    blocks = _blocks(text, whole)
     if blocks is not None:
         return blocks
     body = text.strip()
@@ -223,9 +231,9 @@ def folder_name(said, brief: str = "") -> str:
     return "kairu-build"
 
 
-def parse(text: str, kind: str, brief: str = "") -> tuple[str, list[dict]]:
-    """(folder, [{"name", "text"}]) from the AI's answer, or NoBuild."""
-    data = _json(text)
+def parse(text: str, kind: str, brief: str = "", whole: bool = False) -> tuple[str, list[dict]]:
+    """(folder, [{"name", "text"}]) from the AI's answer, or NoBuild. whole: the provider finished writing (not cut off)."""
+    data = _json(text, whole)
     if set(data) - {"folder", "files"} or not isinstance(data.get("files"), list):
         raise NoBuild("the AI's answer wasn't a build")
     files = [{"name": item.get("name"), "text": item.get("text")} if isinstance(item, dict) and set(item) <= {"name", "text"}
@@ -328,15 +336,18 @@ def draft(data_dir: str, brief: str, kind: str, ask: str, source: str, brain: di
           work_folder: str = "") -> None:
     """The AI writes the build; it is read strictly and kept as a draft. Only a short summary is the answer."""
     from kairu.brain.ask import _check, _keep
-    from kairu.brain.gateway import ANSWERED, NOT_SENT, REFUSED, Gateway, Result
+    from kairu.brain.gateway import ANSWERED, CUT_OFF, NOT_SENT, REFUSED, Gateway, Result
     _check(ask, source)
     if kind not in KINDS:
         return _keep(data_dir, ask, source, Result(REFUSED, "L3", "That is not a kind of build Kairu makes."))
     result = Gateway(data_dir, brain).build(brief, source, instructions(kind, brief), lead=KINDS[kind].lead)
     if result.status != ANSWERED:
         return _keep(data_dir, ask, source, result)
+    if CUT_OFF in result.note:
+        return _keep(data_dir, ask, source, Result(NOT_SENT, "L3", "The build was too long for the AI's answer and got cut "
+                                                                     "off. Ask for something a little smaller.", result.provider))
     try:
-        folder, files = parse(result.text, kind, brief)
+        folder, files = parse(result.text, kind, brief, whole=True)
     except NoBuild as why:
         return _keep(data_dir, ask, source, Result(NOT_SENT, "L3", f"The build didn't come out right ({why}). Try again, or say "
                                                                      "it more simply.", result.provider))

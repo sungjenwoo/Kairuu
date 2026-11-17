@@ -440,3 +440,34 @@ def test_a_page_about_guardians_pin_is_code_not_a_secret_but_a_real_secret_still
                         ("const pin = '4821';", "written into the code"), ("card: 4111 1111 1111 1111", "card number")):
         with pytest.raises(make.NoBuild, match=why):
             make.parse(json.dumps(site(files=[{"name": "index.html", "text": f"<p>x</p><script>{secret}</script>"}])), "site")
+
+
+def test_a_last_file_without_its_end_line_is_whole_only_when_the_provider_finished_writing():
+    answer = ("FOLDER: temperature-converter\n=== FILE: convert.py ===\n" + program()["files"][0]["text"] + "=== END FILE ===\n"
+              "=== FILE: test_convert.py ===\n" + program()["files"][1]["text"] + "=== END FILE ===\n"
+              "=== FILE: README.md ===\n# Temperature converter\nRun the tests with unittest.\n")
+    with pytest.raises(make.NoBuild, match="cut off"):
+        make.parse(answer, "tests")
+    folder, files = make.parse(answer, "tests", whole=True)
+    assert files[-1] == {"name": "README.md", "text": "# Temperature converter\nRun the tests with unittest.\n"}
+    with pytest.raises(make.NoBuild, match="cut off"):  # a page still needs its </html>
+        make.parse("FOLDER: x-site\n=== FILE: index.html ===\n<html><body><h1>Hi", "site", whole=True)
+    assert make.parse("=== FILE: index.html ===\n<html><body>Hi</body></html>", "site", whole=True)[1][0]["name"] == "index.html"
+
+
+def test_the_gateway_marks_a_builder_answer_the_provider_cut_off(tmp_path):
+    from kairu.brain import keys
+    from kairu.brain.gateway import CUT_OFF
+
+    def answers(finish):
+        def transport(url, headers, body, timeout):
+            return 200, {}, json.dumps({"choices": [{"message": {"content": "=== FILE: index.html ===\n<p>"},
+                                                     "finish_reason": finish}], "usage": {}}).encode()
+        return transport
+
+    keys.save(tmp_path, "groq", "gsk_" + "k" * 40)
+    settings = {"public_to_cloud": True, "providers": ["groq"]}
+    cut = Gateway(tmp_path, settings, transport=answers("length")).build("build a website for a bakery", "pc", "make it")
+    assert CUT_OFF in cut.note
+    done = Gateway(tmp_path, settings, transport=answers("stop")).build("build a website for a bakery", "pc", "make it")
+    assert CUT_OFF not in done.note and done.status == "answered"
