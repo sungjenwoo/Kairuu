@@ -91,8 +91,8 @@ WONT_SAY = re.compile(r"not enough (?:information|details?|data)|insufficient|(?
                       r"(?:determine|identify|tell|find|say|name|confirm)|does(?:n't| not) (?:say|mention|name|give|provide|show|"
                       r"specify|answer)|no (?:clear|single|specific|definite) (?:winner|result|answer)|not (?:clear|specified|"
                       r"mentioned|stated)", re.IGNORECASE)
-TEAM = ("That needs team mode (L4: several agents and deep research), which comes with Phase G. "
-        "I can answer a short question about it now, if you like.")
+TEAM = ("Building is the Builder's job (Phase G, BUILDER.md). Say it as: build a website for ..., make a web app: ..., "
+        "make slides about ..., or build a python app that .... I can answer a short question about it now, if you like.")
 
 # Deep research, on request (RESEARCH.md "Deep research"): a few searches, more pages, a short report with numbered sources
 DEEP_QUERIES = 3  # the topic in your own words, and up to two more angles the AI names
