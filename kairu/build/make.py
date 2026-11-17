@@ -65,8 +65,9 @@ KINDS = {
         "a small, working web app that runs in the browser from index.html, with its script in app.js and styles in "
         "style.css. Make every button work. Keep data in memory (or localStorage if it must last). Clean, modern look")),
     "slides": Kind("slides", "a slide deck", WEB, "Slides brief", (
-        "a slide deck in one index.html (styles and script inside it): 6 to 10 slides, one idea each, big clear titles and "
-        "few words, a title slide first and a closing slide last; the arrow keys and a click move between slides, and a small "
+        "a slide deck in one index.html (styles and script inside it): 6 to 10 slides, one idea each, a big clear title and 2 to 4 "
+        "short points per slide (a simple diagram drawn with boxes and arrows in HTML where it helps), a title slide first and "
+        "a closing slide last; the arrow keys and a click move between slides, and a small "
         "counter shows the slide number. Good contrast, modern look")),
     "tests": Kind("tests", "a Python program with tests", (".py", ".md", ".txt", ".json", ".csv"), "Python program brief", (
         "a small Python program and its tests: the program in one or two .py files, and test_<name>.py files using only "
@@ -92,15 +93,43 @@ ATTRIBUTES_NEVER = {"system", "popen", "remove", "unlink", "rmdir", "removedirs"
                     "startfile", "write_text", "write_bytes", "open", "spawn", "fork", "chmod", "chown", "environ"}
 
 
+# What the Builder is told when a brief names Kairu, so slides and pages about Kairu are true (from the team's own documents,
+# "The problem and how Kairu solves it" and the 17 Nov recap). Only Kairu's own public pitch: nothing personal.
+KAIRU = re.compile(r"\bkairu\b", re.I)
+KAIRU_FACTS = (
+    "Kairu is a voice-first AI teammate on every employee's Windows laptop, built by team Sung for Google's Startup "
+    "Buildathon. The problem: employees start projects on time, yet deadlines still slip, because work gets lost between "
+    "people, nobody sees a slip early, and the pressure lands on the employee at the end; companies pay in overtime, "
+    "burnout and client trust. Today's AI tools help one person inside one app; none splits a whole project across a team "
+    "and does the work. How Kairu works: the manager gives Main Kairu the project brief once; Main Kairu splits it into "
+    "tasks, each with a 'Done when' check, by skill and workload, and tracks the deadline; a Kairu Clone on each employee's "
+    "laptop does the clicking and typing while the employee guides it by voice. Guardian (plain rules, not AI) checks every "
+    "step: Low runs, Medium asks yes, High needs yes plus a PIN on that laptop, and Critical (moving money, security "
+    "changes, silent installs) is always refused; every action is logged and can be undone; personal memory stays on the "
+    "laptop. A live deadline board flags slips early and Kairu answers 'how's the project going?' aloud; hand-offs start "
+    "the next task on their own. A growth record notes facts about tasks (delivered early, on time), never a score or a "
+    "ranking, and a person always decides. The Builder makes websites, web apps, slides and tested programs; Forge writes "
+    "a new skill, tests it five times on a stand-in laptop and keeps it only with a PIN; Five Paths tries a big task five "
+    "ways and a judge ranks them. Built on Google: Gemini for planning and building, Gemma for simple steps, and a Cloud "
+    "Run, Pub/Sub and Firestore team layer on the roadmap. Who gains: employees (no handwork, less last-minute stress, good "
+    "work gets seen), managers (projects split for them, early slip alerts) and the company (deadlines met, low cost, every "
+    "action audited). First buyers: small and mid-size IT services firms, startups and agencies in Hyderabad, Bengaluru, "
+    "Pune and Chennai, priced per laptop (free up to 5 laptops, then Team and Enterprise). Pitch line: Kairu doesn't just "
+    "finish projects. It makes sure good work gets seen, and a person always decides.")
+
+
 class NoBuild(Exception):
     """The AI's answer is not a build Kairu makes. Its text says why, shortly."""
 
 
-def instructions(kind: str) -> str:
+def instructions(kind: str, brief: str = "") -> str:
     known = KINDS[kind]
     asks = known.asks.format(imports=", ".join(IMPORTS))
+    about = f"What is true about Kairu (use these facts, never others about it): {KAIRU_FACTS}\n" if KAIRU.search(brief) else ""
     return (
-        f"You are Kairu's Builder. Make {asks}.\n"
+        f"You are Kairu's Builder. Make {asks}.\n" + about +
+        "- Use only facts the brief (and the facts above) give. Never invent names of people, dates, years, prices, awards, "
+        "reviews, numbers or claims; where a detail is not given, write general, honest words instead.\n"
         "Reply in exactly this form and nothing else (no JSON, no markdown fences):\n"
         "FOLDER: <a short folder name: lower case letters, digits and dashes>\n"
         "=== FILE: <file name> ===\n<the whole file, as it is>\n=== END FILE ===\n"
@@ -269,7 +298,7 @@ def draft(data_dir: str, brief: str, kind: str, ask: str, source: str, brain: di
     _check(ask, source)
     if kind not in KINDS:
         return _keep(data_dir, ask, source, Result(REFUSED, "L3", "That is not a kind of build Kairu makes."))
-    result = Gateway(data_dir, brain).build(brief, source, instructions(kind), lead=KINDS[kind].lead)
+    result = Gateway(data_dir, brain).build(brief, source, instructions(kind, brief), lead=KINDS[kind].lead)
     if result.status != ANSWERED:
         return _keep(data_dir, ask, source, result)
     try:

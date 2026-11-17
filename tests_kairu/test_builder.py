@@ -12,6 +12,7 @@ import pytest
 
 from kairu import config as kairu_config
 from kairu import executors, policy
+from kairu.brain import privacy
 from kairu.brain.gateway import Gateway
 from kairu.build import conduct, forge, make, paths
 from kairu.build.store import BuilderStore, digest
@@ -419,3 +420,13 @@ def test_json_with_real_line_breaks_in_a_file_is_still_read():
     raw = '{"folder": "fresh-bakes", "files": [{"name": "index.html", "text": "<html>\n<body>hi</body>\n</html>"}]}'
     assert make.parse(raw, "site")[1][0]["text"] == "<html>\n<body>hi</body>\n</html>"
     assert "FILE" in make.instructions("site") and "no JSON" in make.instructions("site")
+
+
+def test_a_brief_about_kairu_brings_the_true_facts_and_no_build_is_told_to_invent():
+    about = make.instructions("slides", "make slides about Kairu for the Buildathon")
+    assert "voice-first AI teammate" in about and "Guardian" in about and "short points per slide" in about
+    assert "voice-first" not in make.instructions("site", "build a website for Fresh Bakes")
+    for kind in make.KINDS:
+        told = make.instructions(kind, "make it about Kairu")
+        assert "Never invent names of people, dates" in told
+        assert privacy.secrets_in(told) == []  # the backstop would stop the whole build
