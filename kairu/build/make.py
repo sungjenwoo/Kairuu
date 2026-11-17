@@ -291,7 +291,21 @@ def summary(kind: str, folder: str, files: list[dict]) -> str:
 
 # --- build.draft ---------------------------------------------------------------------------------------------
 
-def draft(data_dir: str, brief: str, kind: str, ask: str, source: str, brain: dict | None = None) -> None:
+def free_name(folder: str, work_folder: str) -> str:
+    """The build's folder name, or name-2, name-3 ... if that is already in your work folder (only names are looked at)."""
+    try:
+        place = fence.work_folder(work_folder)
+    except OSError:
+        return folder
+    for number in range(1, 100):
+        name = folder if number == 1 else f"{folder[:37]}-{number}"
+        if not os.path.lexists(place / name):
+            return name
+    return folder  # build.write says it is there, and makes nothing
+
+
+def draft(data_dir: str, brief: str, kind: str, ask: str, source: str, brain: dict | None = None,
+          work_folder: str = "") -> None:
     """The AI writes the build; it is read strictly and kept as a draft. Only a short summary is the answer."""
     from kairu.brain.ask import _check, _keep
     from kairu.brain.gateway import ANSWERED, NOT_SENT, REFUSED, Gateway, Result
@@ -306,6 +320,8 @@ def draft(data_dir: str, brief: str, kind: str, ask: str, source: str, brain: di
     except NoBuild as why:
         return _keep(data_dir, ask, source, Result(NOT_SENT, "L3", f"The build didn't come out right ({why}). Try again, or say "
                                                                      "it more simply.", result.provider))
+    if work_folder:
+        folder = free_name(folder, work_folder)  # so the folder you are shown is the one build.write makes
     BuilderStore(data_dir).add_draft(ask, kind, folder, files)
     _keep(data_dir, ask, source, Result(ANSWERED, "L3", summary(kind, folder, files), result.provider, seconds=result.seconds))
 

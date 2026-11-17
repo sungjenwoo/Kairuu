@@ -159,7 +159,8 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     "team.offer": Executor("kairu.team.conduct:offer", _takes(clone=str, words=str), ("data_dir",)),
     # The Builder (BUILDER.md, ADR-050 proposed): the brain's settings, the work folder and the data folder come from Guardian's
     # config.yaml. A draft is only kept; build.write and forge.save take the draft's number and the sha256 you were shown
-    "build.draft": Executor("kairu.build.make:draft", _takes(brief=str, kind=str, ask=str, source=str), ("data_dir", "brain")),
+    "build.draft": Executor("kairu.build.make:draft", _takes(brief=str, kind=str, ask=str, source=str),
+                            ("data_dir", "brain", "work_folder")),
     "build.write": Executor("kairu.build.make:write", _takes(job=str, draft=float, sha=str), ("data_dir", "work_folder"),
                             single=True),
     "build.test": Executor("kairu.build.make:test", _takes(job=str, folder=str), ("data_dir", "work_folder"), single=True),

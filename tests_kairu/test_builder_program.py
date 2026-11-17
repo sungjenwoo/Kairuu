@@ -185,3 +185,13 @@ def test_without_a_judge_the_paths_are_ranked_by_rules_and_said_so(program_with_
     providers.script["groq"] = [plan(("files.find", {"what": "pdfs", "when": ""}))] * 5 + ["not json"]
     reply = core_for(program_with_pin, owner).handle("try 5 ways to find my pdfs")
     assert "judged by rules: fewer steps first (the judge didn't answer)" in reply and reply.count("\nPath ") == 5
+
+
+def test_a_second_build_with_the_same_name_gets_a_free_folder_and_the_first_is_untouched(program_with_pin, owner, providers, work):
+    from tests_kairu.test_builder import as_blocks
+    (work / "fresh-bakes").mkdir()
+    (work / "fresh-bakes" / "index.html").write_text("mine")
+    providers.script["groq"] = [as_blocks(site())]
+    reply = core_for(program_with_pin, owner).handle("build a website for Fresh Bakes")
+    assert reply.startswith("Made fresh-bakes-2 in your work folder") and "fresh-bakes-2:" in owner.confirmed[0]
+    assert (work / "fresh-bakes" / "index.html").read_text() == "mine"
