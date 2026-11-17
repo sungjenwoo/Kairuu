@@ -25,6 +25,7 @@ words are data, kept in data/team.db for the team board, never handed to Guardia
 """
 
 import sys
+from pathlib import Path
 import re
 import time
 
@@ -42,8 +43,26 @@ MOST_HOURS = 12  # a run ends by itself after this; start it again to go on
 QUIET_SECONDS = 600  # a Clone not heard from this long shows as "not heard from" on the board
 
 
-def _say(text: str) -> None:
+LOG = "team.log"  # in the data folder: why a team action said no (Guardian's own output is not kept on Windows)
+
+
+def _say(text: str, data_dir: str | None = None) -> None:
     print(f"team: {text}", file=sys.stderr, flush=True)
+    if data_dir:
+        try:
+            with open(Path(data_dir) / LOG, "a", encoding="utf-8") as out:
+                out.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {text}\n")
+        except OSError:
+            pass
+
+
+def last_reason(data_dir) -> str:
+    """The newest line of data/team.log, for the command that just saw a team action fail."""
+    try:
+        lines = (Path(data_dir) / LOG).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return ""
+    return lines[-1].split(" ", 2)[-1] if lines else ""
 
 
 # --- team.add / team.remove ---------------------------------------------------------------------------
@@ -61,9 +80,12 @@ def add(data_dir: str, relay: str, name: str, offer: str, code: str, share: floa
         peer.pair(offer.strip(), code.strip())
         store.add_clone(name, peer.device, float(share or 1), skills)
     except (TeamError, RuntimeError, ValueError, OSError) as why:
-        _say(f"{name!r} was not added: {why}")
+        _say(f"{name!r} was not added: {why}", data_dir)
         raise SystemExit(1)
-    _say(f"{name} is now a Clone of Main Kairu")
+    except Exception as why:  # anything else: still say why, then fail as before
+        _say(f"{name!r} was not added: {type(why).__name__}: {why}", data_dir)
+        raise
+    _say(f"{name} is now a Clone of Main Kairu", data_dir)
 
 
 def remove(data_dir: str, name: str) -> None:

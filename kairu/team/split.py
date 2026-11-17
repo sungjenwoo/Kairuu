@@ -59,7 +59,8 @@ def instructions(clones: list[dict], minutes: float | None, busy: dict | None = 
         "Each task has orders: short plain commands that the Clone's laptop already understands, one per order, such as: "
         + " | ".join(EXAMPLES) + ". "
         "Only use orders like these: open or close an app, type words in an app, save in an app, make a text file with words, "
-        "open a file, google something, open a website, research a question or ask a question. Never an order with a PIN, a "
+        "open a file, google something, open a website, research a question or ask a question. Every type, press, save or click "
+        "order ends with in and its app, such as 'type Hello in notepad', after an order that opens that app. Never an order with a PIN, a "
         "password, money, a purchase, installing, deleting or a terminal.\n"
         "Answer with JSON only, no other words: "
         '{"tasks": [{"title": "...", "clone": "<a Clone\'s name>", "orders": ["...", "..."], '
@@ -79,6 +80,29 @@ def _text(value, longest: int, what: str) -> str:
     if not value or len(value) > longest:
         raise NoSplit(f"a task's {what} is empty or longer than {longest} characters")
     return value
+
+
+HANDS = re.compile(r"^(?:type|press|save|click)\b", re.I)
+OPENS = re.compile(r"^open (?!file\b|the file\b)([a-z0-9][a-z0-9 .+&-]{0,39})$", re.I)
+ENDS_IN = re.compile(r"\bin [a-z0-9][a-z0-9 .+&-]{0,39}$", re.I)
+
+
+def name_apps(orders: list[str], number: int) -> list[str]:
+    """Every type, press, save or click order names its app (found in the laptop test, 17 Nov 2026: "type ..." with no app went
+    to the window in front, PowerShell, and the hands refused). One without "in APP" gets the app this task opened last; if
+    the task opened none, the split is refused. Kairu only fills in the task's own app: it never picks a riskier one."""
+    out, opened = [], None
+    for order in orders:
+        found = OPENS.match(order.strip())
+        if found:
+            opened = found.group(1).strip()
+        elif HANDS.match(order.strip()):
+            if opened and not order.lower().rstrip(" .").endswith(f" in {opened.lower()}"):
+                order = f"{order.rstrip(' .')} in {opened}"
+            elif not opened and not ENDS_IN.search(order.rstrip(" .")):
+                raise NoSplit(f"task {number}: say which app this order is for: {order[:60]}")
+        out.append(order)
+    return out
 
 
 def parse(text: str, clones: list[dict]) -> list[dict]:
@@ -116,7 +140,7 @@ def parse(text: str, clones: list[dict]) -> list[dict]:
         orders = task.get("orders")
         if not isinstance(orders, list) or not 1 <= len(orders) <= MOST_ORDERS:
             raise NoSplit(f"task {number} needs 1 to {MOST_ORDERS} orders")
-        orders = [_text(order, LONGEST_ORDER, "order") for order in orders]
+        orders = name_apps([_text(order, LONGEST_ORDER, "order") for order in orders], number)
         if any(FORBIDDEN.search(order) for order in orders):
             raise NoSplit(f"task {number} has an order with a PIN, a password or an approval in it")
         after = task.get("after", [])

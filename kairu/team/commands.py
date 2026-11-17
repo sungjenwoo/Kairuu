@@ -91,6 +91,9 @@ def team(args, cfg) -> int:
         if args.skills:
             details["skills"] = args.skills
         problem = _act(cfg, "team.add", details, high=True, seconds=120)
+        if problem and "failed" in problem:
+            from kairu.team.conduct import last_reason
+            problem = f"{problem}\n  Why: {last_reason(cfg.data_dir) or 'not written (see data/team.log)'}"
         print(problem or f"{args.name} is now a Clone. Split a project with `kairu team split \"...\"`.")
         return 1 if problem else 0
     if which == "list":

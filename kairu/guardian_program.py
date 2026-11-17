@@ -618,7 +618,7 @@ class Service:
             granted = self.guardian.approve(entry.request_id, confirmation, pin)  # "yes" and the PIN, or Refused
             entry.state, entry.token = "approved", granted.token
             self.tell(entry.device, "report", f"Approved {entry.action} at the PC with your PIN.")
-            return {"verdict": "ok", "run": None, "pid": None}
+            return {"verdict": "ok", "run": None, "pid": None, "step": True}  # its task core runs it now
         if confirmation.strip().lower() != "yes":
             del self.phone_waiting[number]
             audit.record(self.store, "link", entry.action, "refused at the PC", device=entry.device, digest=entry.digest)
