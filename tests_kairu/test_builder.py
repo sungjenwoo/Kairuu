@@ -501,3 +501,52 @@ def test_forge_is_told_how_to_make_and_show_a_folder_without_a_placeholder():
         {"action": "files.move", "details": {"name": "{subject}-notes.txt", "to": "{subject}"}},
         {"action": "files.open", "details": {"name": "{subject}"}}]))
     assert forge.fill(folder["steps"], {"subject": "art"})[2] == ("files.open", {"name": "art"})
+
+
+# --- the Builder's Gemini: Google's own address, several models, one wait when busy --------------------------------
+
+def gemini_answer(text="=== FILE: index.html ===\n<html><body>Hi</body></html>\n=== END FILE ===", finish="STOP"):
+    return json.dumps({"candidates": [{"content": {"parts": [{"text": "thinking...", "thought": True}, {"text": text}]},
+                                       "finishReason": finish}],
+                       "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 20}}).encode()
+
+
+def test_the_builder_asks_gemini_at_its_own_address_and_moves_on_from_a_busy_or_missing_model(tmp_path):
+    from kairu.brain import keys
+    from kairu.brain.providers import gemini_build
+    asked = []
+
+    def transport(url, headers, body, timeout):
+        asked.append(url.rsplit("/", 1)[1])
+        assert url.startswith("https://generativelanguage.googleapis.com/v1beta/models/") and "key" not in url
+        assert headers["x-goog-api-key"] == "AIza" + "k" * 35
+        sent = json.loads(body)
+        assert sent["systemInstruction"]["parts"][0]["text"] == "make it" and sent["contents"][0]["role"] == "user"
+        if "flash-latest" in url and "lite" not in url:
+            return 503, {}, b'{"error": {"message": "The model is overloaded."}}'
+        if "lite-latest" in url:
+            return 404, {}, b'{"error": {"message": "not found"}}'
+        return 200, {}, gemini_answer()
+
+    reply = gemini_build("AIza" + "k" * 35, [{"role": "system", "content": "make it"}, {"role": "user", "content": "a cafe"}],
+                         transport=transport, sleep=lambda seconds: None)
+    assert reply.text.startswith("=== FILE: index.html ===") and "thinking" not in reply.text and reply.finish == "stop"
+    assert asked == ["gemini-flash-latest:generateContent", "gemini-flash-latest:generateContent",  # busy: once more
+                     "gemini-flash-lite-latest:generateContent", "gemini-2.5-flash:generateContent"]
+    keys.save(tmp_path, "gemini", "AIza" + "k" * 35)
+    result = Gateway(tmp_path, {"public_to_cloud": True, "providers": ["groq"], "build_providers": ["gemini"]},
+                     transport=transport, sleep=lambda seconds: None).build("build a website for a cafe", "pc", "make it")
+    assert result.status == "answered" and result.provider == "gemini"
+
+
+def test_gemini_cut_off_and_all_busy_are_said_plainly():
+    from kairu.brain.providers import Unreachable, gemini_build
+    cut = gemini_build("AIza" + "k" * 35, [{"role": "user", "content": "x"}],
+                       transport=lambda *a: (200, {}, gemini_answer(finish="MAX_TOKENS")), sleep=lambda s: None)
+    assert cut.finish == "length"
+    with pytest.raises(Unreachable, match="503"):
+        gemini_build("AIza" + "k" * 35, [{"role": "user", "content": "x"}],
+                     transport=lambda *a: (503, {}, b"{}"), sleep=lambda s: None)
+    with pytest.raises(Exception, match="backstop"):
+        gemini_build("AIza" + "k" * 35, [{"role": "user", "content": "my api key is sk-or-" + "a" * 40}],
+                     transport=lambda *a: (200, {}, gemini_answer()), sleep=lambda s: None)
