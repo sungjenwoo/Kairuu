@@ -482,3 +482,12 @@ def test_harmless_modules_small_programs_use_are_fine_and_the_dangerous_ones_sti
         files[0] = {"name": "convert.py", "text": f"import {module}\n" + program()["files"][0]["text"]}
         with pytest.raises(make.NoBuild, match=f"imports {module}"):
             make.parse(json.dumps(program(files=files)), "tests")
+
+
+def test_a_slot_no_step_uses_is_no_recipe():
+    unused = recipe(slots={"subject": "a school subject", "folder": "a folder"},
+                    says=["make a {folder} folder for {subject}"], examples=[{"subject": s, "folder": s} for s in SUBJECTS],
+                    steps=[{"action": "files.write", "details": {"name": "{folder}.txt", "text": "notes"}}])
+    with pytest.raises(forge.NoRecipe, match="the slot subject isn't used by any step"):
+        forge.read(unused)
+    assert "as few slots as the order needs" in forge.instructions()

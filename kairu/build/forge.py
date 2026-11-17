@@ -64,6 +64,9 @@ def instructions() -> str:
         '"slots": {"<slot>": "<what goes there>"}, '
         '"steps": [{"action": "<skill>", "details": {"<name>": "<text, may hold {slot}>"}}], '
         '"examples": [{"<slot>": "<a sample value>"}, ... exactly 5]}\n'
+        "- Use as few slots as the order needs (often one), every slot in at least one step, and write says as a person "
+        "would say them (\"make a study folder for {subject}\", not \"make a {folder} folder for {subject}\"). Make the "
+        "steps do the whole order well (a note file with useful words, not an empty one).\n"
         f"- At most {MOST_SLOTS} slots (lower-case letters only), at most {MOST_SAYS} says (each uses every slot once), at "
         f"most {MOST_STEPS} steps, exactly {RUNS} examples with a short value for every slot.\n"
         "- Use only these skills and exactly their detail names. File and folder names are inside the work folder.\n"
@@ -169,6 +172,9 @@ def read(data: dict) -> dict:
             order = PLACE.sub(lambda found: example[found.group(1)], said)
             if skill_list.match(skill_list.SKILLS, order) is not None:
                 raise NoRecipe(f'Kairu already knows "{order}" as a built-in skill')
+    used = {slot for step in recipe["steps"] for text in step["details"].values() for slot in PLACE.findall(text)}
+    if set(recipe["slots"]) - used:
+        raise NoRecipe(f"the slot {sorted(set(recipe['slots']) - used)[0]} isn't used by any step")
     return recipe
 
 
