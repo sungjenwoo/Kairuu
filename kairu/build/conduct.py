@@ -265,11 +265,16 @@ class Builder:
         row = self.store.paths(ask=ask)
         if row is None:
             return "No paths came back; Guardian's log says why."
-        ranked, lines, dropped = [], [], []
+        ranked, lines, dropped, seen = [], [], [], {}
         for number, path in enumerate(row["paths"], 1):
             if not path["steps"]:
                 dropped.append(f"{path['style']} ({path['why_not']})")
                 continue
+            same = json.dumps(path["steps"], sort_keys=True)
+            if same in seen:  # the same plan again: shown once
+                dropped.append(f"{path['style']} (the same steps as path {seen[same]})")
+                continue
+            seen[same] = number
             steps, tiers, why_not = self._checked(path["steps"])
             if why_not:
                 dropped.append(f"{path['style']} ({why_not})")
@@ -286,7 +291,7 @@ class Builder:
             best = " BEST" if place == 1 else ""
             lines.append(f"Path {number}{best} ({path['style']}, {path['score']}/10): {path['why']} Steps: {path['shown']}.")
         if dropped:
-            lines.append(f"Dropped by the rule checks: {'; '.join(dropped)}.")
+            lines.append(f"Not shown: {'; '.join(dropped)}.")
         lines.append(f'Say "run path {ranked[0]}" for the best one, or another number. Only the one you pick runs.')
         return "\n".join(lines)
 

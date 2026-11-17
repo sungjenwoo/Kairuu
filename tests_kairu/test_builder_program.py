@@ -184,7 +184,10 @@ def test_five_paths_drop_what_breaks_the_rules_rank_the_rest_and_run_only_your_p
 def test_without_a_judge_the_paths_are_ranked_by_rules_and_said_so(program_with_pin, owner, providers, work):
     providers.script["groq"] = [plan(("files.find", {"what": "pdfs", "when": ""}))] * 5 + ["not json"]
     reply = core_for(program_with_pin, owner).handle("try 5 ways to find my pdfs")
-    assert "judged by rules: fewer steps first (the judge didn't answer)" in reply and reply.count("\nPath ") == 5
+    assert "judged by rules: fewer steps first (the judge didn't answer)" in reply and reply.count("\nPath ") == 1
+    assert "Not shown: Careful (the same steps as path 1); Simple (the same steps as path 1)" in reply
+    later = providers.heard("groq")[1]["body"]["messages"][0]["content"]
+    assert "The other paths already planned:\nFast: find pdfs in your work folder" in later and "clearly different" in later
 
 
 def test_a_second_build_with_the_same_name_gets_a_free_folder_and_the_first_is_untouched(program_with_pin, owner, providers, work):

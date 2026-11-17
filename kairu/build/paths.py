@@ -32,9 +32,15 @@ class NoJudgement(Exception):
     pass
 
 
-def style_instructions(style: str, how: str) -> str:
-    return (planner.instructions(planner.PLANNABLE) +
+def style_instructions(style: str, how: str, earlier: list[str] | None = None) -> str:
+    """earlier: the plans the paths before this one wrote (as Kairu describes their steps), so this one finds its own way."""
+    told = (planner.instructions(planner.PLANNABLE) +
             f"\nYou are the {style} path, one of five Kairus each planning the same task their own way. Your way: {how}.")
+    if earlier:
+        told += ("\nThe other paths already planned:\n" + "\n".join(earlier) +
+                 f"\nMake your plan clearly different from theirs, in the {style} way (other skills, another order, an extra "
+                 "check or a better finish), unless the same steps truly are the only good way.")
+    return told
 
 
 def judge_instructions(done: str, listing: str) -> str:
@@ -46,7 +52,8 @@ def judge_instructions(done: str, listing: str) -> str:
         f"{target} Score each plan from 0 to 10 for how surely it gets the task done, safely and without extra steps. "
         "Reply with JSON only, no other words: "
         '{"done": "<when the task is done>", "scores": [{"path": <its number>, "score": <0-10>, "why": "<one short sentence>"}]}. '
-        "Score every plan below, once.\nThe plans:\n" + listing)
+        "Score every plan below, once, and give each its own reason: say what makes it better or worse than the others.\n"
+        "The plans:\n" + listing)
 
 
 def _json(text: str):
@@ -95,9 +102,9 @@ def draft(data_dir: str, task: str, done: str, ask: str, source: str, brain: dic
     started = gateway.now()
     if done and len(done) > LONGEST_DONE:
         return _keep(data_dir, ask, source, Result(NOT_SENT, "L3", f'"Done when" is at most {LONGEST_DONE} characters.'))
-    paths, said_by = [], set()
+    paths, said_by, earlier = [], set(), []
     for style, how in STYLES:
-        result = gateway.build(task, source, style_instructions(style, how), longest=6000, tokens=1500)
+        result = gateway.build(task, source, style_instructions(style, how, earlier), longest=6000, tokens=1500)
         if result.status != ANSWERED:
             if not paths or result.reasons:  # the privacy filter or no AI: the same for all five, so say it once
                 return _keep(data_dir, ask, source, result)
@@ -111,6 +118,8 @@ def draft(data_dir: str, task: str, done: str, ask: str, source: str, brain: dic
             continue
         paths.append({"style": style, "steps": [[action, details] for action, details in steps] or None,
                       "why_not": "" if steps else "it found no way with Kairu's skills"})
+        if steps:
+            earlier.append(f"{style}: " + "; ".join(planner.describe(action, details) for action, details in steps))
     planned = [path for path in paths if path["steps"]]
     numbers = [number for number, path in enumerate(paths, 1) if path["steps"]]
     judged_done, scores = done, by_rules(paths)
