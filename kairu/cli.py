@@ -1137,6 +1137,9 @@ def _link(args, cfg) -> int:
     except Refused as refusal:
         print(f"Refused: {refusal}")
         return 1
+    if started.get("step"):  # a step of the device's own order: its task core goes on with it now
+        print(f"Approved: {entry['action']}. The order it belongs to goes on with this step now.")
+        return 0
     print(f"Approved: {entry['action']} " + (f"started (run {started['run']})." if started.get("run") else
                                              "was allowed, but Kairu has no code for it, so nothing ran."))
     return 0

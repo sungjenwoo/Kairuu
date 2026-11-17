@@ -316,3 +316,15 @@ def test_a_clone_that_was_not_added_says_why_in_the_team_log(tmp_path):
         conduct.add(str(tmp_path), "https://relay.invalid", "Ravi", "kairu-pair:1:not-an-offer", "123456")
     assert "'Ravi' was not added" in conduct.last_reason(tmp_path)
     assert conduct.last_reason(tmp_path / "nowhere") == ""
+
+
+def test_a_type_order_always_names_its_app_and_kairu_fills_in_only_the_tasks_own_app():
+    orders = split.name_apps(["open notepad", "type Famous Hyderabad sweets: Qubani ka Meetha", "save it",
+                              "type Thanks in notepad"], 1)
+    assert orders == ["open notepad", "type Famous Hyderabad sweets: Qubani ka Meetha in notepad", "save it in notepad",
+                      "type Thanks in notepad"]
+    assert split.name_apps(["type Hello in notepad"], 1) == ["type Hello in notepad"]  # it named its app itself
+    with pytest.raises(split.NoSplit, match="which app"):
+        split.name_apps(["type Hello"], 2)  # no app at all: never the window in front
+    assert split.name_apps(["open file a.txt", "make a file called b.txt saying hi"], 1) == ["open file a.txt",
+                                                                                             "make a file called b.txt saying hi"]
