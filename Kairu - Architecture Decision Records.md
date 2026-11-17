@@ -960,3 +960,32 @@ powers (sites, apps, tests, slides), Forge (writes its own skills) and Five Path
   Cloudflare and OpenRouter) and is never tidied, so code keeps its underscores.
 - The Builder's orders work at Main Kairu's own PC only (source "pc").
 - Unchanged: no Guardian rule loosened, no existing test removed or loosened; Critical stays blocked with no approval path.
+
+## ADR-051 — Kairu's eyes: the screen agent sees, thinks, acts and sees again, with Gemini (18 Nov 2026, proposed)
+
+**Why (the owner, 18 Nov 2026):** "I want an AI agent that sees the screen and takes control of it ... start building it."
+Asked what the AI may see (a picture to Groq with Zero Data Retention, Groq then Gemini, or words only), the owner chose
+Gemini: "it is better if we choose Gemini because of the hackathon" (the Google Cloud Buildathon, 20-21 Nov 2026).
+
+**Proposed (BAR.md "Kairu's eyes", kairu/tasks/eyes.py, kairu/tasks/agent.py):**
+- One new policy action, screen.look (Medium, private): a picture of ONE window on the safe list (PrintWindow, a PNG made in
+  memory by kairu/hands.py png_of, never written to disk), its buttons' names and its title, with the goal and Kairu's own
+  record of the steps so far, go to Gemini only (generativelanguage.googleapis.com, Gateway.see, the sealed key from
+  `kairu provider add gemini`). This changes one earlier rule: the PC4 picture was "never sent"; now the picture of a window
+  on the safe list may go to Gemini for a look. The OCR backup picture is unchanged (never sent).
+- Never looked at, with no approval path: Kairu's own windows, security, password, terminal and money apps and pages, and
+  any app not on the safe list (then the agent starts blind: the goal only, no picture). A name or title holding a secret or
+  giving orders is left out; the backstop reads every word and fails closed.
+- The goal passes the privacy filter like a Builder brief: a secret is refused, personal words are not sent. The run starts
+  only after "yes" to a card that says a picture goes to Google Gemini; the goal is kept with task.plan (a hash) first.
+- Gemini only proposes. kairu/tasks/agent.py reads each proposal strictly: click, type, press (screen.*, always in the app the
+  look saw), launch (apps.open), visit (web.open), search (web.search) or wait (task.wait), each with exactly that skill's
+  details as short text; done or stuck. Never files, commands, installs or the safe list. Every step goes to Guardian with
+  GuardianClient.run like a typed order: High steps (send, submit, delete, personal words, an app not on the safe list) wait
+  for "yes" and the PIN on the card, one by one; the hands' never-rules are unchanged.
+- The run ends on a stop or Safe Mode, any refusal by Guardian or the hands, a refused card, 3 steps in a row that didn't work,
+  the same step a third time, 15 steps or 10 minutes.
+- tasks.eyes in config.yaml switches the eyes on (fails closed: off without the line; shipped on, the owner's GO). Gemini's
+  free tier may keep what is sent and people at Google may read it: said on the card's wording in BAR.md and here.
+- Orders at Main Kairu's own PC only (source "pc").
+- Unchanged: no Guardian rule loosened, no existing test removed or loosened; Critical stays blocked with no approval path.

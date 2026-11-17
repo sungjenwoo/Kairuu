@@ -40,7 +40,8 @@ from kairu.tasks import web
 from kairu.tasks.store import TaskStore
 
 STEP_SECONDS = 30
-BUILDER_SECONDS = {"build.test": 150, "forge.test": 180}  # the Builder's longer steps (BUILDER.md); the rest take STEP_SECONDS
+BUILDER_SECONDS = {"build.test": 150, "forge.test": 180,  # the Builder's longer steps (BUILDER.md); the rest take STEP_SECONDS
+                   "screen.look": 100}  # Kairu's eyes (BAR.md "Kairu's eyes"): a picture, UI Automation and Gemini
 ANSWER_SECONDS = 150  # a question: the search, the reads and the AI, providers switching included
 POLL_SECONDS = 0.05
 CANT = "I can't do that yet."
@@ -341,6 +342,8 @@ class TaskCore:
         self.skills, self.refused = skill_list.check(skill_list.SKILLS, policy.load(cfg.policy_path).rules)
         from kairu.build.conduct import Builder
         self.builder = Builder(self)  # the Builder's orders (BUILDER.md): it holds no authority either
+        from kairu.tasks.agent import ScreenAgent
+        self.agent = ScreenAgent(self)  # "take control and ..." (BAR.md "Kairu's eyes"): it holds no authority either
         self.working_in: tuple[str, float] | None = None  # (the app the last order worked in, when): only a name, never a right
         self.last_done = 0  # steps done by the last _run_steps
         self._noted_cut_off = False  # PC7: a cut-off plan is mentioned once per bar
@@ -360,6 +363,9 @@ class TaskCore:
             had = journal.read() is not None
             journal.clear()
             return "Forgotten: the rest of that plan won't run." if had else "There's no plan waiting."
+        seen = self.agent.handle(order)  # Kairu's eyes: "take control and ...", "what do you see on my screen"
+        if seen is not None:
+            return seen
         team = self._team(tidy(order))
         if team is not None:
             return team
@@ -713,6 +719,7 @@ LABELS = {
     "web.ask": "ask an AI website in Kairu's browser", "web.ask_private": "ask an AI website (personal words)",
     "web.read_page": "read the page in the browser",
     "screen.numbers": "number what you can click", "hands.safe_list": "say which apps are safe",
+    "screen.look": "look at the screen (a picture to Gemini)",
     "build.write": "make the build's files in a new folder", "build.test": "run the build's tests",
     "forge.test": "try the new skill on a stand-in laptop", "forge.save": "keep the new skill", "forge.forget": "forget a skill",
 }

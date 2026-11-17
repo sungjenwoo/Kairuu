@@ -12,6 +12,10 @@ so nothing there could ever fill or press the bar's "yes" and PIN card (tests_ka
 PC4's backup eyes (capture, ocr): a picture of ONE window (PrintWindow, so nothing on top of it is in it), handed to Windows'
 own OCR (Windows.Media.Ocr) through a fixed PowerShell script on its standard input. The picture is only ever in memory: it is
 never written to disk, never sent anywhere, and is gone when the step ends. Only its words come back, and they are data.
+
+Kairu's eyes (ADR-051 proposed, BAR.md "Kairu's eyes"): the same picture of ONE window, made a PNG in memory by png_of, is
+the one picture that leaves the PC: screen.look (kairu/tasks/eyes.py) sends it to Google Gemini, only for a window on the safe
+list that is not Kairu's own, a security, password or money window. It is still never written to disk.
 """
 
 import functools
@@ -353,6 +357,39 @@ def capture(window: Window) -> tuple[bytes, int, int, int, int]:
         raise PcProblem(f"Windows didn't let Kairu see {window.app}'s window")
     pixels[3::4] = b"\xff" * (width * height)  # opaque: PrintWindow leaves the alpha byte at 0
     return bytes(pixels), width, height, rect.left, rect.top
+
+
+MOST_SEEN_WIDTH = 2000  # Kairu's eyes (ADR-051 proposed): a wider window is sent at half (or a third ...) of its size
+
+
+def png_of(pixels: bytes, width: int, height: int, most_width: int = MOST_SEEN_WIDTH) -> tuple[bytes, int, int]:
+    """A picture held in memory (BGRA pixels, top-down, as capture() gives it) as a PNG, also in memory: (png, width, height).
+
+    For Kairu's eyes (kairu/tasks/eyes.py): only every Nth pixel of every Nth row is kept when the window is wider than
+    most_width, and the alpha byte is dropped. Standard library only (zlib); nothing is ever written to disk."""
+    import struct
+    import zlib
+    if width <= 0 or height <= 0 or len(pixels) != width * height * 4:
+        raise PcProblem("that picture isn't whole")
+    step = max(1, -(-width // max(1, most_width)))
+    view = memoryview(pixels).cast("B").cast("I")  # one 32-bit BGRA pixel each
+    small = bytearray()
+    for y in range(0, height, step):
+        small += view[y * width:(y + 1) * width:step].tobytes()
+    out_width, out_height = len(range(0, width, step)), len(range(0, height, step))
+    rgb = bytearray(out_width * out_height * 3)
+    rgb[0::3], rgb[1::3], rgb[2::3] = small[2::4], small[1::4], small[0::4]
+    del small
+    stride = out_width * 3
+    rows = b"".join(b"\x00" + bytes(rgb[row * stride:(row + 1) * stride]) for row in range(out_height))
+    del rgb
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    head = struct.pack(">IIBBBBB", out_width, out_height, 8, 2, 0, 0, 0)  # 8 bits a channel, RGB
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(rows, 6)) + chunk(b"IEND", b""),
+            out_width, out_height)
 
 
 def ocr(pixels: bytes, width: int, height: int) -> dict:

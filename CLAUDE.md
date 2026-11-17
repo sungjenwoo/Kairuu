@@ -16,6 +16,7 @@ The Kairu phone app (Phase D: Kotlin in phone/, built on GitHub, installed with 
 Shadows (Phase H, Shadow v0: a temporary helper on a friend's laptop that comes home with a use case, a skill pack): SHADOW.md.
 Clones (Main Kairu splits a project across Kairus on teammates' laptops; each Clone's own Guardian decides every step): TEAM.md.
 The Builder (sites, apps, slides and tests; Forge writes its own skills; Five Paths, the best of five plans): BUILDER.md.
+Kairu's eyes, the screen agent ("take control and ...": see, think, act, see again, with Gemini): BAR.md "Kairu's eyes".
 
 ## The plan (locked 28 Oct 2026)
 
@@ -204,4 +205,15 @@ The Builder (sites, apps, slides and tests; Forge writes its own skills; Five Pa
   (High) keeps it only after 5 of 5 pass; a kept skill comes after the built-in skills and runs as a plan, shown first. Five
   Paths drops any plan Guardian refuses a step of, and runs only the one you pick, as a plan. Briefs go to brain.build_providers
   (Gemini first) through the same privacy filter as brain.plan; the Builder's orders work at Main Kairu's own PC only.
+- Kairu's eyes (kairu/tasks/eyes.py, kairu/tasks/agent.py, BAR.md "Kairu's eyes", ADR-051 proposed, the owner's GO of
+  18 Nov 2026): screen.look (Medium, private) is the one action that sends a picture: ONE window on the safe list, never Kairu's
+  own, a security, password, terminal or money window (screen._seen and the safe list, no approval path), as a PNG made in
+  memory (kairu/hands.py png_of), never written, to Gemini only through Gateway.see, with the window's names and title (a
+  line with a secret or an order left out; the backstop reads every word). tasks.eyes is Guardian's setting, never a
+  request's; off without it. The goal passes the privacy filter (secret refused, personal not sent) and starts only after the
+  owner's "yes" (task.plan keeps it first). Gemini only proposes: kairu/tasks/agent.py reads each answer strictly into one of
+  screen.click/type/press (in the app the look saw), apps.open, web.open, web.search or task.wait, never files, commands,
+  installs or the safe list, and runs it through the task core's _run_step, so Guardian decides it and High still waits for
+  "yes" and the PIN on the card. It stops at a stop, any refusal, a refused card, 3 misses, the same step thrice, 15 steps or
+  10 minutes. Orders at Main Kairu's own PC only. Tests use the pretend PC and a stand-in Gemini (KAIRU_TEST_PROVIDERS).
 - Run the checks before pushing: `python tools/check_guardian.py` (Windows: `py -3.12 tools\check_guardian.py`).

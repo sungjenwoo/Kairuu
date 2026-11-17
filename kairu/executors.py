@@ -128,6 +128,10 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     # PC4, the rest (BAR.md "Reading any window, numbers and the safe list"): read any window, numbers, the safe list
     "screen.read_text": Executor("kairu.tasks.screen:read_text", _takes(job=str, app=str), ("data_dir",)),
     "screen.numbers": Executor("kairu.tasks.screen:numbers", _takes(job=str, app=str), ("data_dir",)),
+    # Kairu's eyes (BAR.md "Kairu's eyes", ADR-051 proposed): one look, a picture of one safe window to Gemini; the brain's
+    # settings (tasks.eyes, public_to_cloud) come from Guardian's own config.yaml, never from a request
+    "screen.look": Executor("kairu.tasks.eyes:look", _takes(job=str, app=str, goal=str, history=str, mode=str),
+                            ("data_dir", "brain")),
     "hands.safe_list": Executor("kairu.tasks.screen:safe_list", _takes(job=str), ("data_dir",)),
     "hands.mark_safe": Executor("kairu.tasks.screen:mark_safe", _takes(job=str, app=str), ("data_dir",), single=True),
     "hands.unmark_safe": Executor("kairu.tasks.screen:unmark_safe", _takes(job=str, app=str), ("data_dir",), single=True),

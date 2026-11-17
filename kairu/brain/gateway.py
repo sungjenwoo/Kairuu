@@ -60,6 +60,10 @@ WAIT_SECONDS = 5  # a provider free again within this long is waited for, once
 LONGEST_ANSWER = 1200
 BUILD_ANSWER = 60_000  # the Builder: a small website or app, several files, read strictly by kairu/build
 BUILD_TOKENS = 16_000
+LONGEST_GOAL = 300  # Kairu's eyes (see()): your goal for the screen agent
+LOOK_ANSWER = 2000  # one look's answer: one next step as JSON, or a few sentences of what Gemini sees
+LOOK_TOKENS = 1024
+LOOK_SECONDS = 45  # one look may take this long; Guardian's own limit for screen.look is longer
 BUILD_SECONDS = 120  # one Builder request may take this long; Guardian's own limit for the action is longer
 CUT_OFF = "cut off at the token limit"  # a Builder answer the provider stopped writing early (finish_reason "length")
 BUILD_TOKEN_CAP = {"cloudflare": 4096, "openrouter": 8192, "gemini": 8192}  # what these free models take at most; more is refused
@@ -304,6 +308,34 @@ class Gateway:
         result = self._send(messages, self.build_order, "", started, longest=longest, tokens=tokens, raw=True)
         return Result(result.status, "L3", result.text, result.provider, result.note, (), result.seconds)
 
+    # --- Kairu's eyes (BAR.md "Kairu's eyes", ADR-051 proposed) -------------------------------------------
+
+    def see(self, goal: str, source: str, instructions: str, prompt: str, picture: bytes | None,
+            json_answer: bool = True) -> Result:
+        """One look for the screen agent (kairu/tasks/eyes.py): your goal and what Kairu knows of the window (its buttons' names,
+        Kairu's own record of the steps so far), with a PNG of that one window, to Gemini only (the owner's choice, 18 Nov
+        2026). The goal goes through the same privacy filter as the Builder's briefs; the backstop reads every word. The brain
+        runs nothing: what comes back is only a proposal, read strictly by kairu/tasks/agent.py and decided by Guardian."""
+        started = self.now()
+        goal = goal.strip()
+        if not goal or len(goal) > LONGEST_GOAL:
+            return Result(REFUSED, "L3", f"A goal is 1 to {LONGEST_GOAL} characters long.")
+        verdict = privacy.classify(goal)
+        if verdict.secret:
+            return Result(REFUSED, "L3", f"Not sent: it has {verdict.why()}. Secrets never leave this PC, not even with your "
+                                         "approval.", reasons=verdict.reasons)
+        if verdict.personal:
+            return Result(NOT_SENT, "L3", f"I didn't look: your goal has personal words ({verdict.why()}), and Kairu's eyes "
+                                          "think with Gemini. Say it without them.", reasons=verdict.reasons)
+        if not self.settings.get("public_to_cloud"):
+            return Result(NOT_SENT, "L3", "I didn't look: brain.public_to_cloud is false.")
+        if not self.settings.get("eyes"):
+            return Result(NOT_SENT, "L3", "I didn't look: Kairu's eyes are off (tasks.eyes in config.yaml).")
+        messages = [{"role": "system", "content": instructions}, {"role": "user", "content": prompt}]
+        result = self._send(messages, ["gemini"], "", started, pinned=True, longest=LOOK_ANSWER, tokens=LOOK_TOKENS, raw=True,
+                            picture=picture, json_answer=json_answer, seconds=LOOK_SECONDS)
+        return Result(result.status, "L3", result.text, result.provider, result.note, (), result.seconds)
+
     # --- what the web said ---------------------------------------------------------------------------
 
     def from_the_web(self, question: str, found, source: str, route: router.Route, started: float) -> Result:
@@ -467,9 +499,11 @@ class Gateway:
         return ASK_TO_SEARCH if self.settings.get("research") else DATED_NOTE
 
     def _send(self, messages: list[dict], names: list[str], after: str, started: float, pinned: bool = False,
-              waited: bool = False, longest: int = LONGEST_ANSWER, tokens: int | None = None, raw: bool = False) -> Result:
+              waited: bool = False, longest: int = LONGEST_ANSWER, tokens: int | None = None, raw: bool = False,
+              picture: bytes | None = None, json_answer: bool = False, seconds: float = BUILD_SECONDS) -> Result:
         """after: a note to put under the answer. longest: the most characters of answer kept (a deep report is longer).
-        tokens: the most the provider may write (the Builder's are long); raw: the text as it came (code), never tidied."""
+        tokens: the most the provider may write (the Builder's are long); raw: the text as it came (code), never tidied.
+        picture (Kairu's eyes, see()): a PNG of one window; it goes to Gemini only, never to another provider."""
         if self._at_cap():
             cap = int(self.settings.get("daily_cap") or 0)
             return Result(NOT_SENT, "L3", f"Not sent: you set a cap of {cap} cloud questions a day (brain.daily_cap), "
@@ -485,7 +519,11 @@ class Gateway:
                 continue
             if stored is None:
                 if pinned:
-                    skipped.append(f"{provider.label}: not set up")
+                    skipped.append(f"{provider.label}: not set up (`kairu provider add {name}`)" if picture is not None
+                                   else f"{provider.label}: not set up")
+                continue
+            if picture is not None and name != "gemini":
+                skipped.append(f"{provider.label}: a picture of your screen goes to Gemini only")
                 continue
             limit, now = self.store.limit(name), self.now()
             if limit and limit.until > now:
@@ -497,7 +535,7 @@ class Gateway:
                 if raw and name == "gemini":  # the Builder: Google's own address, several models (providers.gemini_build)
                     reply = gemini_build(stored[0], messages, models.get(name), self.transport,
                                          max_tokens=min(tokens or BUILD_TOKENS, BUILD_TOKEN_CAP.get(name, BUILD_TOKENS)),
-                                         timeout=BUILD_SECONDS, sleep=self.sleep)
+                                         timeout=seconds, sleep=self.sleep, picture=picture, json_answer=json_answer)
                 else:
                     reply = (chat(provider, stored[0], messages, stored[1], models.get(name), self.transport,
                                   max_tokens=min(tokens, BUILD_TOKEN_CAP.get(name, tokens)), timeout=BUILD_SECONDS) if tokens
@@ -538,7 +576,8 @@ class Gateway:
                 limit = self.store.limit(name)
                 if limit and limit.until <= self.now() + 0.5:
                     self.store.free_again(name)
-            return self._send(messages, names, after, started, pinned, waited=True, longest=longest, tokens=tokens, raw=raw)
+            return self._send(messages, names, after, started, pinned, waited=True, longest=longest, tokens=tokens, raw=raw,
+                              picture=picture, json_answer=json_answer, seconds=seconds)
         if not skipped:
             return Result(NOT_SENT, "L3", "Not sent: no free AI provider is set up yet. `kairu provider add groq` sets "
                                           "one up (BRAIN.md).")
