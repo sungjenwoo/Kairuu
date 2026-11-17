@@ -157,6 +157,18 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     "team.note": Executor("kairu.team.inbox:note", _takes(text=str, device=str), ("data_dir",)),
     "team.check": Executor("kairu.team.conduct:check", _takes(project=float, task=float), ("data_dir",)),
     "team.offer": Executor("kairu.team.conduct:offer", _takes(clone=str, words=str), ("data_dir",)),
+    # The Builder (BUILDER.md, ADR-050 proposed): the brain's settings, the work folder and the data folder come from Guardian's
+    # config.yaml. A draft is only kept; build.write and forge.save take the draft's number and the sha256 you were shown
+    "build.draft": Executor("kairu.build.make:draft", _takes(brief=str, kind=str, ask=str, source=str),
+                            ("data_dir", "brain", "work_folder")),
+    "build.write": Executor("kairu.build.make:write", _takes(job=str, draft=float, sha=str), ("data_dir", "work_folder"),
+                            single=True),
+    "build.test": Executor("kairu.build.make:test", _takes(job=str, folder=str), ("data_dir", "work_folder"), single=True),
+    "forge.draft": Executor("kairu.build.forge:draft", _takes(task=str, ask=str, source=str), ("data_dir", "brain")),
+    "forge.test": Executor("kairu.build.forge:test", _takes(job=str, recipe=float, sha=str), ("data_dir",), single=True),
+    "forge.save": Executor("kairu.build.forge:save", _takes(job=str, recipe=float, sha=str), ("data_dir",), single=True),
+    "forge.forget": Executor("kairu.build.forge:forget", _takes(job=str, name=str), ("data_dir",)),
+    "paths.draft": Executor("kairu.build.paths:draft", _takes(task=str, done=str, ask=str, source=str), ("data_dir", "brain")),
     # PC5 (BAR.md "Commands and installs"): a command as a list of words, no shell, in the work folder or Kairu's own folder
     "terminal.run": Executor("kairu.tasks.terminal:run", _takes(job=str, command=str, folder=str), ("data_dir", "work_folder")),
     "terminal.run_work": Executor("kairu.tasks.terminal:run_work", _takes(job=str, command=str, folder=str),

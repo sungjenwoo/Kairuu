@@ -30,6 +30,9 @@ brain:                  # Kairu's brain (BRAIN.md): the Model Gateway, free clou
   public_to_cloud: true # option A (29 Oct): a question with no personal data goes to a free provider that does not
                         # train on prompts, without asking; false: every cloud send waits for "yes" and your PIN
   providers: [groq, cloudflare, openrouter]  # tried in this order; one at its free limit is skipped
+  build_providers: [gemini, groq, openrouter]  # the Builder (BUILDER.md): Gemini thinks first for sites, apps, slides,
+                        # Forge and Five Paths, then Groq, then Gemma on OpenRouter; public briefs only. Leave it out to use
+                        # providers. Gemini's free tier may use what is sent to improve Google's products
   daily_cap: 0          # cloud questions a day, all providers together; 0: no cap (ADR-006)
   talk_history: true    # Kairu keeps your talks at the PC on this PC only, 30 days (MEMORY.md "Talk history"); false: none
   # models:             # only if a provider retires the model Kairu uses: the model to use instead

@@ -37,7 +37,10 @@ def test_your_words_are_kept_as_a_hash_wherever_they_are_details():
                                                                        "web.read_page", "web.ask", "web.ask_private",  # ASK.md
                                                                        "team.add", "team.split", "team.note",  # Clones (TEAM.md, ADR-048)
                                                                        "terminal.run", "terminal.run_work", "terminal.run_any",  # PC5
-                                                                       "apps.install", "apps.uninstall"}
+                                                                       "apps.install", "apps.uninstall",
+                                                                       "build.draft", "build.write", "build.test",  # the Builder
+                                                                       "forge.draft", "forge.test", "forge.save", "forge.forget",
+                                                                       "paths.draft"}
 
 
 def test_every_action_guardian_can_run_is_in_the_policy():

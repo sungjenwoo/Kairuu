@@ -40,6 +40,7 @@ from kairu.tasks import web
 from kairu.tasks.store import TaskStore
 
 STEP_SECONDS = 30
+BUILDER_SECONDS = {"build.test": 150, "forge.test": 180}  # the Builder's longer steps (BUILDER.md); the rest take STEP_SECONDS
 ANSWER_SECONDS = 150  # a question: the search, the reads and the AI, providers switching included
 POLL_SECONDS = 0.05
 CANT = "I can't do that yet."
@@ -338,6 +339,8 @@ class TaskCore:
         self.progress = progress
         self.plan_approver = plan_approver or (lambda decision, text: self.approver(decision))
         self.skills, self.refused = skill_list.check(skill_list.SKILLS, policy.load(cfg.policy_path).rules)
+        from kairu.build.conduct import Builder
+        self.builder = Builder(self)  # the Builder's orders (BUILDER.md): it holds no authority either
         self.working_in: tuple[str, float] | None = None  # (the app the last order worked in, when): only a name, never a right
         self.last_done = 0  # steps done by the last _run_steps
         self._noted_cut_off = False  # PC7: a cut-off plan is mentioned once per bar
@@ -360,8 +363,15 @@ class TaskCore:
         team = self._team(tidy(order))
         if team is not None:
             return team
+        built = self.builder.handle(tidy(order))  # the Builder (BUILDER.md): build, forge, five paths
+        if built is not None:
+            return built
         recent = self.working_in if self.working_in and time.monotonic() - self.working_in[1] < CONTINUE_SECONDS else None
         task = understand(order, self.skills, recent[0] if recent else None)
+        if not task.steps:  # a skill Forge learned (BUILDER.md): after every built-in skill, shown first like any plan
+            kept = self.builder.kept_skill(tidy(order))
+            if kept is not None:
+                return kept
         if task.steps:
             steps = numbered(task.steps, self.cfg.data_dir)
             if isinstance(steps, str):
@@ -375,7 +385,10 @@ class TaskCore:
             self._noted_cut_off = True
             answer = self._answer(task)
             return f"{answer} ({cut_off_note(waiting)})" if answer else cut_off_note(waiting)
-        return self._answer(task)
+        answer = self._answer(task)
+        if answer.startswith(CANT):
+            self.builder.remember_unknown(tidy(order))  # "forge it" (BUILDER.md) means this order
+        return answer
 
     def _answer(self, task: Task) -> str:
         if task.plan:
@@ -520,7 +533,8 @@ class TaskCore:
                 if granted is None:
                     return False, "Not done: you refused it."
         outcome = self._run(action, granted, ask_ai.STEP_SECONDS if step.action in ask_ai.ACTIONS
-                            else terminal.SECONDS.get(step.action, 0) + 15 if step.action in terminal.SECONDS else STEP_SECONDS)
+                            else terminal.SECONDS.get(step.action, 0) + 15 if step.action in terminal.SECONDS
+                            else BUILDER_SECONDS.get(step.action, STEP_SECONDS))
         reply = TaskStore(self.cfg.data_dir).take_reply(job) if outcome in ("finished", "refused", "failed") else None
         if step.action == "web.search" and reply and not reply.ok and reply.text.startswith(PERSONAL_SEARCH):
             return self._run_step(Step("web.search_private", step.details))  # the filter's word wins: it asks first
@@ -699,6 +713,8 @@ LABELS = {
     "web.ask": "ask an AI website in Kairu's browser", "web.ask_private": "ask an AI website (personal words)",
     "web.read_page": "read the page in the browser",
     "screen.numbers": "number what you can click", "hands.safe_list": "say which apps are safe",
+    "build.write": "make the build's files in a new folder", "build.test": "run the build's tests",
+    "forge.test": "try the new skill on a stand-in laptop", "forge.save": "keep the new skill", "forge.forget": "forget a skill",
 }
 
 

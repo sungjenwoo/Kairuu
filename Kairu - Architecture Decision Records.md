@@ -923,3 +923,40 @@ performance is high-risk (Annex III point 4); the safe version keeps a person de
   after plan. team.offer (Medium): the manager's own words, delivered with the next order; only that Clone's
   "[Kanswer] N yes|no" (link.send from that laptop) changes that offer, once. An answer never moves a task.
 - Unchanged: no Guardian rule loosened; a Clone's words still never reach another Clone, an AI or Guardian.
+
+
+## ADR-050 — The Builder: Builder powers, Forge and Five Paths (17 Nov 2026, proposed)
+
+**Why (the owner, 17 Nov 2026):** "start building the builder" — the three parts of the Buildathon progress bar: Builder
+powers (sites, apps, tests, slides), Forge (writes its own skills) and Five Paths (5 attempts, best wins), on Gemini
+(Buildathon form, 15 Nov; "The problem and how Kairu solves it", 17 Nov).
+
+**Proposed (BUILDER.md, kairu/build/):**
+- Eight new policy actions, none Critical: build.draft, forge.draft, forge.test and paths.draft (Low: the brain writes drafts,
+  or a recipe is tried on a stand-in laptop); build.write and forge.forget (Medium); build.test and forge.save (High: "yes"
+  and the PIN). All are `private`: briefs, tasks and file names stay out of the audit log (hashes only).
+- The brain only thinks: a draft is read strictly in kairu/build and kept in data/builder.db, on this PC only. Every step that
+  changes anything is a Guardian action decided by its own tier. A draft is made, tried or kept only with the sha256 of
+  exactly what you were shown.
+- Builder powers: a website, a web app, slides (HTML, CSS, JS in one new folder of the work folder) or a small Python program
+  with unittest tests. Nothing is ever overwritten; a page never reaches the network by itself (no remote script, style,
+  picture or frame, no fetch, XMLHttpRequest, WebSocket, beacon or eval); Python uses only safe standard modules and its own
+  files (no open, eval, exec, os, subprocess, socket). Running a build's tests is build.test, High, because it is code an AI
+  wrote, and only while its files are unchanged. Open point for the owner: PC5's "run the tests in X" (terminal.run_work,
+  Medium) is unchanged, so it still runs pytest in any work-folder folder at Medium.
+- Forge: a recipe is only Kairu's known skills (the plannable ones, never terminal.run), with up to 3 slots and 5 examples.
+  Guardian is asked about every step first (a refused or Critical step, or more than one High step, means no skill); five
+  dry runs then run the real skills' code against a stand-in laptop (kairu/tasks/pc.py StandIn) with its own work and data
+  folders, so this PC is never touched; only after 5 of 5 pass may forge.save keep it, with the PIN. A kept skill is a known
+  order after the built-in skills, and runs as a plan: shown first, "yes" (and the PIN for its one High step), Guardian
+  deciding each step, so a recipe can never raise a tier. A kept recipe changed by hand is never used. Sharing a skill with
+  the Clones (each laptop approving with its own PIN) is not built yet.
+- Five Paths: five plans (Fast, Careful, Simple, Creative, Thorough), each read as strictly as any plan; the rule checks drop a
+  plan with a refused or Critical step or more than one High step; a judge scores the rest against "done when" (or rules, if
+  the judge doesn't answer); you pick with "run path N", and only that plan runs, as a plan.
+- Gemini: brain.build_providers (new, optional) is who the Builder asks; the shipped config.yaml puts Gemini first, then Groq
+  and Gemma on OpenRouter. Public briefs only (the same privacy filter as brain.plan; a personal brief is not sent). Gemini's
+  free tier may use what is sent to improve Google's products. A Builder answer may be long (16,000 tokens at most, less for
+  Cloudflare and OpenRouter) and is never tidied, so code keeps its underscores.
+- The Builder's orders work at Main Kairu's own PC only (source "pc").
+- Unchanged: no Guardian rule loosened, no existing test removed or loosened; Critical stays blocked with no approval path.
