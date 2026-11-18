@@ -97,6 +97,11 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
                                                                        "voice_fast", "voice_only_mine", "voice_hearing",
                                                                        "voice_gemini_model", "voice_camera"),
                              single=True),
+    # Kairu Live (VOICE.md "Kairu Live", ADR-052 proposed): voice.live and voice.live_folder come from Guardian's config.yaml, never
+    # from a request; like voice.listen, it hears only for the session token of a mic you switched on in the bar
+    "live.talk": Executor("kairu.live.listener:main", _takes(session=str), ("data_dir", "voice_live", "voice_live_folder",
+                                                                          "voice_only_mine", "voice_camera"),
+                           single=True),
     "voice.speak": Executor("kairu.voice.speak:main", _takes(text=str), ("data_dir", "voice_voice", "voice_style", "voice_tts", "voice_kokoro"),
                             single=True),
     # Files, Kairu's own browser and plans (Sprint Day 4, BAR.md): work_folder and the browser profile come from Guardian's

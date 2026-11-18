@@ -46,6 +46,11 @@ actions:
     feature: voice
     private: true
     description: Turn your speech into text on this PC, with the small offline model; only after you switch the mic on in the Kairu bar
+  live.talk:
+    tier: Medium
+    feature: voice
+    private: true
+    description: Talk with Kairu Live (LiveKit), only after you switch the mic on in the Kairu bar with voice.live on in config.yaml; what you say goes to Deepgram, Google Gemini and ElevenLabs, and every order it hears goes to the task core and Guardian like a typed one
   voice.speak:
     tier: Low
     read_only: true

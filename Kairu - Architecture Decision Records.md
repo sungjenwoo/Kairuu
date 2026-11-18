@@ -989,3 +989,37 @@ Gemini: "it is better if we choose Gemini because of the hackathon" (the Google 
   free tier may keep what is sent and people at Google may read it: said on the card's wording in BAR.md and here.
 - Orders at Main Kairu's own PC only (source "pc").
 - Unchanged: no Guardian rule loosened, no existing test removed or loosened; Critical stays blocked with no approval path.
+
+## ADR-052 — Kairu Live in the bar: LiveKit hears, thinks and speaks; the bar, the task core and Guardian act (18 Nov 2026, proposed)
+
+**Why (the owner, 18 Nov 2026):** after choosing LiveKit for Kairu's voice and building "Kairu Live" (LiveKit Agents,
+Deepgram Flux, Gemini, ElevenLabs) as its own folder, and the screen agent (ADR-051): "the screen control ai agent and
+livekit voice part both are completed. now connect all this things to kairu bar. start building it."
+
+**Proposed (VOICE.md "Kairu Live", kairu/live/):**
+- One new policy action, live.talk (Medium, private, feature voice): Guardian starts kairu/live/listener.py when you switch
+  the mic on in the bar (or the workspace) with voice.live: true in config.yaml. Like voice.listen, it says hello on the
+  bar's voice link with the session token of the mic you switched on, and does nothing for any other; voice.listen_at_start
+  never starts it (only your click or Ctrl+Alt+V); an emergency stop ends it with everything it started.
+- The listener starts kairu/live/talk.py with the Python in voice.live_folder's .venv, giving it only the keys and settings it
+  uses from that folder's .env (never Kairu's own switches), with no console window. talk.py imports nothing of Kairu
+  (a test reads it): LiveKit Agents on this PC's mic and speaker, with WebRTC echo cancellation, no LiveKit room or server.
+- This changes one earlier rule, for voice.live only: what you say goes to Deepgram (the words), Google Gemini (the
+  thinking) and ElevenLabs (Kairu's voice, Deepgram Aura as backup). Off unless you switch it on; voice.live is Guardian's
+  setting, never a request's. Nothing is written to disk; Kairu Live's warnings stay in memory, only its last error line
+  (cut short) reaches the bar and guardian.log.
+- Kairu Live holds no authority. Every order it wants done goes back to the bar and to the same task core as a typed order,
+  one at a time; Guardian decides each step, High still waits for "yes" and the PIN typed in the bar's card, Critical stays
+  refused. A spoken yes or PIN is never an order. While the card is open, Kairu Live's mic sends silence, and its orders are
+  answered "not done" until you answer the card.
+- What Kairu Live's Gemini hears back is cut by kairu/live/relay.py: nothing for a finished task (it stays quiet; the pill
+  says "Done"), Kairu's own refusal line, a web answer from a free cloud AI (L3) or the weather, and what Kairu's eyes
+  said, each marked as data; anything else (memory lines, talk history, window titles, page or command text, lists) only
+  "It's shown in the Kairu bar."
+- "Kairu, stop" heard by Kairu Live is the emergency stop, done by the listener as voice.listen does it. The mic goes off
+  after 10 minutes with no talk. Kairu Live does not start while voice.only_my_voice or voice.camera is on (it can't check
+  either), and says so.
+- The pill and the bar show Kairu Live like the offline voice: blue while you or Kairu talk, red while an order is in hand,
+  "Done" after; your words in the bar's words line, Kairu's in its reply line.
+- Unchanged: no Guardian rule loosened, no existing test removed or loosened; Critical stays blocked with no approval path.
+

@@ -20,6 +20,14 @@ way (kairu/brain/tenmin.py): only to answer a question or to ask one, the answer
 follow-up question; a finished task stays quiet, a line in the bar. It speaks with voice.speak, only when you are not
 speaking; the mic is paused meanwhile, so Kairu never hears itself.
 
+With voice.live (VOICE.md "Kairu Live", ADR-052 proposed, the owner's GO of 18 Nov 2026), the same mic button and Ctrl+Alt+V
+start Kairu Live instead (the Guardian action live.talk, kairu/live/listener.py): LiveKit hears, Gemini thinks and
+ElevenLabs speaks, with no "Kairu" needed while the mic is on. Each order Kairu Live wants done comes here and goes to the
+same task core as a typed one, one at a time; Guardian decides each step, and High still waits for "yes" and the PIN typed
+in the bar's card (while the card is open, Kairu Live's mic sends silence). What Kairu Live hears back about each order is
+only what kairu/live/relay.py lets through. Ctrl+Alt+V switches Kairu Live off again. voice.listen_at_start never starts
+Kairu Live: it starts only by your own click or Ctrl+Alt+V.
+
 Nothing here decides or approves anything, and nothing here writes words or sound anywhere.
 """
 
@@ -54,6 +62,8 @@ REPLY_SECONDS = 8  # after Kairu asks a question aloud, with the mic on: it list
 SPOKEN_STEPS = ("web.ask", "web.ask_private", "web.read_page", "screen.read_text")  # their reply is an answer, so it is spoken
 # only a real answer, never a refusal ("Notepad shows: ..." is screen.read_text's, PC4)
 SAYS = re.compile(r"(?:Claude|ChatGPT|Gemini|Perplexity|This page) says: \S|[A-Z][\w .'-]{0,40} shows: \S")
+LIVE_ON = "Kairu Live is on: just talk. The mic button or Ctrl+Alt+{key} switches it off."
+LIVE_CARD_OPEN = "Not done: the Kairu bar has an approval card open. Answer it there first."
 MIC_ELSEWHERE = "The mic is on in another Kairu window (the bar or the workspace). Switch it off there first."
 QUESTION = re.compile(r"(?:what|who|whom|whose|when|where|why|how|which|is|are|was|were|am|can|could|would|will|should|shall|do|"
                       r"does|did|has|have|had|tell|search|find|look|explain|define|give|show|say|translate|calculate|check)\b")
@@ -71,6 +81,8 @@ class VoiceControl:
         self.paused = False
         self.talking = False
         self.working = False  # an order or an answer is in hand
+        self.live = bool(getattr(cfg, "voice_live", False))  # voice.live: Kairu Live hears, thinks and speaks (kairu/live/)
+        self._results: list[dict] = []  # Kairu Live: what it is told about its orders, on the next answer to its listener
         self._token: str | None = None
         self._run: int | None = None
         self._want_session = False
@@ -98,9 +110,11 @@ class VoiceControl:
             self.mic_off("Mic off.")
 
     def listen_key(self) -> None:
-        """Ctrl+Alt+V: start listening now, without "Kairu", switching the mic on if it is off."""
+        """Ctrl+Alt+V: start listening now, without "Kairu", switching the mic on if it is off. Kairu Live: on or off."""
         if self.state == "off":
             self._switch_on()
+        elif self.live:
+            self.mic_off("Mic off.")
         else:
             self._want_session = True
             self.ui.show()
@@ -109,6 +123,8 @@ class VoiceControl:
         """voice.listen_at_start (your setting in config.yaml): the bar calls this when it starts and when you unlock the
         PC. The mic listens for "Kairu"; no session opens by itself. Guardian may not be up yet: asked again for 2 minutes."""
         if not getattr(self.cfg, "voice_listen_at_start", False) or self._closed.is_set():
+            return
+        if self.live:  # Kairu Live sends what it hears to the cloud: it starts only by your own click or Ctrl+Alt+V
             return
         trying = threading.Thread(target=self._at_start, name="kairu-voice-at-start", daemon=True)
         self._threads = [thread for thread in self._threads if thread.is_alive()] + [trying]
@@ -163,9 +179,9 @@ class VoiceControl:
             self._failed("Safe Mode: the mic stays off until you resume with `kairu resume`.")
             return
         try:
-            run = self.client.run(Action("voice.listen", {"session": token}))
+            run = self.client.run(Action("live.talk" if self.live else "voice.listen", {"session": token}))
         except Refused as refusal:
-            self._failed(f"Mic off: Guardian refused voice.listen ({str(refusal).rstrip('.')}).")
+            self._failed(f"Mic off: Guardian refused {'live.talk' if self.live else 'voice.listen'} ({str(refusal).rstrip('.')}).")
             return
         self._run = run["run"]
         deadline = time.monotonic() + START_SECONDS
@@ -256,6 +272,12 @@ class VoiceControl:
                 line.last({"end": True})
                 return
             answer = {"paused": self.paused, "session": want, "end": False}
+            if self.live:  # Kairu Live: silence while the card is open, and what it is told about its orders
+                answer["paused"] = bool(self.ui.card_open())
+                with self._lock:
+                    results, self._results = self._results, []
+                if results:
+                    answer["results"] = results
             if reply:
                 answer["reply"] = reply  # only when Kairu has just asked: listen for the answer, without "Kairu"
             speaking = getattr(self, "_speaking", "") if self.paused and getattr(self.cfg, "voice_barge_in", False) else ""
@@ -275,7 +297,15 @@ class VoiceControl:
             with self._lock:
                 if self.state == "starting":
                     self.state = "on"
-            self.ui.say(f"Mic on. Say \"Kairu\", or press Ctrl+Alt+{self.cfg.voice_key}.")
+            self.ui.say(LIVE_ON.format(key=self.cfg.voice_key) if self.live
+                        else f"Mic on. Say \"Kairu\", or press Ctrl+Alt+{self.cfg.voice_key}.")
+        elif "said" in event and self.live:  # what Kairu Live said aloud: shown in the bar's line
+            self.ui.say(str(event["said"]))
+        elif "order" in event and self.live and type(event.get("live")) is int:
+            if self.ui.card_open():
+                self._told(event["live"], LIVE_CARD_OPEN, False)
+                return
+            self._orders.put(("live", (event["live"], str(event["order"]))))
         elif "problem" in event:
             self.ui.show()
             if event.get("soft"):
@@ -341,6 +371,8 @@ class VoiceControl:
                 elif kind == "say":
                     self.ui.say(text)
                     self.speak(text)
+                elif kind == "live":
+                    self._live_order(*text)
                 else:
                     self._order(text)
             except Exception as error:  # the bar and the mic keep working; what runs belongs to Guardian
@@ -368,6 +400,30 @@ class VoiceControl:
             self.speak(tenmin.spoken(reply.split("\n\n")[0], text))  # "ask Claude X and summarise it": the summary is said
         elif len(task.steps) == 1 and task.steps[0].action in SPOKEN_STEPS and SAYS.match(reply):
             self.speak(tenmin.spoken(reply, text))  # what the page answered is an answer, not a finished task: said, with who says it
+
+    def _live_order(self, order_id: int, text: str) -> None:
+        """Kairu Live's order: the same task core as a typed one (Guardian decides each step), the reply in the bar, and
+        only what kairu/live/relay.py lets through back to Kairu Live."""
+        from kairu.live import relay
+        if relay.approval_like(text):  # a yes or a PIN is never an order, and never an approval
+            self.ui.say(NO_VOICE_APPROVALS)
+            self._told(order_id, NO_VOICE_APPROVALS, False)
+            return
+        self.ui.say("…")
+        try:
+            reply = self.core.handle(text)
+        except Exception as error:  # the bar and the mic keep working; what runs belongs to Guardian
+            reply = f"Something went wrong with that order ({type(error).__name__})."
+        if self.state == "off":
+            return
+        self.ui.say(reply)
+        last = getattr(self.core, "last_answer", None)  # the bar's and the workspace's give a method, the task core a value
+        said, quiet = relay.told(text, reply, last() if callable(last) else last)
+        self._told(order_id, said, quiet)
+
+    def _told(self, order_id: int, text: str, quiet: bool) -> None:
+        with self._lock:
+            self._results.append({"id": order_id, "text": text, "quiet": quiet})
 
     def speak(self, line: str) -> None:
         """Say one short line with voice.speak, when you are not speaking. The mic is paused meanwhile."""

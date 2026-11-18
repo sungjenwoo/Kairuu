@@ -346,10 +346,12 @@ class TaskCore:
         self.agent = ScreenAgent(self)  # "take control and ..." (BAR.md "Kairu's eyes"): it holds no authority either
         self.working_in: tuple[str, float] | None = None  # (the app the last order worked in, when): only a name, never a right
         self.last_done = 0  # steps done by the last _run_steps
+        self.last_answer = None  # the brain's Answer, if the last order was a question (Kairu Live, kairu/live/relay.py)
         self._noted_cut_off = False  # PC7: a cut-off plan is mentioned once per bar
 
     def handle(self, order: str) -> str:
         """The one function for every way in: an order, and one short line back."""
+        self.last_answer = None
         try:
             state = self.client.status()
         except channel.ChannelError:
@@ -666,6 +668,7 @@ class TaskCore:
         answer = BrainStore(self.cfg.data_dir).take_answer(ask)
         if answer is None:
             return "I couldn't answer that; Guardian's log says why."
+        self.last_answer = answer
         if answer.status != "needs_approval":
             return answer.text
         if not answer.provider:
@@ -691,6 +694,7 @@ class TaskCore:
         if outcome != "finished":
             return _ended("Your question", outcome)
         sent = BrainStore(self.cfg.data_dir).take_answer(ask)
+        self.last_answer = sent
         return sent.text if sent else "I couldn't answer that; Guardian's log says why."
 
     # --- Guardian runs it -------------------------------------------------------------------------

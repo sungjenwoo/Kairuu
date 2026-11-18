@@ -45,6 +45,9 @@ in grey as Whisper hears them, this often, as Google does; when you stop, the wh
 voice.fast_orders (true/false, default false; your "it must work fast", 15 Nov 2026): the small Vosk model (voice.model) hears
 beside Whisper, so the live words come word by word and a quick order (open an app, volume, brightness, mute, what's open)
 starts 0.2 s after you stop speaking. `kairu voice setup` downloads it.
+voice.live (true/false, default false; the owner's GO of 18 Nov 2026, VOICE.md "Kairu Live", ADR-052 proposed): the mic button
+and Ctrl+Alt+V start Kairu Live (LiveKit: Deepgram hears, Gemini thinks, ElevenLabs speaks) instead of the offline voice;
+voice.live_folder is the Kairu Live folder, with its .venv (LiveKit installed) and its .env (the keys).
 voice.only_my_voice (true/false, default false): orders only in your own voice (`kairu voice enroll` first); "Kairu, stop"
 always works, from anyone. Needs the Vosk model and its speaker model (`kairu voice setup`).
 """
@@ -130,6 +133,8 @@ class Config:
     voice_camera: bool = False  # voice.camera: the camera checks your lips moved (VOICE.md "The camera check")
     voice_fast: bool = False  # voice.fast_orders
     voice_only_mine: bool = False  # voice.only_my_voice
+    voice_live: bool = False  # voice.live: Kairu Live (LiveKit) is the bar's voice (VOICE.md "Kairu Live", ADR-052 proposed)
+    voice_live_folder: str = ""  # voice.live_folder: the Kairu Live folder, with its .venv and .env
 
     @property
     def work_folder(self) -> Path:
@@ -229,12 +234,14 @@ def load(path: Path | None = None) -> Config:
 def _voice(path, section, bar_key: str) -> dict:
     section = section or {}
     if set(section) - {"enabled", "engine", "model", "key", "voice", "style", "tts", "kokoro_voice", "listen_at_start", "barge_in",
-                       "live_caption_every", "fast_orders", "only_my_voice", "hearing", "gemini_model", "camera"}:
+                       "live_caption_every", "fast_orders", "only_my_voice", "hearing", "gemini_model", "camera", "live",
+                       "live_folder"}:
         raise ConfigError(f"{path}: voice takes only enabled, engine, model, key, voice, style, tts, kokoro_voice, listen_at_start, "
-                          "barge_in, live_caption_every, fast_orders, only_my_voice, hearing, gemini_model and camera")
+                          "barge_in, live_caption_every, fast_orders, only_my_voice, hearing, gemini_model, camera, live and "
+                          "live_folder")
     switches = {}
     for name, field_name in (("listen_at_start", "listen_at_start"), ("barge_in", "barge_in"), ("fast_orders", "fast"),
-                             ("only_my_voice", "only_mine"), ("camera", "camera")):
+                             ("only_my_voice", "only_mine"), ("camera", "camera"), ("live", "live")):
         value = section.get(name, False)
         if not isinstance(value, bool):
             raise ConfigError(f"{path}: voice.{name} must be true or false")
@@ -272,7 +279,10 @@ def _voice(path, section, bar_key: str) -> dict:
     gemini_model = section.get("gemini_model", "")
     if not (isinstance(gemini_model, str) and re.fullmatch(r"(?:gemini-[a-z0-9.-]{1,60})?", gemini_model)):
         raise ConfigError(f"{path}: voice.gemini_model must be a Gemini model name such as gemini-flash-lite-latest")
-    return {"voice_model": model, "voice_engine": engine, "voice_key": key.upper(), "voice_voice": voice, "voice_style": style,
+    live_folder = section.get("live_folder", "")
+    if not isinstance(live_folder, str) or len(live_folder) > 260 or any(ord(c) < 32 for c in live_folder):
+        raise ConfigError(f"{path}: voice.live_folder must be the Kairu Live folder, such as C:\\Users\\you\\kairu-live")
+    return {"voice_live_folder": live_folder.strip(), "voice_model": model, "voice_engine": engine, "voice_key": key.upper(), "voice_voice": voice, "voice_style": style,
             "voice_tts": tts, "voice_kokoro": kokoro, "voice_live_every": float(live), "voice_hearing": hearing,
             "voice_gemini_model": gemini_model, **switches}
 

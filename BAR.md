@@ -34,6 +34,10 @@ line. Windows only (kairu/bar/pill.py: ctypes, no new package), drawn per-monito
 (at 125% everything is a quarter bigger); if Windows refuses to draw it, the bar carries on without it and
 `data/bar.log` says why. `tools\show_pill.py` shows it for 25 seconds without Guardian. After updating: `kairu bar quit`, then `kairu bar`.
 
+**Kairu Live (the owner's GO of 18 Nov 2026).** With `voice.live: true`, the bar's mic button and Ctrl+Alt+V start Kairu
+Live (LiveKit) instead of the offline voice: just talk, no "Kairu" needed. Its orders come to this bar and Guardian like typed
+ones, and the pill shows them. VOICE.md "Kairu Live" says how to switch it on.
+
 ## Start it
 
 ```

@@ -17,6 +17,7 @@ Shadows (Phase H, Shadow v0: a temporary helper on a friend's laptop that comes 
 Clones (Main Kairu splits a project across Kairus on teammates' laptops; each Clone's own Guardian decides every step): TEAM.md.
 The Builder (sites, apps, slides and tests; Forge writes its own skills; Five Paths, the best of five plans): BUILDER.md.
 Kairu's eyes, the screen agent ("take control and ...": see, think, act, see again, with Gemini): BAR.md "Kairu's eyes".
+Kairu Live in the bar (LiveKit hears, Gemini thinks, ElevenLabs speaks; the bar, the task core and Guardian act): VOICE.md "Kairu Live".
 
 ## The plan (locked 28 Oct 2026)
 
@@ -216,4 +217,14 @@ Kairu's eyes, the screen agent ("take control and ...": see, think, act, see aga
   installs or the safe list, and runs it through the task core's _run_step, so Guardian decides it and High still waits for
   "yes" and the PIN on the card. It stops at a stop, any refusal, a refused card, 3 misses, the same step thrice, 15 steps or
   10 minutes. Orders at Main Kairu's own PC only. Tests use the pretend PC and a stand-in Gemini (KAIRU_TEST_PROVIDERS).
+- Kairu Live (kairu/live/, VOICE.md "Kairu Live", ADR-052 proposed, the owner's GO of 18 Nov 2026): live.talk (Medium, private)
+  starts only for the session token of a mic you switched on in the bar, with voice.live: true (Guardian's setting, never a
+  request's), like voice.listen, and never by voice.listen_at_start; an emergency stop ends it with everything it started. kairu/live/talk.py imports nothing of
+  Kairu and holds no authority: it runs with the Python in voice.live_folder, gets only its own keys from that folder's .env,
+  and every order it wants is handed to the bar's task core and Guardian like a typed one, one at a time (High waits for
+  "yes" and the PIN typed in the card; a spoken yes or PIN is never an order; while the card is open its mic sends silence).
+  What you say goes to Deepgram, Gemini and ElevenLabs only with voice.live on; nothing is written to disk. What it hears
+  back about an order is only what kairu/live/relay.py lets through (never a memory line, talk history, window title, page or
+  command text). "Kairu, stop" is the emergency stop. It does not start with voice.only_my_voice or voice.camera on.
+  Its tests use a stand-in talking program, never LiveKit, a microphone or the network.
 - Run the checks before pushing: `python tools/check_guardian.py` (Windows: `py -3.12 tools\check_guardian.py`).
