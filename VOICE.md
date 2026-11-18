@@ -763,7 +763,7 @@ bar, the task core and Guardian, like a typed order, and the Ember Glow pill sho
 | You | What happens |
 | --- | --- |
 | Ctrl+Alt+V (or the Mic button) | Kairu Live starts in about 10 seconds and says "Hey Saitej, I'm listening." The bar says "Kairu Live is on" |
-| "open notepad", "set volume to 40" | Kairu says "Opening Notepad." at once; the pill turns red, then "Done · Notepad is open" |
+| "open notepad", "search lofi music on youtube", "set volume to 40" | The pill turns red ("Opening Notepad…"), then "Done · Notepad is open". Kairu stays quiet: a finished task is a line, not a speech |
 | "who is the prime minister of India?", "what's the latest news on ...?" | Kairu answers short, Tenmin's way. For live facts it asks Kairu's research (a Guardian action) first |
 | "take control and play lofi music on YouTube" | The bar's card asks for your typed `yes` (Kairu's eyes, BAR.md); then it sees, acts and sees again, and Kairu tells you how it went |
 | "what do you see on my screen?" | Kairu's eyes look once, and Kairu says it |
@@ -774,19 +774,6 @@ bar, the task core and Guardian, like a typed order, and the Ember Glow pill sho
 
 **The pill:** blue while you or Kairu are talking (your words in it), warm red while an order is in hand, "Done" after;
 hidden when nobody is talking. In the open bar, your words are in the words line and Kairu's in the reply line.
-
-**Fast (the owner, 18 Nov 2026: "open very quickly and speak quickly").** A short order (open or close an app, volume,
-brightness, mute) skips Gemini: it goes straight to the bar, and Kairu says "Opening Notepad." at once while Guardian decides
-it; only a refusal is said after. Money, password, security and terminal apps, and anything with "and", "then", "search" or
-"type", always go the long way. After you stop speaking, Kairu waits at most 1.2 seconds to be sure you've finished. A
-finished task that went through Gemini gets a quick "Done."
-
-**If Kairu says it couldn't think,** run this in the Kairu Live folder; it asks each Gemini model once, with and without
-Kairu's tools, exactly as Kairu Live does, and prints what Gemini said or why it refused (nothing runs):
-```
-cd C:\Users\saitej\kairu-live\kairu-live
-.\.venv\Scripts\python.exe -I C:\Users\saitej\Kairu-guardian\kairu\live\talk.py --check
-```
 
 ### Switch it on (once, about 5 minutes)
 
@@ -838,7 +825,7 @@ ElevenLabs refuses Sia on the free plan, Kairu uses Sarah and says so once, as K
 ### The Kairu Live test (you, about 10 minutes, on your own laptop)
 
 1. Ctrl+Alt+V. Within about 15 seconds: "Hey Saitej, I'm listening." The bar says "Kairu Live is on".
-2. Say "open notepad". Kairu says "Opening Notepad." at once; the pill turns red, then "Done · Notepad is open".
+2. Say "open notepad". The pill turns red, then "Done · Notepad is open"; Kairu says nothing.
 3. Say "who is the prime minister of India?" Kairu answers in a sentence and asks one short question back.
 4. Say "take control and search lofi music on YouTube". Type `yes` in the bar's card. Chrome goes to YouTube and searches;
    Kairu tells you it's done.

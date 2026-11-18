@@ -126,16 +126,6 @@ def test_the_main_and_the_backup_models_reasons_are_both_told_then_forgotten():
     assert last.llm == [] and last.why("timed out") == "Gemini took too long (check the Wi-Fi)"
 
 
-@pytest.mark.parametrize("said, quick", [
-    ("Open notepad.", ("Open notepad", "Opening Notepad.")), ("Hey Kairu, open notepad", ("open notepad", "Opening Notepad.")),
-    ("please open Google Chrome", ("open Google Chrome", "Opening Google Chrome.")), ("close notepad", ("close notepad", "Closing Notepad.")),
-    ("Set the volume to 40 percent", ("Set the volume to 40 percent", "Volume 40.")), ("mute", ("mute", "Muted.")),
-    ("open notepad and type hello", None), ("open youtube and search lofi", None), ("open my bank", None),
-    ("open keepass", None), ("open powershell", None), ("who is the PM of India?", None), ("Okay.", None), ("yes", None)])
-def test_the_fast_lane_takes_only_short_orders_and_never_money_password_or_terminal_apps(said, quick):
-    assert load_talk().quick_order(said) == quick
-
-
 # --- the listener's side: the talking program's lines, the folder, "Kairu, stop" -----------------------------------------
 
 def test_lines_from_the_talking_program_are_read_strictly():
