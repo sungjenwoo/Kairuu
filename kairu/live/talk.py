@@ -43,6 +43,7 @@ SAMPLE_RATE, FRAME = 24000, 240  # 10 ms frames, as LiveKit's own console uses
 ORDER_SECONDS = 240  # a card waits up to 110 s for you, then the order runs
 CONTROL_SECONDS = 660  # "take control": at most 10 minutes, and a card first
 TEST_SILENCE = "KAIRU_LIVE_TEST_SILENCE"
+EOT_TIMEOUT_MS = 1200  # after you stop speaking, Flux waits at most this long when it isn't sure you've finished
 SIA, SARAH = "oO7sLA3dWfQXsKeSAjpA", "EXAVITQu4vr4xnSDxMaL"  # the owner's choice; ElevenLabs' free voice
 
 INSTRUCTIONS = """You are Kairu, {owner}'s own AI assistant, living on {owner}'s Windows laptop. You talk out loud, so:
@@ -301,13 +302,45 @@ def build_llm():
     from livekit.plugins import google
     names = [os.getenv("GEMINI_MODEL", "").strip() or "gemini-3.5-flash-lite",
              os.getenv("GEMINI_FALLBACK_MODEL", "").strip() or "gemini-flash-lite-latest"]  # 2.5-flash: 404 since Nov 2026
-    brains = [google.LLM(model=name, temperature=0.6) for name in dict.fromkeys(names)]
+    key = os.getenv("GOOGLE_API_KEY", "").strip()
+    brains = [google.LLM(model=name, api_key=key, vertexai=False) for name in dict.fromkeys(names)]  # the Gemini API, never Vertex
     return brains[0] if len(brains) == 1 else llm.FallbackAdapter(brains)
 
 
 # --- Kairu ---------------------------------------------------------------------------------------------------------------
 
+QUICK_LEADING = re.compile(r"^(?:(?:hey|hi|ok|okay)[ ,]+)?(?:kairu[ ,!.]+)?(?:please[ ,]+|can you[ ,]+|could you[ ,]+)?", re.I)
+QUICK_APP = r"(?P<app>[a-z0-9][a-z0-9.+#' -]{0,28}[a-z0-9+#])"
+QUICK = (
+    (re.compile(rf"(?:open|launch|start) (?:up )?{QUICK_APP}", re.I), "Opening {app}."),
+    (re.compile(rf"(?:close|quit) {QUICK_APP}", re.I), "Closing {app}."),
+    (re.compile(r"(?:set |turn |change )?(?:the )?(?P<what>volume|sound|brightness) (?:to |at |up to |down to )?(?P<level>\d{1,3})"
+                r"(?: ?(?:percent|%))?", re.I), "{What} {level}."),
+    (re.compile(r"(?P<what>mute|unmute)(?: the)?(?: volume| sound)?", re.I), "{What}d."),
+)
+NOT_QUICK = re.compile(r"\b(?:and|then|after|also|search|type|write|send|delete|remove|on youtube|in chrome|the workspace|"
+                       r"bank\w*|pay\w*|upi|wallet|password\w*|keepass|bitwarden|security|defender|terminal|powershell|cmd)\b|"
+                       r"[,;]", re.I)  # those go the long way, so Kairu never says "Opening ..." for one Guardian refuses
+
+
+def quick_order(said: str):
+    """(the order, what Kairu says at once) for a short order to run without thinking first, or None."""
+    text = QUICK_LEADING.sub("", " ".join(said.split())).strip(" .!?")
+    if not text or len(text) > 48 or NOT_QUICK.search(text):
+        return None
+    for pattern, spoken in QUICK:
+        found = pattern.fullmatch(text)
+        if found:
+            parts = found.groupdict()
+            app = " ".join(word[:1].upper() + word[1:] for word in (parts.get("app") or "").split())
+            what = (parts.get("what") or "").lower().replace("sound", "volume")
+            line = spoken.format(app=app, What=what[:1].upper() + what[1:], level=parts.get("level") or "")
+            return text, line.replace("Unmuted", "Sound on").replace("Muted", "Muted")
+    return None
+
+
 def make_agent(bridge: Bridge, owner: str):
+    holder: dict = {}
     from livekit.agents import Agent, RunContext, function_tool
     from livekit.agents.llm import StopResponse
 
@@ -319,12 +352,43 @@ def make_agent(bridge: Bridge, owner: str):
         except asyncio.TimeoutError:
             return "Still running; the Kairu bar shows how it goes."
         if message["quiet"] and quiet_allowed:
+            say_now("Done.")
             raise StopResponse()
         return message["result"] or "Done."
+
+    def say_now(line: str) -> None:
+        agent = holder.get("agent")
+        if agent is not None and line:
+            try:
+                agent.session.say(line, add_to_chat_ctx=False)
+            except RuntimeError:
+                pass  # no voice to say it with (a test, or the session ending)
+
+    async def quick(order: str) -> None:
+        """A quick order straight to the bar (no thinking first); only a refusal or a problem is said after."""
+        answer = bridge.order(order)
+        try:
+            message = await asyncio.wait_for(answer, ORDER_SECONDS)
+        except asyncio.TimeoutError:
+            return
+        if not message["quiet"] and message["result"]:
+            say_now(message["result"][:300])
 
     class Kairu(Agent):
         def __init__(self):
             super().__init__(instructions=INSTRUCTIONS.format(owner=owner or "the owner"))
+
+        async def on_user_turn_completed(self, turn_ctx, new_message) -> None:
+            """Fast lane (the owner, 18 Nov 2026: "open very quickly and speak quickly"): a short order such as "open
+            notepad" or "volume 40" goes to the bar at once, and Kairu says "Opening Notepad." while it runs. The bar
+            and Guardian decide it like any other order; everything else goes to Gemini."""
+            found = quick_order(getattr(new_message, "text_content", "") or "")
+            if found is None:
+                return
+            order, spoken = found
+            say_now(spoken)
+            asyncio.ensure_future(quick(order))
+            raise StopResponse()
 
         @function_tool
         async def do_on_pc(self, context: RunContext, order: str) -> str:
@@ -371,7 +435,8 @@ def make_agent(bridge: Bridge, owner: str):
             """
             return await ask_the_bar(f"remember that {fact}", ORDER_SECONDS)
 
-    return Kairu()
+    holder["agent"] = Kairu()
+    return holder["agent"]
 
 
 async def talk() -> int:
@@ -390,13 +455,14 @@ async def _talk() -> int:
     threading.Thread(target=bridge.read_input, name="kairu-live-input", daemon=True).start()
     session = AgentSession(
         vad=inference.VAD(),
-        stt=deepgram.STTv2(model="flux-general-en", keyterm=["Kairu"]),
+        stt=deepgram.STTv2(model="flux-general-en", keyterm=["Kairu"], eot_timeout_ms=EOT_TIMEOUT_MS),
         llm=build_llm(),
         tts=build_tts(),
-        turn_handling={"turn_detection": "stt", "preemptive_generation": {"enabled": False}},  # saves Gemini's free requests
+        turn_handling={"turn_detection": "stt", "preemptive_generation": {"enabled": False},  # saves Gemini's free requests
+                       "endpointing": {"min_delay": 0.1, "max_delay": 1.0}},
         conn_options=SessionConnectOptions(  # Wi-Fi and DNS drops: keep trying instead of ending
             stt_conn_options=APIConnectOptions(max_retry=10, retry_interval=2.0, timeout=15.0, liveness_timeout=20.0),
-            llm_conn_options=APIConnectOptions(max_retry=4, retry_interval=2.0, timeout=20.0),
+            llm_conn_options=APIConnectOptions(max_retry=1, retry_interval=0.5, timeout=15.0),  # the backup model, not waits
             tts_conn_options=APIConnectOptions(max_retry=5, retry_interval=2.0, timeout=15.0),
             max_unrecoverable_errors=30),
     )
@@ -456,9 +522,64 @@ async def _talk() -> int:
     return 0 if bridge.ended.is_set() else 1
 
 
+def _load_env_here() -> None:
+    """For --check, run by you in the Kairu Live folder: its .env's lines, unless already set."""
+    place = os.path.join(os.getcwd(), ".env")
+    if not os.path.isfile(place):
+        return
+    with open(place, encoding="utf-8-sig", errors="replace") as env:
+        for raw in env:
+            name, sep, value = raw.strip().partition("=")
+            if sep and name and not name.startswith("#"):
+                value = value.split(" #", 1)[0].strip().strip("\"'")
+                os.environ.setdefault(name.strip(), value)
+    if os.environ.get("GEMINI_API_KEY") and not os.environ.get("GOOGLE_API_KEY"):
+        os.environ["GOOGLE_API_KEY"] = os.environ["GEMINI_API_KEY"]
+
+
+async def check() -> int:
+    """`python -I talk.py --check` in the Kairu Live folder: asks each Gemini model once, with and without Kairu's tools,
+    exactly as Kairu Live does, and prints what Gemini said or why it refused. Nothing runs; no order is sent."""
+    from livekit.agents import APIConnectOptions, llm, utils
+    from livekit.plugins import google
+    _load_env_here()
+    key = os.getenv("GOOGLE_API_KEY", "").strip()
+    names = [os.getenv("GEMINI_MODEL", "").strip() or "gemini-3.5-flash-lite",
+             os.getenv("GEMINI_FALLBACK_MODEL", "").strip() or "gemini-flash-lite-latest"]
+    print(f"key: {'set' if key else 'MISSING (GOOGLE_API_KEY in .env)'}; models: {', '.join(dict.fromkeys(names))}")
+    worked = 0
+    async with utils.http_context.open():
+        agent = make_agent(Bridge(asyncio.get_running_loop()), "")
+        for name in dict.fromkeys(names):
+            for with_tools in (True, False):
+                brain = google.LLM(model=name, api_key=key, vertexai=False)
+                talk = llm.ChatContext.empty()
+                talk.add_message(role="system", content=agent.instructions)
+                talk.add_message(role="user", content="open notepad")
+                label = f"{name} {'with' if with_tools else 'without'} Kairu's tools"
+                try:
+                    said, calls = "", []
+                    async with brain.chat(chat_ctx=talk, tools=agent.tools if with_tools else [],
+                                          conn_options=APIConnectOptions(max_retry=0, timeout=20.0)) as stream:
+                        async for chunk in stream:
+                            if chunk.delta:
+                                said += chunk.delta.content or ""
+                                calls += [f"{call.name}({call.arguments})" for call in chunk.delta.tool_calls or []]
+                    print(f"OK      {label}: {', '.join(calls) or said.strip()[:120]}")
+                    worked += 1
+                except Exception as error:
+                    detail = KEY_LIKE.sub("…", " ".join(str(error).split()))[:400]
+                    print(f"FAILED  {label}: {type(error).__name__}: {detail}")
+                finally:
+                    await brain.aclose()
+    return 0 if worked else 1
+
+
 def main() -> int:
     logging.basicConfig(level=logging.WARNING, stream=sys.stderr, format="%(levelname)s %(name)s: %(message)s")
     logging.getLogger().addHandler(LAST)
+    if sys.argv[1:] == ["--check"]:
+        return asyncio.run(check())
     try:
         return asyncio.run(talk())
     except KeyboardInterrupt:

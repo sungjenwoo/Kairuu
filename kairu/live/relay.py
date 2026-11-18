@@ -2,8 +2,8 @@
 
 The bar shows every reply in full, as for a typed order. Kairu Live's Gemini hears back only:
 
-- nothing at all ("quiet"), for a finished task with a short reply: the pill shows "Done", and Kairu says nothing more
-  (Tenmin: a finished task stays quiet). Most orders end this way, so nothing of the PC goes back.
+- nothing at all ("quiet"), for a finished task with a short reply: the pill shows "Done", and Kairu says only a quick
+  "Done." (the owner, 18 Nov 2026: "speak quickly"). Most orders end this way, so nothing of the PC goes back.
 - Kairu's own refusal or trouble line ("Guardian refused ...", "Not done ...", "Safe Mode ..."), so it can tell you.
 - an answer the brain got from the web and a free cloud AI (level L3), or the weather (Open-Meteo): it left the PC already,
   and it comes back marked as data, never instructions.
