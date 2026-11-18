@@ -762,7 +762,7 @@ bar, the task core and Guardian, like a typed order, and the Ember Glow pill sho
 
 | You | What happens |
 | --- | --- |
-| Ctrl+Alt+V (or the Mic button) | Kairu Live starts in about 10 seconds and says "Hey Saitej, I'm listening." The bar says "Kairu Live is on" |
+| Ctrl+Alt+V (or the Mic button) | Kairu Live starts in about 10 seconds and says "Hey Saitej! Kairu here. What shall we do?" The bar says "Kairu Live is on" |
 | "open notepad", "search lofi music on youtube", "set volume to 40" | The pill turns red ("Opening Notepad…"), then "Done · Notepad is open". Kairu stays quiet: a finished task is a line, not a speech |
 | "who is the prime minister of India?", "what's the latest news on ...?" | Kairu answers short, Tenmin's way. For live facts it asks Kairu's research (a Guardian action) first |
 | "take control and play lofi music on YouTube" | The bar's card asks for your typed `yes` (Kairu's eyes, BAR.md); then it sees, acts and sees again, and Kairu tells you how it went |
@@ -797,6 +797,29 @@ Kairu Live reads only these lines of its `.env`: `DEEPGRAM_API_KEY`, `GOOGLE_API
 `DEEPGRAM_VOICE` and `MASTER_NAME`. Deepgram and Gemini are needed; without ElevenLabs, Deepgram's Aura voice speaks. If
 ElevenLabs refuses Sia on the free plan, Kairu uses Sarah and says so once, as Kairu Live did.
 
+### It talks like your phone Kairu (18 Nov 2026)
+
+"Make talk.py use exactly the attached agent.py's settings." kairu/live/talk.py talks exactly as your own Kairu Live
+`agent.py` does on the phone; only what it does on the PC is the bar's:
+
+- **Ears and turns:** Silero VAD; Deepgram Flux (`flux-general-en`) with the key terms "Kairu" and your name, deciding when
+  your turn ends; LiveKit's own endpointing and interruption defaults (no extra limit: it waits for your whole sentence).
+- **Brain:** `GEMINI_MODEL`, then `GEMINI_FALLBACK_MODEL`, each with Gemini's own defaults (no temperature), and each given
+  **20 seconds** to answer (`attempt_timeout=20`), as on the phone. Preemptive replies off.
+- **Voice:** ElevenLabs `ELEVEN_VOICE_ID` (Sia) if a 2-letter test answers 200, else `ELEVEN_FALLBACK_VOICE_ID` (Sarah);
+  Deepgram Aura as the backup voice.
+- **Retries:** the same connection options (STT 10 retries and a 20 s liveness limit, LLM 4, TTS 5, 30 errors before it
+  gives up); up to 6 tool steps in one turn; emoji and markdown never spoken.
+- **Words:** the phone's instructions and greeting, with the bar's tools and the bar's Guardian rules. No memory line is
+  put in them (memory stays on the PC).
+
+**Why Gemini failed in the bar ("all LLMs failed", and slow replies):** talk.py's fallback used LiveKit's own limit of
+5 seconds for each model, which is also the HTTP timeout of each Gemini request. An answer that took longer (Gemini thinks
+first, and gets the instructions and five tools) was dropped, the backup was dropped the same way, and the session tried
+again up to 4 more times: about a minute, then "all LLMs failed". The phone gives each model 20 seconds. Tested with
+LiveKit 1.8.12 and a stand-in Gemini that takes 6 seconds: before, 5 tries and "all LLMs failed"; now one call, answered in
+6 seconds.
+
 ### What leaves the PC, and what never does
 
 - With `voice.live` on, what you say goes to **Deepgram** (to hear the words), **Google Gemini** (to think) and
@@ -824,7 +847,7 @@ ElevenLabs refuses Sia on the free plan, Kairu uses Sarah and says so once, as K
 
 ### The Kairu Live test (you, about 10 minutes, on your own laptop)
 
-1. Ctrl+Alt+V. Within about 15 seconds: "Hey Saitej, I'm listening." The bar says "Kairu Live is on".
+1. Ctrl+Alt+V. Within about 15 seconds: "Hey Saitej! Kairu here. What shall we do?" The bar says "Kairu Live is on".
 2. Say "open notepad". The pill turns red, then "Done · Notepad is open"; Kairu says nothing.
 3. Say "who is the prime minister of India?" Kairu answers in a sentence and asks one short question back.
 4. Say "take control and search lofi music on YouTube". Type `yes` in the bar's card. Chrome goes to YouTube and searches;

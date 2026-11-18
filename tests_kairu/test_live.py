@@ -126,6 +126,83 @@ def test_the_main_and_the_backup_models_reasons_are_both_told_then_forgotten():
     assert last.llm == [] and last.why("timed out") == "Gemini took too long (check the Wi-Fi)"
 
 
+# --- talking like the owner's phone Kairu (agent.py): the owner, 18 Nov 2026 ---------------------------------------------
+
+def _stand_in_livekit(monkeypatch, made: list):
+    """Stand-in livekit.agents.llm and livekit.plugins.google, so build_llm can be looked at without LiveKit."""
+    from types import ModuleType
+
+    class Brain:
+        def __init__(self, **options):
+            made.append(("brain", options))
+
+    class FallbackAdapter:
+        def __init__(self, brains, **options):
+            made.append(("fallback", len(brains), options))
+
+    livekit, agents, plugins = ModuleType("livekit"), ModuleType("livekit.agents"), ModuleType("livekit.plugins")
+    llm_module, google = ModuleType("livekit.agents.llm"), ModuleType("livekit.plugins.google")
+    llm_module.FallbackAdapter, google.LLM = FallbackAdapter, Brain
+    agents.llm, plugins.google, livekit.agents, livekit.plugins = llm_module, google, agents, plugins
+    for name, module in (("livekit", livekit), ("livekit.agents", agents), ("livekit.agents.llm", llm_module),
+                         ("livekit.plugins", plugins), ("livekit.plugins.google", google)):
+        monkeypatch.setitem(sys.modules, name, module)
+
+
+def test_each_gemini_model_gets_20_seconds_and_gemini_s_own_defaults_as_on_the_phone(monkeypatch):
+    """LiveKit's own 5 s for each model failed every thinking answer ("all LLMs failed", and slow): agent.py gives 20 s."""
+    made = []
+    _stand_in_livekit(monkeypatch, made)
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    monkeypatch.setenv("GEMINI_FALLBACK_MODEL", "gemini-flash-lite-latest")
+    talk = load_talk()
+    talk.build_llm()
+    assert made == [("brain", {"model": "gemini-3.5-flash-lite"}), ("brain", {"model": "gemini-flash-lite-latest"}),
+                    ("fallback", 2, {"attempt_timeout": 20.0})]
+    made.clear()
+    monkeypatch.setenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")  # the same model twice: no fallback
+    talk.build_llm()
+    assert made == [("brain", {"model": "gemini-3.5-flash-lite"})]
+
+
+def test_the_session_is_set_up_exactly_as_the_phone_agent():
+    source = TALK.read_text(encoding="utf-8")
+    session = source[source.index("session = AgentSession("):source.index("closed = asyncio.Event()")]
+    session = "\n".join(line.split("  #")[0] for line in session.splitlines())  # the code only, not its comments
+    for setting in ('deepgram.STTv2(model="flux-general-en", keyterm=["Kairu", owner])', 'turn_detection="stt"',
+                    'preemptive_generation={"enabled": False}', "max_tool_steps=6",
+                    'tts_text_transforms=["filter_emoji", "filter_markdown"]', "vad=inference.VAD()",
+                    "max_retry=10, retry_interval=2.0, timeout=15.0, liveness_timeout=20.0",
+                    "max_retry=4, retry_interval=2.0, timeout=20.0", "max_retry=5, retry_interval=2.0, timeout=15.0",
+                    "max_unrecoverable_errors=30"):
+        assert setting in session, setting
+    for not_on_the_phone in ("endpointing", "interruption", "temperature", "min_delay", "max_delay"):
+        assert not_on_the_phone not in session, not_on_the_phone  # LiveKit's own defaults, as on the phone
+
+
+def test_the_voice_is_checked_as_the_phone_does_anything_but_200_means_the_backup_voice(monkeypatch):
+    talk = load_talk()
+
+    def no_answer(*args, **kwargs):
+        raise OSError("no network")
+    monkeypatch.setattr(talk.urllib.request, "urlopen", no_answer)
+    assert talk.voice_works("key", talk.SIA, "eleven_flash_v2_5") is False
+
+
+def test_kairu_talks_in_the_phone_s_words_and_greets_as_the_phone_does():
+    import datetime
+    talk = load_talk()
+    text = talk.instructions("Saitej", clock=lambda: datetime.datetime(2026, 11, 18, 20, 30))
+    assert text.startswith("You are Kairu, Saitej's personal AI assistant.")
+    assert "Give the answer first, usually in one or two sentences." in text
+    assert "After answering you MAY add one short follow-up question. Don't lead the conversation; wait for Saitej." in text
+    assert 'Before a tool that takes a few seconds, say one short line first, like "On it!"' in text
+    assert "Today is Wednesday, 18 November 2026. The time when this chat started was 08:30 PM." in text
+    assert "{" not in text and "remember" in text and "Things Saitej asked you to remember" not in text  # no memory line
+    assert talk.GREETING.format(owner="Saitej") == "Hey Saitej! Kairu here. What shall we do?"
+    assert talk.OWNER == "Saitej"
+
+
 # --- the listener's side: the talking program's lines, the folder, "Kairu, stop" -----------------------------------------
 
 def test_lines_from_the_talking_program_are_read_strictly():
