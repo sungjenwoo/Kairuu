@@ -300,7 +300,7 @@ def build_llm():
     from livekit.agents import llm
     from livekit.plugins import google
     names = [os.getenv("GEMINI_MODEL", "").strip() or "gemini-3.5-flash-lite",
-             os.getenv("GEMINI_FALLBACK_MODEL", "").strip() or "gemini-2.5-flash"]
+             os.getenv("GEMINI_FALLBACK_MODEL", "").strip() or "gemini-flash-lite-latest"]  # 2.5-flash: 404 since Nov 2026
     brains = [google.LLM(model=name, temperature=0.6) for name in dict.fromkeys(names)]
     return brains[0] if len(brains) == 1 else llm.FallbackAdapter(brains)
 
