@@ -1004,8 +1004,10 @@ livekit voice part both are completed. now connect all this things to kairu bar.
 - The listener starts kairu/live/talk.py with the Python in voice.live_folder's .venv, giving it only the keys and settings it
   uses from that folder's .env (never Kairu's own switches), with no console window. talk.py imports nothing of Kairu
   (a test reads it): LiveKit Agents on this PC's mic and speaker, with WebRTC echo cancellation, no LiveKit room or server.
-- This changes one earlier rule, for voice.live only: what you say goes to Deepgram (the words), Google Gemini (the
-  thinking) and ElevenLabs (Kairu's voice, Deepgram Aura as backup). Off unless you switch it on; voice.live is Guardian's
+- This changes one earlier rule, for voice.live only: what you say goes to Deepgram (the words), Groq (the thinking:
+  gpt-oss-120b, then gpt-oss-20b; the owner's GO of 19 Nov 2026, because Gemini's free 10 requests a minute kept running
+  out), Google Gemini (only if Groq can't) and ElevenLabs (Kairu's voice, Deepgram Aura as backup). Kairu's eyes still use
+  Gemini, in the bar, as ADR-051 says. Free tiers only, no card. Off unless you switch it on; voice.live is Guardian's
   setting, never a request's. Nothing is written to disk; Kairu Live's warnings stay in memory, only its last error line
   (cut short) reaches the bar and guardian.log.
 - Kairu Live holds no authority. Every order it wants done goes back to the bar and to the same task core as a typed order,

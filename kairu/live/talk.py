@@ -1,14 +1,16 @@
 """Kairu Live's talking program (VOICE.md "Kairu Live", ADR-052 proposed, the owner's GO of 18 Nov 2026).
 
 LiveKit Agents on this PC's own microphone and speaker, with no LiveKit room and no LiveKit server: Silero hears when you
-speak (on this PC), Deepgram Flux turns it into words, Gemini thinks, ElevenLabs speaks (Deepgram Aura if it can't). The mic
+speak (on this PC), Deepgram Flux turns it into words, Groq thinks (Gemini if Groq can't), ElevenLabs speaks (Deepgram Aura if it can't). The mic
 and speaker go through WebRTC's echo cancellation, so Kairu doesn't hear itself.
 
 How it talks is copied from the owner's own Kairu Live agent.py, the one that is quick on the phone (the owner, 18 Nov 2026:
 "make talk.py use exactly the attached agent.py's settings"): the same ears and turn-taking (Flux decides the end of your
 turn, LiveKit's own endpointing and interruption defaults), the same Gemini setup and fallback (20 s for each model), the
 same voice, retries and connection options, and its instructions and style. Only what it does on the PC differs: that is
-always the bar's.
+always the bar's. One change since (the owner's GO of 19 Nov 2026): the thinking is Groq first (gpt-oss-120b, then
+gpt-oss-20b, each with its own free limit of 30 a minute), and Gemini only if Groq can't; Gemini's free 10 a minute kept
+running out on the laptop. Kairu's eyes still use Gemini, in the bar.
 
 It holds no authority and imports nothing of Kairu: kairu/live/listener.py, the Guardian action live.talk, starts it with
 `python -I talk.py` and talks with it in JSON lines (its standard input and output). Everything it wants done on the PC is
@@ -52,7 +54,8 @@ CONTROL_SECONDS = 660  # "take control": at most 10 minutes, and a card first
 TEST_SILENCE = "KAIRU_LIVE_TEST_SILENCE"
 SIA, SARAH = "oO7sLA3dWfQXsKeSAjpA", "EXAVITQu4vr4xnSDxMaL"  # the owner's choice; ElevenLabs' free voice
 OWNER = "Saitej"  # agent.py's MASTER_NAME when .env has none
-ATTEMPT_SECONDS = 20.0  # agent.py: each Gemini model has 20 s (LiveKit's own default, 5 s, fails a thinking answer)
+ATTEMPT_SECONDS = 20.0  # agent.py: each model has 20 s (LiveKit's own default, 5 s, fails a thinking answer)
+GROQ_MODELS = ("openai/gpt-oss-120b", "openai/gpt-oss-20b")  # Groq's free tier: 30 a minute and 1,000 a day, each
 GREETING = "Hey {owner}! Kairu here. What shall we do?"  # agent.py's own greeting
 
 INSTRUCTIONS = """You are Kairu, {owner}'s personal AI assistant. Call them "{owner}" now and then (never "master" out loud).
@@ -258,6 +261,8 @@ class LastWarning(logging.Handler):
         except Exception:
             return
         if record.name.startswith("livekit") and ("switching to next LLM" in text or "failed to generate LLM" in text):
+            if record.exc_info and record.exc_info[1] is not None:
+                text += f" | {record.exc_info[1]!r}"  # Gemini's or Groq's own reason (status code and message)
             self.llm = (self.llm + [text])[-6:]
 
     def why(self, fallback: str) -> str:
@@ -265,7 +270,8 @@ class LastWarning(logging.Handler):
         lines, self.llm = self.llm, []
         if not lines:
             return reason_of(fallback)
-        main, backup = reason_of(lines[0]), reason_of(lines[-1])
+        told = [line for line in lines if "all LLMs failed" not in line] or lines  # the models' own reasons, not the sum
+        main, backup = reason_of(told[0]), reason_of(told[-1])
         return main if main == backup else f"main model: {main}; backup model: {backup}"
 
 
@@ -273,18 +279,21 @@ LAST = LastWarning()
 
 
 def reason_of(text: str) -> str:
-    """Why Gemini couldn't answer, in a few plain words (no key, no words of yours)."""
+    """Why Groq or Gemini couldn't answer, in a few plain words (no key, no words of yours)."""
     said = (text or "").lower()
-    if any(sign in said for sign in ("429", "resource_exhausted", "quota", "rate limit")):
-        return "Gemini's free limit is used up for now (429). Wait a minute, or set GEMINI_MODEL to another model in .env"
+    who = "Groq" if "groq" in said else "Gemini"
+    if any(sign in said for sign in ("429", "resource_exhausted", "quota", "rate limit", "rate_limit")):
+        return f"{who}'s free limit is used up for now (429). Wait a minute"
     if any(sign in said for sign in ("api key", "api_key", "401", "403", "permission_denied", "unauthenticated")):
-        return "Gemini refused the key (check GOOGLE_API_KEY in .env)"
-    if "404" in said or "not_found" in said or "not found" in said:
-        return "Gemini doesn't know that model (check GEMINI_MODEL and GEMINI_FALLBACK_MODEL in .env)"
+        return f"{who} refused the key (check {'GROQ_API_KEY' if who == 'Groq' else 'GOOGLE_API_KEY'} in .env)"
+    if "404" in said or "not_found" in said or "not found" in said or "model_decommissioned" in said:
+        return f"{who} doesn't know that model (check {who.upper()}_MODEL in .env)"
+    if "thought_signature" in said:
+        return "Gemini refused the tool step (thought signature)"
     if any(sign in said for sign in ("503", "unavailable", "overloaded", "500", "internal")):
-        return "Gemini is busy right now (try again in a minute)"
+        return f"{who} is busy right now (try again in a minute)"
     if "timed out" in said or "timeout" in said:
-        return "Gemini took too long (check the Wi-Fi)"
+        return f"{who} took too long (check the Wi-Fi)"
     return KEY_LIKE.sub("…", " ".join((text or "").split()))[:140] or "no reason given"
 
 
@@ -330,12 +339,20 @@ def build_tts():
 
 
 def build_llm():
-    """agent.py's brain: the model, then the backup, each as Gemini's own defaults (no temperature), each given 20 s."""
+    """Groq first (gpt-oss-120b, then gpt-oss-20b), then Gemini (agent.py's model and backup, its own defaults), each
+    given 20 s: whichever keys the .env has. Each model has its own free limit, so the next one answers on a 429."""
     from livekit.agents import llm
-    from livekit.plugins import google
-    names = [os.getenv("GEMINI_MODEL", "").strip() or "gemini-3.5-flash-lite",
-             os.getenv("GEMINI_FALLBACK_MODEL", "").strip() or "gemini-flash-lite-latest"]  # 2.5-flash: 404 since Nov 2026
-    brains = [google.LLM(model=name) for name in dict.fromkeys(names)]
+    brains = []
+    if os.getenv("GROQ_API_KEY", "").strip():
+        from livekit.plugins import groq
+        names = [os.getenv("GROQ_MODEL", "").strip() or GROQ_MODELS[0],
+                 os.getenv("GROQ_FALLBACK_MODEL", "").strip() or GROQ_MODELS[1]]
+        brains += [groq.LLM(model=name) for name in dict.fromkeys(names)]  # gpt-oss: reasoning "low", the plugin's own
+    if os.getenv("GOOGLE_API_KEY", "").strip() or not brains:
+        from livekit.plugins import google
+        names = [os.getenv("GEMINI_MODEL", "").strip() or "gemini-3.5-flash-lite",
+                 os.getenv("GEMINI_FALLBACK_MODEL", "").strip() or "gemini-flash-lite-latest"]  # 2.5-flash: 404 now
+        brains += [google.LLM(model=name) for name in dict.fromkeys(names)]
     if len(brains) == 1:
         return brains[0]
     # if the first model hits its free limit (429) or fails, the next one answers
@@ -434,7 +451,7 @@ async def _talk() -> int:
         tts=build_tts(),
         turn_handling=TurnHandlingOptions(
             turn_detection="stt",  # LiveKit's own endpointing and interruption defaults, as on the phone
-            preemptive_generation={"enabled": False},  # off on purpose: saves Gemini's free requests
+            preemptive_generation={"enabled": False},  # off on purpose: saves the free requests
         ),
         max_tool_steps=6,
         tts_text_transforms=["filter_emoji", "filter_markdown"],

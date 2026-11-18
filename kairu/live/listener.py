@@ -13,7 +13,8 @@ Guardian; and back, what relay.py lets Kairu Live hear of each answer. While the
 mic sends silence. It never runs anything itself. The one thing it does itself is "Kairu, stop": the same emergency stop
 as Ctrl+Alt+K, written straight to Guardian's database.
 
-What you say goes to Deepgram (the words), Google Gemini (the thinking) and ElevenLabs (Kairu's voice): that is what
+What you say goes to Deepgram (the words), Groq (the thinking; Google Gemini if Groq can't) and ElevenLabs (Kairu's
+voice): that is what
 voice.live means, and it is off unless you switch it on. Nothing here writes sound or words anywhere: Kairu Live's own
 warnings stay in memory, and only its last error line (cut short) is told to the bar and to guardian.log.
 """
@@ -36,14 +37,16 @@ from kairu.worker import FAILED, REFUSED
 TALK = Path(__file__).with_name("talk.py")
 TICK = 0.1  # the bar hears from this listener this often (the link's limit is 5 s)
 READY_SECONDS = 55  # LiveKit, the hearing model and the mic must be ready within this (the bar waits 60 s)
-IDLE_SECONDS = 600  # no talk for 10 minutes: the mic goes off (Deepgram and Gemini's free allowances)
+IDLE_SECONDS = 600  # no talk for 10 minutes: the mic goes off (Deepgram, Groq and Gemini's free allowances)
 SESSION_TAIL = 4.0  # the pill stays blue this long after the last word
 END_SECONDS = 1.5
 MOST = 600
-KEYS = ("DEEPGRAM_API_KEY", "GOOGLE_API_KEY", "ELEVEN_API_KEY", "GEMINI_MODEL", "GEMINI_FALLBACK_MODEL", "ELEVEN_VOICE_ID",
-        "ELEVEN_FALLBACK_VOICE_ID", "ELEVEN_MODEL", "DEEPGRAM_VOICE", "MASTER_NAME")
+KEYS = ("DEEPGRAM_API_KEY", "GROQ_API_KEY", "GOOGLE_API_KEY", "ELEVEN_API_KEY", "GROQ_MODEL", "GROQ_FALLBACK_MODEL",
+        "GEMINI_MODEL", "GEMINI_FALLBACK_MODEL", "ELEVEN_VOICE_ID", "ELEVEN_FALLBACK_VOICE_ID", "ELEVEN_MODEL",
+        "DEEPGRAM_VOICE", "MASTER_NAME")
 SAME_AS = {"GEMINI_API_KEY": "GOOGLE_API_KEY", "ELEVENLABS_API_KEY": "ELEVEN_API_KEY"}
-NEEDED = ("DEEPGRAM_API_KEY", "GOOGLE_API_KEY")
+NEEDED = ("DEEPGRAM_API_KEY",)
+BRAINS = ("GROQ_API_KEY", "GOOGLE_API_KEY")  # one of them: Groq thinks first, Gemini if Groq can't (the owner, 19 Nov 2026)
 STATES = {"user": ("speaking", "listening", "away"), "agent": ("initializing", "idle", "listening", "thinking", "speaking")}
 ENV_LINE = re.compile(r"\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=\s*(.*?)\s*")
 LEADING = frozenset({"hey", "hi", "ok", "okay", "kairu", "kyru", "kiru", *KAIRU_LIKE})
@@ -132,6 +135,8 @@ def folder_problem(setting: str):
     except OSError as error:
         return f"Kairu Live's .env can't be read ({type(error).__name__}). The mic stays off."
     missing = [name for name in NEEDED if name not in keys]
+    if not any(name in keys for name in BRAINS):
+        missing.append("GROQ_API_KEY (or GOOGLE_API_KEY)")
     if missing:
         return f"Kairu Live needs {' and '.join(missing)} in {env_file}. The mic stays off."
     return python, folder, keys

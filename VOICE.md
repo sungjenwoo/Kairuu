@@ -756,7 +756,7 @@ compared your voice at all: a short order like "Kairu, open Notepad" often had f
 ## Kairu Live in the bar (voice.live, ADR-052 proposed, the owner's GO of 18 Nov 2026)
 
 "The screen control AI agent and the LiveKit voice part both are completed. Now connect all these things to the Kairu bar."
-Kairu Live (LiveKit Agents: Deepgram Flux hears, Gemini thinks, ElevenLabs speaks) now runs from the bar. You switch it on
+Kairu Live (LiveKit Agents: Deepgram Flux hears, Groq thinks, ElevenLabs speaks) now runs from the bar. You switch it on
 with the bar's mic button or Ctrl+Alt+V and just talk: no "Kairu" needed. Everything it does on the PC goes through the
 bar, the task core and Guardian, like a typed order, and the Ember Glow pill shows it.
 
@@ -792,9 +792,10 @@ nothing new is installed.
    `py -3.12 -m kairu bar quit`, `py -3.12 -m kairu bar`.
 3. Don't run Kairu Live's own `agent.py console` or `agent.py dev` at the same time: one program holds the mic.
 
-Kairu Live reads only these lines of its `.env`: `DEEPGRAM_API_KEY`, `GOOGLE_API_KEY` (or `GEMINI_API_KEY`),
-`ELEVEN_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`, `ELEVEN_VOICE_ID`, `ELEVEN_FALLBACK_VOICE_ID`, `ELEVEN_MODEL`,
-`DEEPGRAM_VOICE` and `MASTER_NAME`. Deepgram and Gemini are needed; without ElevenLabs, Deepgram's Aura voice speaks. If
+Kairu Live reads only these lines of its `.env`: `DEEPGRAM_API_KEY`, `GROQ_API_KEY`, `GOOGLE_API_KEY` (or
+`GEMINI_API_KEY`), `ELEVEN_API_KEY`, `GROQ_MODEL`, `GROQ_FALLBACK_MODEL`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`,
+`ELEVEN_VOICE_ID`, `ELEVEN_FALLBACK_VOICE_ID`, `ELEVEN_MODEL`, `DEEPGRAM_VOICE` and `MASTER_NAME`. Deepgram is needed, and
+Groq or Gemini (Groq first); without ElevenLabs, Deepgram's Aura voice speaks. If
 ElevenLabs refuses Sia on the free plan, Kairu uses Sarah and says so once, as Kairu Live did.
 
 ### It talks like your phone Kairu (18 Nov 2026)
@@ -820,10 +821,31 @@ again up to 4 more times: about a minute, then "all LLMs failed". The phone give
 LiveKit 1.8.12 and a stand-in Gemini that takes 6 seconds: before, 5 tries and "all LLMs failed"; now one call, answered in
 6 seconds.
 
+### Groq thinks (19 Nov 2026)
+
+"The hackathon is gone, so should we leave Gemini and add the best LLM for Kairu?" Then: "GO." On the laptop, Gemini's
+free tier (about 10 requests a minute, and both Gemini models share it) kept failing in a fifth of a second with "all LLMs
+failed". Kairu Live now thinks with **Groq** (free, no card, about 30 requests a minute and 1,000 a day for each model):
+
+1. `openai/gpt-oss-120b` (`GROQ_MODEL`), then `openai/gpt-oss-20b` (`GROQ_FALLBACK_MODEL`): each has its own limit, so
+   the backup answers when the first says 429. Reasoning "low" (LiveKit's own choice for these), 20 s each.
+2. Gemini (`GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`) only if both Groq models can't, and only if `GOOGLE_API_KEY` is there.
+3. Hearing (Deepgram Flux), turn-taking, the voice (ElevenLabs) and the instructions stay as on the phone. Kairu's eyes
+   ("what's on my screen") still use Gemini, in the bar (BAR.md "Kairu's eyes").
+
+When it can't think, the bar now says the model's own reason in a few words ("Groq's free limit is used up for now
+(429). Wait a minute"), not only "all LLMs failed".
+
+**Set it up once (about 3 minutes):**
+1. At https://console.groq.com, sign in, open **API Keys**, click **Create API Key**, and copy it.
+2. In Notepad, open `C:\Users\saitej\kairu-live\kairu-live\.env` and add the line `GROQ_API_KEY=` with your key after it.
+3. In PowerShell, in that folder: `.\.venv\Scripts\python.exe -m pip install "livekit-agents[groq]==1.8.12"`.
+4. Restart the bar (`py -3.12 -m kairu bar quit`, `py -3.12 -m kairu bar`).
+
 ### What leaves the PC, and what never does
 
-- With `voice.live` on, what you say goes to **Deepgram** (to hear the words), **Google Gemini** (to think) and
-  **ElevenLabs** (to speak Kairu's answer; Deepgram if it can't). That is the difference from the offline voice; with
+- With `voice.live` on, what you say goes to **Deepgram** (to hear the words), **Groq** (to think; **Google Gemini** only
+  if Groq can't) and **ElevenLabs** (to speak Kairu's answer; Deepgram if it can't). That is the difference from the offline voice; with
   `voice.live` off (the default), nothing changes.
 - Kairu Live never sees: what Kairu remembers, your talk history, window titles, what a page, a window or a command shows,
   or lists of files and apps. For those it hears only "It's shown in the Kairu bar." For a finished task it hears nothing.

@@ -17,7 +17,7 @@ Shadows (Phase H, Shadow v0: a temporary helper on a friend's laptop that comes 
 Clones (Main Kairu splits a project across Kairus on teammates' laptops; each Clone's own Guardian decides every step): TEAM.md.
 The Builder (sites, apps, slides and tests; Forge writes its own skills; Five Paths, the best of five plans): BUILDER.md.
 Kairu's eyes, the screen agent ("take control and ...": see, think, act, see again, with Gemini): BAR.md "Kairu's eyes".
-Kairu Live in the bar (LiveKit hears, Gemini thinks, ElevenLabs speaks; the bar, the task core and Guardian act): VOICE.md "Kairu Live".
+Kairu Live in the bar (LiveKit hears, Groq thinks, ElevenLabs speaks; the bar, the task core and Guardian act): VOICE.md "Kairu Live".
 
 ## The plan (locked 28 Oct 2026)
 
@@ -223,7 +223,7 @@ Kairu Live in the bar (LiveKit hears, Gemini thinks, ElevenLabs speaks; the bar,
   Kairu and holds no authority: it runs with the Python in voice.live_folder, gets only its own keys from that folder's .env,
   and every order it wants is handed to the bar's task core and Guardian like a typed one, one at a time (High waits for
   "yes" and the PIN typed in the card; a spoken yes or PIN is never an order; while the card is open its mic sends silence).
-  What you say goes to Deepgram, Gemini and ElevenLabs only with voice.live on; nothing is written to disk. What it hears
+  What you say goes to Deepgram, Groq (Gemini if Groq can't; the owner's GO of 19 Nov 2026) and ElevenLabs only with voice.live on; nothing is written to disk. What it hears
   back about an order is only what kairu/live/relay.py lets through (never a memory line, talk history, window title, page or
   command text). "Kairu, stop" is the emergency stop. It does not start with voice.only_my_voice or voice.camera on.
   Its tests use a stand-in talking program, never LiveKit, a microphone or the network.

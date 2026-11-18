@@ -136,16 +136,21 @@ def _stand_in_livekit(monkeypatch, made: list):
         def __init__(self, **options):
             made.append(("brain", options))
 
+    class GroqBrain:
+        def __init__(self, **options):
+            made.append(("groq", options))
+
     class FallbackAdapter:
         def __init__(self, brains, **options):
             made.append(("fallback", len(brains), options))
 
     livekit, agents, plugins = ModuleType("livekit"), ModuleType("livekit.agents"), ModuleType("livekit.plugins")
     llm_module, google = ModuleType("livekit.agents.llm"), ModuleType("livekit.plugins.google")
-    llm_module.FallbackAdapter, google.LLM = FallbackAdapter, Brain
-    agents.llm, plugins.google, livekit.agents, livekit.plugins = llm_module, google, agents, plugins
+    groq = ModuleType("livekit.plugins.groq")
+    llm_module.FallbackAdapter, google.LLM, groq.LLM = FallbackAdapter, Brain, GroqBrain
+    agents.llm, plugins.google, plugins.groq, livekit.agents, livekit.plugins = llm_module, google, groq, agents, plugins
     for name, module in (("livekit", livekit), ("livekit.agents", agents), ("livekit.agents.llm", llm_module),
-                         ("livekit.plugins", plugins), ("livekit.plugins.google", google)):
+                         ("livekit.plugins", plugins), ("livekit.plugins.google", google), ("livekit.plugins.groq", groq)):
         monkeypatch.setitem(sys.modules, name, module)
 
 
@@ -153,6 +158,8 @@ def test_each_gemini_model_gets_20_seconds_and_gemini_s_own_defaults_as_on_the_p
     """LiveKit's own 5 s for each model failed every thinking answer ("all LLMs failed", and slow): agent.py gives 20 s."""
     made = []
     _stand_in_livekit(monkeypatch, made)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.setenv("GOOGLE_API_KEY", "g-1")
     monkeypatch.setenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     monkeypatch.setenv("GEMINI_FALLBACK_MODEL", "gemini-flash-lite-latest")
     talk = load_talk()
@@ -163,6 +170,40 @@ def test_each_gemini_model_gets_20_seconds_and_gemini_s_own_defaults_as_on_the_p
     monkeypatch.setenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")  # the same model twice: no fallback
     talk.build_llm()
     assert made == [("brain", {"model": "gemini-3.5-flash-lite"})]
+
+
+def test_groq_thinks_first_and_gemini_only_if_groq_cant(monkeypatch):
+    """The owner's GO of 19 Nov 2026: Groq gpt-oss-120b, then gpt-oss-20b (each its own free limit), then Gemini."""
+    made = []
+    _stand_in_livekit(monkeypatch, made)
+    for name in ("GROQ_MODEL", "GROQ_FALLBACK_MODEL", "GEMINI_FALLBACK_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GROQ_API_KEY", "gsk-1")
+    monkeypatch.setenv("GOOGLE_API_KEY", "g-1")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    talk = load_talk()
+    talk.build_llm()
+    assert made == [("groq", {"model": "openai/gpt-oss-120b"}), ("groq", {"model": "openai/gpt-oss-20b"}),
+                    ("brain", {"model": "gemini-3.5-flash-lite"}), ("brain", {"model": "gemini-flash-lite-latest"}),
+                    ("fallback", 4, {"attempt_timeout": 20.0})]
+    made.clear()
+    monkeypatch.delenv("GOOGLE_API_KEY")  # Groq only
+    talk.build_llm()
+    assert made == [("groq", {"model": "openai/gpt-oss-120b"}), ("groq", {"model": "openai/gpt-oss-20b"}),
+                    ("fallback", 2, {"attempt_timeout": 20.0})]
+
+
+def test_a_failure_names_the_model_s_own_reason():
+    talk = load_talk()
+    import logging
+    record = logging.LogRecord("livekit.agents", logging.WARNING, __file__, 1,
+                               "%s failed, switching to next LLM: %s", ("livekit.plugins.groq.services.LLM",
+                                                                       "Error code: 429 rate_limit_exceeded"), None)
+    talk.LAST.emit(record)
+    assert talk.LAST.why("all LLMs failed") == "Groq's free limit is used up for now (429). Wait a minute"
+    assert talk.reason_of("gemini llm: client error status_code=400 Function call is missing a thought_signature") == \
+        "Gemini refused the tool step (thought signature)"
+    assert talk.LAST.why("timed out") == "Gemini took too long (check the Wi-Fi)"  # forgotten once told
 
 
 def test_the_session_is_set_up_exactly_as_the_phone_agent():
@@ -249,6 +290,10 @@ def test_the_folder_is_checked_and_each_problem_said_simply(tmp_path):
     assert "keys aren't at" in listener.folder_problem(str(tmp_path))
     (tmp_path / ".env").write_text("GOOGLE_API_KEY=x\n")
     assert "needs DEEPGRAM_API_KEY" in listener.folder_problem(str(tmp_path))
+    (tmp_path / ".env").write_text("DEEPGRAM_API_KEY=y\n")
+    assert "needs GROQ_API_KEY (or GOOGLE_API_KEY)" in listener.folder_problem(str(tmp_path))
+    (tmp_path / ".env").write_text("GROQ_API_KEY=gsk\nDEEPGRAM_API_KEY=y\n")
+    assert listener.folder_problem(str(tmp_path))[2] == {"GROQ_API_KEY": "gsk", "DEEPGRAM_API_KEY": "y"}
     (tmp_path / ".env").write_text("GOOGLE_API_KEY=x\nDEEPGRAM_API_KEY=y\n")
     assert listener.folder_problem(str(tmp_path)) == (python, tmp_path, {"GOOGLE_API_KEY": "x", "DEEPGRAM_API_KEY": "y"})
 
