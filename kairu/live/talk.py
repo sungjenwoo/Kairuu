@@ -31,6 +31,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import sys
 import threading
 import urllib.error
@@ -210,6 +211,46 @@ class SilentDevices:
             self.task.cancel()
 
 
+# --- what went wrong, said plainly ------------------------------------------------------------------------------------
+
+KEY_LIKE = re.compile(r"(?:AIza[\w-]{20,}|sk_[\w-]{16,}|[A-Za-z0-9_-]{32,})")
+
+
+class LastWarning(logging.Handler):
+    """LiveKit's last warning about a model, kept in memory only, so a failure can say why (never written down)."""
+
+    def __init__(self):
+        super().__init__(logging.WARNING)
+        self.llm = ""
+
+    def emit(self, record) -> None:
+        try:
+            text = record.getMessage()
+        except Exception:
+            return
+        if record.name.startswith("livekit") and ("LLM" in text or "gemini" in text.lower()):
+            self.llm = text
+
+
+LAST = LastWarning()
+
+
+def reason_of(text: str) -> str:
+    """Why Gemini couldn't answer, in a few plain words (no key, no words of yours)."""
+    said = (text or "").lower()
+    if any(sign in said for sign in ("429", "resource_exhausted", "quota", "rate limit")):
+        return "Gemini's free limit is used up for now (429). Wait a minute, or set GEMINI_MODEL to another model in .env"
+    if any(sign in said for sign in ("api key", "api_key", "401", "403", "permission_denied", "unauthenticated")):
+        return "Gemini refused the key (check GOOGLE_API_KEY in .env)"
+    if "404" in said or "not_found" in said or "not found" in said:
+        return "Gemini doesn't know that model (check GEMINI_MODEL and GEMINI_FALLBACK_MODEL in .env)"
+    if any(sign in said for sign in ("503", "unavailable", "overloaded", "500", "internal")):
+        return "Gemini is busy right now (try again in a minute)"
+    if "timed out" in said or "timeout" in said:
+        return "Gemini took too long (check the Wi-Fi)"
+    return KEY_LIKE.sub("…", " ".join((text or "").split()))[:140] or "no reason given"
+
+
 # --- the voice ----------------------------------------------------------------------------------------------------------
 
 def voice_works(key: str, voice_id: str, model: str) -> bool:
@@ -375,7 +416,11 @@ async def _talk() -> int:
 
     @session.on("error")
     def _error(event) -> None:
-        if not getattr(event.error, "recoverable", True):
+        if getattr(event.error, "recoverable", True):
+            return
+        if type(event.error).__name__ == "LLMError":
+            send({"problem": f"Kairu Live couldn't think: {reason_of(LAST.llm or str(event.error))}.", "soft": True})
+        else:
             send({"problem": f"Kairu Live: {type(event.error).__name__} from {type(event.source).__name__}.", "soft": True})
 
     @session.on("close")
@@ -405,6 +450,7 @@ async def _talk() -> int:
 
 def main() -> int:
     logging.basicConfig(level=logging.WARNING, stream=sys.stderr, format="%(levelname)s %(name)s: %(message)s")
+    logging.getLogger().addHandler(LAST)
     try:
         return asyncio.run(talk())
     except KeyboardInterrupt:
