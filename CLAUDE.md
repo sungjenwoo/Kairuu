@@ -69,6 +69,9 @@ Kairu Live in the bar (LiveKit hears, Groq thinks, ElevenLabs speaks; the bar, t
   DuckDuckGo only. kairu/research/conduct.py's only requests to Guardian are `run`, `run_status` and `end`.
   Deep research ("research deeply ...", R2): at most 3 searches for one question, each still its own Guardian action; the
   brain names the extra search words before any page is read, and each passes the privacy filter; no new policy action.
+  "Where am I?" (research.location, Medium, private, ADR-053 proposed, the owner's choice of 19 Nov 2026): at Main Kairu's
+  own PC only; Windows' location rounded to 2 decimals goes only to nominatim.openstreetmap.org; only area, city and state
+  are kept, never the exact position, a road or a postcode; answered by rules.
 - The memory (kairu/memory/): data/memory.db never leaves the PC: no file there uses the network, and no memory line is
   ever added to anything sent to a cloud AI, a search or the phone. The brain only reads it; memory.remember and
   memory.forget are Guardian actions asked for by kairu/memory/conduct.py (`run`, `run_status`, `end` only). A secret is
@@ -225,6 +228,8 @@ Kairu Live in the bar (LiveKit hears, Groq thinks, ElevenLabs speaks; the bar, t
   "yes" and the PIN typed in the card; a spoken yes or PIN is never an order; while the card is open its mic sends silence).
   What you say goes to Deepgram, Groq (Gemini if Groq can't; the owner's GO of 19 Nov 2026) and ElevenLabs only with voice.live on; nothing is written to disk. What it hears
   back about an order is only what kairu/live/relay.py lets through (never a memory line, talk history, window title, page or
-  command text). "Kairu, stop" is the emergency stop. It does not start with voice.only_my_voice or voice.camera on.
+  command text). Today's talk (ADR-053 proposed): the bar keeps today's Kairu Live turns, both sides, at most 30, in memory
+  only (never on disk or in the audit log, never a line with a secret, none with brain.talk_history: false; "forget our
+  talks" ends it) and hands them to the next session; nothing else is added. "Kairu, stop" is the emergency stop. It does not start with voice.only_my_voice or voice.camera on.
   Its tests use a stand-in talking program, never LiveKit, a microphone or the network.
 - Run the checks before pushing: `python tools/check_guardian.py` (Windows: `py -3.12 tools\check_guardian.py`).

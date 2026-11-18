@@ -254,6 +254,11 @@ actions:
     feature: research
     private: true
     description: Look up the weather for a place at Open-Meteo (only the place name leaves this PC)
+  research.location:
+    tier: Medium
+    feature: research
+    private: true
+    description: Find this PC's area and city with Windows location (only a position rounded to about 1 km goes to OpenStreetMap)
   research.web_read:
     tier: Medium
     feature: research

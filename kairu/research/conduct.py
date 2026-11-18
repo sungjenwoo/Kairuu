@@ -29,6 +29,7 @@ MOST_FROM_ONE_SITE = 2
 SEARCH_WAIT_SECONDS = 14  # the action's own 8 s, and Python starting on a slow PC
 READ_WAIT_SECONDS = 13
 WEATHER_WAIT_SECONDS = 14  # the action's own two 5 s requests, and Python starting on a slow PC
+LOCATION_WAIT_SECONDS = 24  # Windows' location (up to 12 s), one 6 s request, and Python starting
 POLL_SECONDS = 0.1
 JUST_NOW = re.compile(r"\b(?:today|tonight|yesterday|tomorrow|latest|news|headlines?|scores?|scorecard|right now|"
                       r"this (?:morning|afternoon|evening|week)|last night)\b", re.IGNORECASE)
@@ -119,6 +120,16 @@ class Research:
             log(f"the weather was not looked up: {problem or outcome}; asking the web instead")
             return ""
         return weather.answer(ResearchStore(self.data_dir).take(job, "weather") or {})
+
+    def location(self) -> str:
+        """research.location (kairu/research/where.py): "You're in <area>, <city>.", or "" when it could not be found."""
+        from kairu.research import where
+        job = secrets.token_hex(8)
+        outcome, problem = self._run("research.location", {"job": job}, LOCATION_WAIT_SECONDS)
+        if outcome != "finished":
+            log(f"the location was not found: {problem or outcome}")
+            return ""
+        return where.answer(ResearchStore(self.data_dir).take(job, "location") or {})
 
     def _run(self, action: str, details: dict, limit: float) -> tuple[str, str]:
         """Guardian runs it, and this waits: (its outcome, or "" with why not)."""

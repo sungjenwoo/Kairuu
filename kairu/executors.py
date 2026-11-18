@@ -75,6 +75,7 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     # Live web research (stage R1, RESEARCH.md): a question asks for these; each ends with a stop
     "research.web_search": Executor("kairu.research.search:main", _takes(query=str, job=str, recent=str), ("data_dir", "brain")),
     "research.weather": Executor("kairu.research.weather:main", _takes(place=str, job=str), ("data_dir",)),
+    "research.location": Executor("kairu.research.where:main", _takes(job=str), ("data_dir",)),
     "research.web_read": Executor("kairu.research.pages:main", _takes(job=str, url1=str, url2=str, url3=str), ("data_dir",)),
     # The Kairu bar's skills (Sprint Day 1, BAR.md): work_folder comes from Guardian's config.yaml, never from a request
     "apps.list_open": Executor("kairu.tasks.actions:list_open", _takes(job=str), ("data_dir",)),

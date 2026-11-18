@@ -28,6 +28,12 @@ in the bar's card (while the card is open, Kairu Live's mic sends silence). What
 only what kairu/live/relay.py lets through. Ctrl+Alt+V switches Kairu Live off again. voice.listen_at_start never starts
 Kairu Live: it starts only by your own click or Ctrl+Alt+V.
 
+Today's talk (the owner's choice, 19 Nov 2026: "it should remember"): what you said to Kairu Live and what it said back,
+today only, at most TODAY_TURNS turns, is kept in this bar's memory (never on disk, never in the audit log) and handed to
+the next Kairu Live session, so it remembers what you talked about earlier today. These words went to Kairu Live's own
+services when they were said; nothing else is ever added (no memory line, talk history, window title or page). A line with
+a secret is never kept; brain.talk_history: false keeps none; "forget our talks", a new day or the bar closing ends it.
+
 Nothing here decides or approves anything, and nothing here writes words or sound anywhere.
 """
 
@@ -39,7 +45,7 @@ import time
 from pathlib import Path
 
 from kairu import channel
-from kairu.brain import tenmin
+from kairu.brain import privacy, router, tenmin
 from kairu.guardian import Action, Refused
 from kairu.tasks import core as task_core
 from kairu.voice import link
@@ -62,6 +68,8 @@ REPLY_SECONDS = 8  # after Kairu asks a question aloud, with the mic on: it list
 SPOKEN_STEPS = ("web.ask", "web.ask_private", "web.read_page", "screen.read_text")  # their reply is an answer, so it is spoken
 # only a real answer, never a refusal ("Notepad shows: ..." is screen.read_text's, PC4)
 SAYS = re.compile(r"(?:Claude|ChatGPT|Gemini|Perplexity|This page) says: \S|[A-Z][\w .'-]{0,40} shows: \S")
+TODAY_TURNS = 30  # today's talk: the last 30 things said, both sides
+TODAY_LONGEST = 400  # characters of one turn
 LIVE_ON = "Kairu Live is on: just talk. The mic button or Ctrl+Alt+{key} switches it off."
 LIVE_CARD_OPEN = "Not done: the Kairu bar has an approval card open. Answer it there first."
 MIC_ELSEWHERE = "The mic is on in another Kairu window (the bar or the workspace). Switch it off there first."
@@ -69,6 +77,37 @@ QUESTION = re.compile(r"(?:what|who|whom|whose|when|where|why|how|which|is|are|w
                       r"does|did|has|have|had|tell|search|find|look|explain|define|give|show|say|translate|calculate|check)\b")
 NOT_AN_ANSWER = re.compile(r"(?:Not sent|Guardian refused|Guardian is not running|Your question|I couldn't answer|Safe Mode|"
                            r"Something went wrong)\b")  # shown in the bar, never spoken: Kairu speaks to answer or to ask
+
+
+class TodayTalk:
+    """Kairu Live's talk today, both sides, in memory only: never written, never in the audit log, never a secret."""
+
+    def __init__(self, clock=None):
+        self.clock = clock or (lambda: time.strftime("%Y-%m-%d"))
+        self._day = self.clock()
+        self._turns: list[dict] = []
+        self._lock = threading.Lock()
+
+    def add(self, role: str, text: str) -> None:
+        text = " ".join(str(text or "").split())[:TODAY_LONGEST]
+        if role not in ("user", "assistant") or not text or privacy.secrets_in(text):
+            return
+        with self._lock:
+            self._new_day()
+            self._turns = (self._turns + [{"role": role, "text": text}])[-TODAY_TURNS:]
+
+    def turns(self) -> list[dict]:
+        with self._lock:
+            self._new_day()
+            return [dict(turn) for turn in self._turns]
+
+    def forget(self) -> None:
+        with self._lock:
+            self._turns = []
+
+    def _new_day(self) -> None:
+        if self.clock() != self._day:
+            self._day, self._turns = self.clock(), []
 
 
 class VoiceControl:
@@ -83,6 +122,8 @@ class VoiceControl:
         self.working = False  # an order or an answer is in hand
         self.live = bool(getattr(cfg, "voice_live", False))  # voice.live: Kairu Live hears, thinks and speaks (kairu/live/)
         self._results: list[dict] = []  # Kairu Live: what it is told about its orders, on the next answer to its listener
+        self.today = TodayTalk()  # Kairu Live's talk today: memory only
+        self._earlier_sent = False  # once per session, after "ready"
         self._token: str | None = None
         self._run: int | None = None
         self._want_session = False
@@ -161,6 +202,7 @@ class VoiceControl:
                     self.ui.say(problem)
                     return
             self.state, self._token, self._want_session, self._end = "starting", secrets.token_hex(16), session, False
+            self._earlier_sent = False  # a new Kairu Live session is told today's talk once
         self.ui.mic_shown(True)
         if show:
             self.ui.show()
@@ -274,6 +316,11 @@ class VoiceControl:
             answer = {"paused": self.paused, "session": want, "end": False}
             if self.live:  # Kairu Live: silence while the card is open, and what it is told about its orders
                 answer["paused"] = bool(self.ui.card_open())
+                if self.state == "on" and not self._earlier_sent:
+                    self._earlier_sent = True
+                    earlier = self.today.turns() if getattr(self.cfg, "brain_talk_history", True) else []
+                    if earlier:
+                        answer["earlier"] = earlier  # today's talk so far, so Kairu Live remembers it
                 with self._lock:
                     results, self._results = self._results, []
                 if results:
@@ -293,6 +340,8 @@ class VoiceControl:
         self.mic_off("Stopped everything, and the mic is off. Safe Mode until `kairu resume`." if safe else "Mic off: the listener ended.")
 
     def _event(self, event: dict) -> None:
+        if getattr(self, "live", False) and ("heard" in event or "said" in event):
+            self._keep_today(event)
         if "ready" in event:
             with self._lock:
                 if self.state == "starting":
@@ -400,6 +449,15 @@ class VoiceControl:
             self.speak(tenmin.spoken(reply.split("\n\n")[0], text))  # "ask Claude X and summarise it": the summary is said
         elif len(task.steps) == 1 and task.steps[0].action in SPOKEN_STEPS and SAYS.match(reply):
             self.speak(tenmin.spoken(reply, text))  # what the page answered is an answer, not a finished task: said, with who says it
+
+    def _keep_today(self, event: dict) -> None:
+        if not getattr(self.cfg, "brain_talk_history", True):
+            return
+        text = str(event.get("heard") if "heard" in event else event.get("said"))
+        if "heard" in event and router.TALKS_FORGET.fullmatch(router.plain(text)):
+            self.today.forget()  # "forget our talks": today's talk too
+            return
+        self.today.add("user" if "heard" in event else "assistant", text)
 
     def _live_order(self, order_id: int, text: str) -> None:
         """Kairu Live's order: the same task core as a typed one (Guardian decides each step), the reply in the bar, and

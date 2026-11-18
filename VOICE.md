@@ -849,10 +849,26 @@ When it can't think, the bar now says the model's own reason in a few words ("Gr
   `voice.live` off (the default), nothing changes.
 - Kairu Live never sees: what Kairu remembers, your talk history, window titles, what a page, a window or a command shows,
   or lists of files and apps. For those it hears only "It's shown in the Kairu bar." For a finished task it hears nothing.
-  It does hear Kairu's own refusal lines, an answer the brain got from the web (marked as data), the weather, and what
-  Kairu's eyes said (kairu/live/relay.py).
+  It does hear Kairu's own refusal lines, an answer the brain got from the web (marked as data), the weather, "where am
+  I?" (the area and city only), and what Kairu's eyes said (kairu/live/relay.py). Each new session is told today's
+  Kairu Live talk so far, kept by the bar in memory only (see "Today's talk").
 - Nothing is written to disk: no sound, no words. Kairu Live's warnings stay in memory; if it ends with an error, its last
   error line (cut short) is shown in the bar and written to guardian.log.
+
+### Today's talk: it remembers (19 Nov 2026)
+
+"It doesn't remember the previous works, like what's my location" (you, 19 Nov 2026). Each Kairu Live session used to
+start with an empty talk. Now the bar keeps **today's Kairu Live talk** (what you said, what Kairu said back; the last 30
+turns) **in its own memory only**, never on disk or in the audit log, and gives it to the next session, which puts it
+before its own greeting. So "where am I?" in the morning and "what's my location?" after lunch get the same answer without
+looking again, and Kairu knows what it found for you earlier. These words already went to Deepgram, Groq and ElevenLabs
+when they were said; nothing else is added (no memory line, talk history, window title, page or command text). A line with
+a secret is never kept; `brain.talk_history: false` keeps none; "forget our talks", a new day or the bar closing ends it.
+
+"Where am I?" said to Kairu Live goes to the bar as research, answered with the area and city from Windows' location
+(RESEARCH.md "Where am I?"). "Find low cost biryani websites" goes to the web for the cheapest options (RESEARCH.md "The
+cheapest options"). When Kairu's eyes can't look (for example "Google Gemini refused its key"), Kairu Live now says that
+line itself, with how to fix it (`kairu provider add gemini`), instead of a vague answer.
 
 ### How the safety rules are kept
 

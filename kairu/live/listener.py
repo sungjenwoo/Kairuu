@@ -179,6 +179,21 @@ def from_talk(raw: str) -> dict | None:
     return None
 
 
+EARLIER_TURNS, EARLIER_LONGEST = 30, 400  # today's talk (kairu/bar/voice.py TodayTalk)
+
+
+def earlier_turns(earlier) -> list[dict]:
+    """Today's talk from the bar, read strictly: at most 30 turns of role user or assistant and plain words."""
+    if not isinstance(earlier, list):
+        return []
+    turns = []
+    for turn in earlier[-EARLIER_TURNS:]:
+        if isinstance(turn, dict) and set(turn) == {"role", "text"} and turn["role"] in ("user", "assistant") \
+                and isinstance(turn["text"], str) and turn["text"].strip():
+            turns.append({"role": turn["role"], "text": " ".join(turn["text"].split())[:EARLIER_LONGEST]})
+    return turns
+
+
 class Relay:
     def __init__(self, line, data_dir: str, python: Path, folder: Path, keys: dict, clock=time.monotonic):
         self.line, self.data_dir, self.python, self.folder, self.keys, self.clock = line, data_dir, python, folder, keys, clock
@@ -187,6 +202,7 @@ class Relay:
         self.ready, self.paused = False, False
         self.user, self.agent = "listening", "initializing"
         self.orders: set[int] = set()
+        self.told_earlier = False  # today's talk goes to the talking program once
         self.started = self.last_word = self.last_activity = clock()
         self.child = None
 
@@ -305,6 +321,12 @@ class Relay:
         if paused != self.paused:
             self.paused = paused
             self._write({"paused": paused})
+        earlier = reply.get("earlier")
+        if earlier is not None and not self.told_earlier:
+            self.told_earlier = True
+            turns = earlier_turns(earlier)
+            if turns:
+                self._write({"earlier": turns})
         for result in reply.get("results") or []:
             if not (isinstance(result, dict) and type(result.get("id")) is int and result["id"] in self.orders
                     and isinstance(result.get("text"), str) and isinstance(result.get("quiet"), bool)):

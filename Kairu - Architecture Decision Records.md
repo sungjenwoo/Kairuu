@@ -1025,3 +1025,26 @@ livekit voice part both are completed. now connect all this things to kairu bar.
   "Done" after; your words in the bar's words line, Kairu's in its reply line.
 - Unchanged: no Guardian rule loosened, no existing test removed or loosened; Critical stays blocked with no approval path.
 
+## ADR-053 — Kairu Live remembers today's talk; "where am I?" from Windows' location (19 Nov 2026, proposed)
+
+The owner, 19 Nov 2026: "it don't remember the previous works, like what's my location, then it should remember", "when I
+say where am I, then it should locate my location, it is very useful". The owner chose "Keep today's talk" and "Windows
+location" (city level).
+
+**Proposed (VOICE.md "Today's talk", RESEARCH.md "Where am I?" and "The cheapest options"):**
+- Today's talk: the bar (kairu/bar/voice.py TodayTalk) keeps Kairu Live's own turns of today, what you said and what it
+  said, at most 30, in memory only: never on disk, in the audit log or in the memory or talk-history databases. Each new
+  Kairu Live session gets them once, through the listener (read strictly: role user or assistant, plain words, 400
+  letters), and talk.py puts them before its greeting. They are words that went to Kairu Live's own services when they
+  were said; nothing else is added. A line with a secret (privacy.secrets_in) is never kept; brain.talk_history: false
+  keeps none; "forget our talks", a new day or the bar closing ends it. This does not change the memory rule: no memory
+  line and no talk-history line is ever sent.
+- research.location (Medium, private, feature research): at Main Kairu's own PC only, asked by the brain for "where am I",
+  "what's my location" and the like. It reads Windows' own location service (PowerShell's System.Device, no package),
+  rounds the position to 2 decimals (about 1 km) and asks only nominatim.openstreetmap.org for that place's name. Only
+  area, city and state are kept in research.db; the exact position, a road, a house number or a postcode never are. The
+  answer is made by rules. Kairu Live hears that answer back (relay.py), marked as data, so the area and city go to Groq
+  and ElevenLabs to be said: the owner's choice.
+- Cheapest options: a question asking for something cheap searches for the thing's lowest price, and the web answer names
+  the best two or three, cheapest first, with prices from the pages only. No new policy action.
+- Unchanged: no Guardian rule loosened, no existing test removed or loosened; Critical stays blocked with no approval path.

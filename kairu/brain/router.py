@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from kairu.brain import privacy
 from kairu.brain.privacy import Verdict
 from kairu.memory.talks import TALKS
-from kairu.research import weather
+from kairu.research import weather, where as whereabouts
 
 LEVELS = {  # level -> (what it is, its state in Phase B)
     "L0": ("fixed rules on this PC, no AI", "on"),
@@ -135,6 +135,29 @@ FRESH = re.compile(r"\b(?:today|tonight|yesterday|tomorrow|now|currently|current
                    r"scores?|scorecard|news|headlines?|prices?|costs?|share price|stocks?|exchange rate|weather|forecast|"
                    r"temperature in|elections?|winner|champion|rankings?|schedule|fixtures?|"
                    r"when(?:'s| is)|what date|which date)\b", re.IGNORECASE)
+# "I want to eat biryani, just find some websites with low cost" (the owner, 19 Nov 2026): the web, for the lowest prices
+CHEAP = re.compile(r"\b(?:cheap|cheapest|cheaper|low[- ]?cost|lowest (?:price|cost)s?|low[- ]?price[sd]?|affordable|"
+                   r"budget[- ](?:friendly|options?|places?|hotels?|phones?|laptops?|food|meals?|restaurants?)|inexpensive|best (?:deals?|prices?|offers?)|less (?:price|cost|money))\b", re.IGNORECASE)
+NOT_CHEAP = re.compile(r"(?:what|why|how) (?:is|are|does|do)\b|(?:is|are|was|were) (?:it|that|this|they|these)\b|(?:define|meaning of|explain)\b|.*\bmean(?:s|ing)?$")
+CHEAP_FILLER = re.compile(
+    r"\b(?:i (?:want|wanna|would like|need|feel like)(?: to)? (?:eat|buy|get|order|have|try|purchase)|i(?:'m| am) (?:hungry|craving)"
+    r"(?: for)?|(?:just |please |can you |could you )*(?:find|show|give|get|search|look for|tell|suggest|list)(?: me)?"
+    r"(?: (?:some|a few|the|any|good|best))*(?: (?:websites?|sites?|apps?|places?|options?|shops?|restaurants?|deals?))?"
+    r"(?: (?:with|for|that have|that sell|selling|which (?:have|sell)|at|of|in))?|websites?|sites?|with|for|at|some|so|best|good|top|please|pls|just)\b",
+    re.IGNORECASE)
+
+
+def cheap_words(text: str) -> str:
+    """What to search for a cheap-thing question: the thing, and "lowest price"; "" if it is not one."""
+    if not CHEAP.search(text) or SEARCH.fullmatch(text) or NOT_CHEAP.match(text):
+        return ""
+    thing = " ".join(CHEAP.sub(" ", CHEAP_FILLER.sub(" ", text)).split()).strip(" ,.;:-")
+    thing = re.sub(r"^(?:and|the|a|an|to|me)\s+|\s+(?:and|the|a|to|me|just|please|pls)$", "", thing).strip()
+    if not thing or len(thing) < 3:
+        return ""
+    return f"cheapest {thing} price online"[:LONGEST_QUERY]
+
+
 SEARCH = re.compile(r"(?:web |internet |online )?(?:search|google|look up)(?: (?:on )?(?:the )?(?:web|internet|online))?"
                     r"(?: (?:for|about))?\s+(?P<words>\S.*)")
 # Kairu's memory (stage M1, MEMORY.md): on this PC, by rules, no AI. Only these words reach it
@@ -208,6 +231,8 @@ def route(question: str, previous: tuple[str, str] | None = None) -> Route:
         if said:  # the line is kept as you said it, capitals and all
             words = said.groupdict().get("words") or ""
             return Route("L0", "memory", name, query=_as_said(question, words) if words else ("*" if name == "forget" else ""))
+    if whereabouts.asked(question):  # "where am I?": Windows' location, the area and city (kairu/research/where.py)
+        return Route("L3", "cloud", "location", privacy=privacy.classify(question), research=True, query="")
     where = weather.place(question)
     if where:  # "what's the weather in Hyderabad": Open-Meteo answers in a second (kairu/research/weather.py)
         return Route("L3", "cloud", "weather", privacy=privacy.classify(question), dated=True, research=True, query=where)
@@ -226,7 +251,8 @@ def route(question: str, previous: tuple[str, str] | None = None) -> Route:
         for found in (privacy.classify(earlier_question), privacy.classify(earlier_answer, answer=True)):
             verdict = _worse(verdict, found)
     dated = DATED.search(question) is not None or (follow_up and DATED.search(previous[0]) is not None)
-    query = _search_words(question, text, previous if follow_up else None)
+    query = (None if follow_up else cheap_words(text)) or _search_words(question, text, previous if follow_up else None)
+    dated = dated or bool(CHEAP.search(text))
     return Route("L3", "cloud", privacy=verdict, follow_up=follow_up, dated=dated, research=bool(query), query=query)
 
 
