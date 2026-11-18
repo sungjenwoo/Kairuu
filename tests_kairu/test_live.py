@@ -76,8 +76,8 @@ def test_an_order_waits_for_its_own_answer_and_the_card_mutes_the_mic():
 
     async def go():
         bridge = talk.Bridge(asyncio.get_running_loop())
-        first, second = bridge.order("open   chrome\nnow"), bridge.order("x" * 900)
-        assert sent == [{"order": "open chrome now", "id": 1}, {"order": "x" * 400, "id": 2}]
+        first, second = bridge.order("open   chrome\nnow"), bridge.order("x" * 2500)
+        assert sent == [{"order": "open chrome now", "id": 1}, {"order": "x" * 2000, "id": 2}]
         bridge.take({"result": "Done.", "id": 2, "quiet": True})
         bridge.take({"result": "late", "id": 99, "quiet": False})
         assert second.done() and second.result()["quiet"] is True and not first.done()
