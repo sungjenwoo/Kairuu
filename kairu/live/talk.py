@@ -39,9 +39,6 @@ import urllib.request
 
 MOST = 600  # letters in one line of words sent to the listener
 MOST_RESULT = 4000
-MOST_ORDER = 2000  # letters in one order: a website's whole brief fits
-BIG = re.compile(r"\b(?:build|create|make|design|write|generate|forge)\b.*\b(?:website|web ?site|site|page|app|application|"
-                 r"slides?|presentation|deck|game|tests?|skill|five paths)\b", re.I)  # takes a minute: Kairu says so first
 SAMPLE_RATE, FRAME = 24000, 240  # 10 ms frames, as LiveKit's own console uses
 ORDER_SECONDS = 240  # a card waits up to 110 s for you, then the order runs
 CONTROL_SECONDS = 660  # "take control": at most 10 minutes, and a card first
@@ -118,7 +115,7 @@ class Bridge:
         order_id, self.next_id = self.next_id, self.next_id + 1
         answer = self.loop.create_future()
         self.waiting[order_id] = answer
-        send({"order": " ".join(str(text or "").split())[:MOST_ORDER], "id": order_id})
+        send({"order": words(text)[:400], "id": order_id})
         return answer
 
     def take(self, message: dict) -> None:
@@ -401,10 +398,6 @@ def make_agent(bridge: Bridge, owner: str):
             Args:
                 order: one short order in plain English, as the owner would type it in the bar ("open chrome")
             """
-            if BIG.search(order) or len(order) > 160:  # a build takes a while: say so now, and keep talking meanwhile
-                await context.update("Started in the Kairu bar; it takes a minute or two, and the bar may ask the owner "
-                                     "for a typed yes. Tell the owner in one short sentence that you're on it.")
-                return await ask_the_bar(order, CONTROL_SECONDS, quiet_allowed=False)
             return await ask_the_bar(order, ORDER_SECONDS)
 
         @function_tool

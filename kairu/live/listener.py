@@ -168,7 +168,7 @@ def from_talk(raw: str) -> dict | None:
         return None
     if set(message) == {"order", "id"} and isinstance(message["order"], str) and type(message["id"]) is int \
             and 0 < message["id"] < 10 ** 9 and message["order"].strip():
-        return {"order": " ".join(message["order"].split())[:2000], "id": message["id"]}
+        return {"order": " ".join(message["order"].split())[:400], "id": message["id"]}
     if set(message) == {"problem", "soft"} and isinstance(message["problem"], str) and isinstance(message["soft"], bool):
         return {"problem": " ".join(message["problem"].split())[:200]}
     return None
