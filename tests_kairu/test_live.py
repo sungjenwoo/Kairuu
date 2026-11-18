@@ -108,6 +108,24 @@ def test_why_gemini_couldnt_answer_is_said_plainly_without_a_key(warning, plain)
     assert plain in said and "AIza" not in said
 
 
+def test_the_main_and_the_backup_models_reasons_are_both_told_then_forgotten():
+    import logging
+    talk = load_talk()
+    last = talk.LastWarning()
+    log = logging.getLogger("livekit.agents")
+    log.addHandler(last)
+    try:
+        log.warning("failed to generate LLM completion: gemini llm: client error (status_code=400, body=Please ensure "
+                    "that multiturn requests alternate between user and model. INVALID_ARGUMENT), retrying in 2.0s")
+        log.warning("google.LLM failed, switching to next LLM: (status_code=404, body=models/gemini-2.5-flash is not found)")
+        log.warning("something else entirely")
+    finally:
+        log.removeHandler(last)
+    said = last.why("LLMError")
+    assert said.startswith("main model: ") and "multiturn requests alternate" in said and "backup model: Gemini doesn't know" in said
+    assert last.llm == [] and last.why("timed out") == "Gemini took too long (check the Wi-Fi)"
+
+
 # --- the listener's side: the talking program's lines, the folder, "Kairu, stop" -----------------------------------------
 
 def test_lines_from_the_talking_program_are_read_strictly():

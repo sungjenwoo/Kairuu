@@ -221,15 +221,23 @@ class LastWarning(logging.Handler):
 
     def __init__(self):
         super().__init__(logging.WARNING)
-        self.llm = ""
+        self.llm: list[str] = []  # since the last failure told: the main model's first, the backup's after
 
     def emit(self, record) -> None:
         try:
             text = record.getMessage()
         except Exception:
             return
-        if record.name.startswith("livekit") and ("LLM" in text or "gemini" in text.lower()):
-            self.llm = text
+        if record.name.startswith("livekit") and ("switching to next LLM" in text or "failed to generate LLM" in text):
+            self.llm = (self.llm + [text])[-6:]
+
+    def why(self, fallback: str) -> str:
+        """The main model's reason, and the backup's if it differs; then forgotten."""
+        lines, self.llm = self.llm, []
+        if not lines:
+            return reason_of(fallback)
+        main, backup = reason_of(lines[0]), reason_of(lines[-1])
+        return main if main == backup else f"main model: {main}; backup model: {backup}"
 
 
 LAST = LastWarning()
@@ -419,7 +427,7 @@ async def _talk() -> int:
         if getattr(event.error, "recoverable", True):
             return
         if type(event.error).__name__ == "LLMError":
-            send({"problem": f"Kairu Live couldn't think: {reason_of(LAST.llm or str(event.error))}.", "soft": True})
+            send({"problem": f"Kairu Live couldn't think: {LAST.why(str(event.error))}.", "soft": True})
         else:
             send({"problem": f"Kairu Live: {type(event.error).__name__} from {type(event.source).__name__}.", "soft": True})
 
@@ -439,7 +447,7 @@ async def _talk() -> int:
         await session.aclose()
         return 1
     send({"ready": True})
-    session.say(f"Hey {owner}, I'm listening." if owner else "Hey, I'm listening.")
+    session.say(f"Hey {owner}, I'm listening." if owner else "Hey, I'm listening.", add_to_chat_ctx=False)  # the talk starts with you
     ended, gone = asyncio.create_task(bridge.ended.wait()), asyncio.create_task(closed.wait())
     await asyncio.wait({ended, gone}, return_when=asyncio.FIRST_COMPLETED)
     devices.stop()
