@@ -35,6 +35,25 @@ NEVER_STORE = re.compile(r"(?:Microsoft\.(?:Windows\.)?SecHealthUI|windows\.imme
 STORE_SCRIPT = ("[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
                 "Get-StartApps | ForEach-Object { $_.Name + [char]9 + $_.AppID }")
 
+# "What's on my wallpaper" (kairu/tasks/eyes.py, the owner's ask of 19 Nov 2026): the wallpaper is no window, so Windows' own
+# System.Drawing makes a small PNG of the picture file Windows names for it, in memory, printed as base64. The path comes on
+# standard input (base64 of its UTF-8), never on the command line; nothing is written.
+PLAIN_WALLPAPER = "plain"
+MOST_WALLPAPER_BYTES = 60 * 1024 * 1024
+WALLPAPER_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
+$p = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadLine().Trim()))
+$img = [System.Drawing.Image]::FromFile($p)
+try {
+  $w = [Math]::Min(1024, $img.Width); $h = [Math]::Max(1, [int]($img.Height * $w / $img.Width))
+  $small = New-Object System.Drawing.Bitmap $img, $w, $h
+  $ms = New-Object System.IO.MemoryStream
+  $small.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+  [Convert]::ToBase64String($ms.ToArray())
+} finally { $img.Dispose() }
+"""
+
 
 def store_apps_of(listed: str) -> dict[str, str]:
     """Name -> shell:AppsFolder\\<ID>, from Get-StartApps' lines (name, a tab, app ID): only packaged apps' IDs."""
@@ -259,6 +278,18 @@ class StandIn:
         from kairu import hands
         with open(self.folder / "calls.log", "a", encoding="utf-8") as log:
             log.write(f"picture {window.app}\n")
+        return hands.png_of(b"\x80\x80\x80\xff" * 64, 8, 8)[0]
+
+    def wallpaper_png(self) -> bytes | str:
+        """pc.json's "wallpaper": "picture" (a small grey PNG), "plain" (a plain colour), anything else: none to see."""
+        kind = self.state().get("wallpaper", "")
+        if kind == PLAIN_WALLPAPER:
+            return PLAIN_WALLPAPER
+        if kind != "picture":
+            raise PcProblem("Windows didn't say which picture your wallpaper is")
+        from kairu import hands
+        with open(self.folder / "calls.log", "a", encoding="utf-8") as log:
+            log.write("picture wallpaper\n")
         return hands.png_of(b"\x80\x80\x80\xff" * 64, 8, 8)[0]
 
     def known_folder(self, name: str) -> str:
@@ -643,6 +674,38 @@ class Windows:
             return hands.png_of(pixels, width, height)[0]
         finally:
             del pixels
+
+    def wallpaper_png(self) -> bytes | str:
+        """Kairu's eyes, "what's on my wallpaper": a small PNG of your desktop's picture, in memory only (never written), or
+        PLAIN_WALLPAPER for a plain colour. The picture is the file Windows names in HKCU\\Control Panel\\Desktop
+        (WallPaper), else its own copy (Themes\\TranscodedWallpaper)."""
+        import base64
+        import winreg
+        path = ""
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Control Panel\Desktop") as key:
+                path = os.path.expandvars(str(winreg.QueryValueEx(key, "WallPaper")[0]).strip())
+        except OSError:
+            pass
+        copy = Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Themes" / "TranscodedWallpaper"
+        if not path or not Path(path).is_file():
+            if not path and not copy.is_file():
+                return PLAIN_WALLPAPER
+            path = str(copy)
+        if not Path(path).is_file() or Path(path).stat().st_size > MOST_WALLPAPER_BYTES:
+            raise PcProblem("Windows' wallpaper picture can't be read")
+        shell = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0",
+                             "powershell.exe")
+        try:
+            done = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", WALLPAPER_SCRIPT],
+                                  input=base64.b64encode(path.encode("utf-8")) + b"\n", capture_output=True, timeout=SCRIPT_SECONDS,
+                                  creationflags=0x08000000)  # CREATE_NO_WINDOW
+            png = base64.b64decode(done.stdout.strip(), validate=True)
+        except (OSError, subprocess.TimeoutExpired, ValueError):
+            raise PcProblem("Windows couldn't make a picture of your wallpaper") from None
+        if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise PcProblem("Windows couldn't make a picture of your wallpaper")
+        return png
 
     def known_folder(self, name: str) -> str:
         """Your Downloads, Documents, Desktop, Pictures, Music or Videos folder, where Windows really keeps it (OneDrive may

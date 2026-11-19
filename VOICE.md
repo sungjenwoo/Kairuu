@@ -767,6 +767,7 @@ bar, the task core and Guardian, like a typed order, and the Ember Glow pill sho
 | "who is the prime minister of India?", "what's the latest news on ...?" | Kairu answers short, Tenmin's way. For live facts it asks Kairu's research (a Guardian action) first |
 | "take control and play lofi music on YouTube" | The bar's card asks for your typed `yes` (Kairu's eyes, BAR.md); then it sees, acts and sees again, and Kairu tells you how it went |
 | "what do you see on my screen?" | Kairu's eyes look once, and Kairu says it |
+| "what's on my wallpaper?" | Kairu's eyes look once at the wallpaper's picture, and Kairu says it (Kairu Live is told never to guess what is on the screen: it always looks first) |
 | "remember that the hackathon is on 20 November" | Kept on this PC (memory.remember); Kairu never sees what it remembers |
 | Anything High (send, submit, delete, personal words) | The card opens in the bar; you type `yes` and the PIN. While it is open, Kairu Live's mic sends silence |
 | "Kairu, stop" (or "stop") | The emergency stop: everything halts, Safe Mode until `kairu resume`, and the mic goes off |

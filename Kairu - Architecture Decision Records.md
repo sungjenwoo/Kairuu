@@ -997,6 +997,10 @@ nothing is clicked or typed. Kairu's own windows, security, password, terminal a
 at, with no approval path. Taking control (mode "next") still needs the safe list, and every step it proposes is still
 decided by Guardian and the hands' rules. A window title is no longer put in quote marks in what is sent: with the word
 "password" in Kairu's own instructions, the backstop took a one-word title such as "WhatsApp" for a quoted password.
+The same day, after "what's on my wallpaper" got a guess: a describe look may also see the desktop wallpaper's picture
+(app "@wallpaper": a small PNG Windows' own System.Drawing makes of the file Windows names, in memory, never written), only
+to describe, never to take control; a plain colour is said by rules with nothing sent. Kairu Live is told never to guess
+what is on the screen and to look first.
 
 ## ADR-052 — Kairu Live in the bar: LiveKit hears, thinks and speaks; the bar, the task core and Guardian act (18 Nov 2026, proposed)
 

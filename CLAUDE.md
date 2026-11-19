@@ -211,7 +211,8 @@ Kairu Live in the bar (LiveKit hears, Groq thinks, ElevenLabs speaks; the bar, t
   (Gemini first) through the same privacy filter as brain.plan; the Builder's orders work at Main Kairu's own PC only.
 - Kairu's eyes (kairu/tasks/eyes.py, kairu/tasks/agent.py, BAR.md "Kairu's eyes", ADR-051 proposed, the owner's GO of
   18 Nov 2026): screen.look (Medium, private) is the one action that sends a picture: ONE window (on the safe list to take
-  control; "what's on my screen", mode describe, may see any other window, the owner's choice of 19 Nov 2026), never Kairu's
+  control; "what's on my screen", mode describe, may see any other window, and "what's on my wallpaper" the wallpaper's picture, the
+  owner's choices of 19 Nov 2026), never Kairu's
   own, a security, password, terminal or money window (screen._seen and the safe list, no approval path), as a PNG made in
   memory (kairu/hands.py png_of), never written, to Gemini only through Gateway.see, with the window's names and title (a
   line with a secret or an order left out; the backstop reads every word). tasks.eyes is Guardian's setting, never a
