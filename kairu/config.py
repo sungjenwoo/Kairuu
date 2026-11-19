@@ -23,8 +23,9 @@ tasks.work_folder (BAR.md): the only folder Kairu's file skills may touch. Defau
 on first use. Guardian hands it to them itself, so a request can never set it; only you change it, here, and restart Guardian.
 tasks.bar_key: the letter for Ctrl+Alt+letter that shows and hides the Kairu bar, if another program holds Ctrl+Alt+Space.
 It can never be K, Guardian's emergency stop.
-tasks.eyes (BAR.md "Kairu's eyes", ADR-051 proposed): true lets screen.look send a picture of ONE window on the safe list to
-Google Gemini for the screen agent ("take control and ..."); false, or no line at all, and no picture ever leaves this PC.
+tasks.eyes (BAR.md "Kairu's eyes", ADR-051 proposed): true lets screen.look send a picture of ONE window to Google Gemini
+for the screen agent ("take control and ...", a window on the safe list) and "what's on my screen" (any window it may see);
+false, or no line at all, and no picture ever leaves this PC.
 
 voice (VOICE.md): enabled switches speech in and out on; voice.engine is how Kairu hears you: whisper-base.en (the default;
 plain "whisper" means it too), whisper-tiny.en (smaller, hears you less well) or vosk (the small Vosk model, kept as the

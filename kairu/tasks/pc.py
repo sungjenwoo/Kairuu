@@ -2,7 +2,7 @@
 
 Only the skills in kairu/tasks/actions.py call this, inside Guardian's actions. backend() picks one of:
 
-    Windows    this PC: ctypes first (no new package), PowerShell only for brightness and Wi-Fi, whose scripts are fixed
+    Windows    this PC: ctypes first (no new package), PowerShell only for brightness, Wi-Fi and the Store apps' list, whose scripts are fixed
     StandIn    KAIRU_TEST_PC names a folder: a pretend PC in a file, so tests never close an app or restart this PC
     NotHere    any other system: every call says "not on this system"
 
@@ -12,6 +12,7 @@ action ends, and an app you asked for must stay open. Nothing here ever kills a 
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -21,6 +22,34 @@ from pathlib import Path
 TEST_PC = "KAIRU_TEST_PC"
 SIGN_IN = "\x00sign-in"  # ask_box: the page wants you to sign in
 SCRIPT_SECONDS = 20
+
+# Microsoft Store apps (WhatsApp, Spotify from the Store, ...) have no Start Menu shortcut and no App Path: Windows starts them
+# by their app ID, through Explorer, as shell:AppsFolder\<ID>. Only IDs Windows itself lists (Get-StartApps) are ever used,
+# and each is checked against this shape again just before it starts, so a name typed or said never becomes one.
+STORE_PREFIX = "shell:AppsFolder\\"
+STORE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{0,99}_[a-z0-9]{13}![A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+# Never started as a Store app: Windows Security, Settings, the terminal, the sign-in and lock screens
+NEVER_STORE = re.compile(r"(?:Microsoft\.(?:Windows\.)?SecHealthUI|windows\.immersivecontrolpanel|Microsoft\.WindowsTerminal\w*|"
+                         r"Microsoft\.LockApp|Microsoft\.CredDialogHost|Microsoft\.Windows\.CloudExperienceHost)_",
+                         re.IGNORECASE)
+STORE_SCRIPT = ("[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
+                "Get-StartApps | ForEach-Object { $_.Name + [char]9 + $_.AppID }")
+
+
+def store_apps_of(listed: str) -> dict[str, str]:
+    """Name -> shell:AppsFolder\\<ID>, from Get-StartApps' lines (name, a tab, app ID): only packaged apps' IDs."""
+    found: dict[str, str] = {}
+    for line in listed.splitlines():
+        name, _, app_id = line.partition("\t")
+        name, app_id = " ".join(name.split()), app_id.strip()
+        if name and STORE_ID.fullmatch(app_id) and not NEVER_STORE.match(app_id):
+            found.setdefault(name, STORE_PREFIX + app_id)
+    return found
+
+
+def is_store_app(path: str) -> bool:
+    return path.startswith(STORE_PREFIX) and bool(STORE_ID.fullmatch(path[len(STORE_PREFIX):])) and \
+        not NEVER_STORE.match(path[len(STORE_PREFIX):])
 
 
 class NotOnThisSystem(Exception):
@@ -84,7 +113,13 @@ class StandIn:
     def apps(self) -> dict[str, str]:
         return self.state().get("apps", {})
 
+    def store_apps(self) -> dict[str, str]:
+        """pc.json's "store_apps" lines, as Get-StartApps prints them (name, a tab, app ID), read like Windows' own."""
+        return store_apps_of("\n".join(self.state().get("store_apps", [])))
+
     def launch(self, path: str) -> None:
+        if path.startswith(STORE_PREFIX) and not is_store_app(path):
+            raise PcProblem("that isn't an app Windows listed")
         time.sleep(float(self.state().get("slow", 0)))  # a test's slow step, to stop in the middle of a plan
         self._change(f"launch {path}")
 
@@ -337,8 +372,23 @@ class Windows:
                 pass
         return found
 
+    def store_apps(self) -> dict[str, str]:
+        """Microsoft Store apps, from Windows' own list of Start apps (Get-StartApps, a fixed script): name -> shell:AppsFolder\\ID.
+        Asked only when an app isn't among the shortcuts and App Paths, as it takes PowerShell a second or two."""
+        shell = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0",
+                             "powershell.exe")
+        try:
+            done = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", STORE_SCRIPT], capture_output=True,
+                                  timeout=SCRIPT_SECONDS, creationflags=0x08000000)  # CREATE_NO_WINDOW
+        except (OSError, subprocess.TimeoutExpired):
+            return {}
+        return store_apps_of(done.stdout.decode("utf-8", "replace"))
+
     def launch(self, path: str) -> None:
-        """Through Explorer, so that the app belongs to your desktop and stays open when this action ends."""
+        """Through Explorer, so that the app belongs to your desktop and stays open when this action ends. A Store app is
+        started by the app ID Windows listed (shell:AppsFolder\\ID), checked again here."""
+        if path.startswith(STORE_PREFIX) and not is_store_app(path):
+            raise PcProblem("that isn't an app Windows listed")
         explorer = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "explorer.exe"
         _hand_to_desktop([str(explorer), path])
 

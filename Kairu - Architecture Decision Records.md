@@ -990,6 +990,14 @@ Gemini: "it is better if we choose Gemini because of the hackathon" (the Google 
 - Orders at Main Kairu's own PC only (source "pc").
 - Unchanged: no Guardian rule loosened, no existing test removed or loosened; Critical stays blocked with no approval path.
 
+**Change asked by the owner (19 Nov 2026, proposed with this ADR):** "when kairu is controlling my laptop then it should know
+what's on my screen, fix this one", after "what's on my screen" with WhatsApp in front was refused as off the safe list.
+A look in mode "describe" ("what's on my screen") may now see any window screen._seen allows: it only tells the owner, and
+nothing is clicked or typed. Kairu's own windows, security, password, terminal and money apps and pages are still never looked
+at, with no approval path. Taking control (mode "next") still needs the safe list, and every step it proposes is still
+decided by Guardian and the hands' rules. A window title is no longer put in quote marks in what is sent: with the word
+"password" in Kairu's own instructions, the backstop took a one-word title such as "WhatsApp" for a quoted password.
+
 ## ADR-052 — Kairu Live in the bar: LiveKit hears, thinks and speaks; the bar, the task core and Guardian act (18 Nov 2026, proposed)
 
 **Why (the owner, 18 Nov 2026):** after choosing LiveKit for Kairu's voice and building "Kairu Live" (LiveKit Agents,

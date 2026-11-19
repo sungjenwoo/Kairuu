@@ -14,8 +14,9 @@ own OCR (Windows.Media.Ocr) through a fixed PowerShell script on its standard in
 never written to disk, never sent anywhere, and is gone when the step ends. Only its words come back, and they are data.
 
 Kairu's eyes (ADR-051 proposed, BAR.md "Kairu's eyes"): the same picture of ONE window, made a PNG in memory by png_of, is
-the one picture that leaves the PC: screen.look (kairu/tasks/eyes.py) sends it to Google Gemini, only for a window on the safe
-list that is not Kairu's own, a security, password or money window. It is still never written to disk.
+the one picture that leaves the PC: screen.look (kairu/tasks/eyes.py) sends it to Google Gemini, only for a window that is not
+Kairu's own, a security, password, terminal or money window (and on the safe list when it takes control). It is still
+never written to disk.
 """
 
 import functools

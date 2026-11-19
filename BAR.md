@@ -78,7 +78,7 @@ It says `Safe Mode` and refuses in Safe Mode, and `Guardian is not running` if G
 | Skill | Tier | Say | What it does |
 | --- | --- | --- | --- |
 | `apps.list_open` | Low, read-only | "what's open?" | The visible windows' apps and titles |
-| `apps.open` | Low | "open Chrome" | Only an app found in your Start Menu shortcuts or App Paths; never a typed path or command line |
+| `apps.open` | Low | "open Chrome", "open WhatsApp" | Only an app found in your Start Menu shortcuts or App Paths, then a Microsoft Store app by the ID Windows lists (Get-StartApps; never Windows Security, Settings or the terminal); never a typed path or command line |
 | `apps.arrange` | Low | "put Chrome on the left half", "maximize Chrome", "minimize ...", "bring ... to the front" | Moves that app's window |
 | `apps.close` | Medium | "close Notepad" | Asks politely (WM_CLOSE). It never kills a program, so an app may ask you to save first |
 | `files.rename` | Medium | "rename a.txt to b.txt" | Inside your work folder only; overwrites nothing; can be undone |
@@ -511,8 +511,10 @@ step, or you refuse a card; after 3 steps in a row that didn't work; when the sa
 steps or 10 minutes. You get one line: what Gemini said, and the steps done.
 
 **What may leave the PC, and what never does.**
-- A picture of one window, its buttons' names and its title, only for an app on the safe list (the built-in one and the apps
-  you marked safe with your PIN), and never of Kairu's own windows, a security, password or terminal app, or a bank or
+- A picture of one window, its buttons' names and its title. To take control, only for an app on the safe list (the
+  built-in one and the apps you marked safe with your PIN). "What's on my screen" only tells you, so it looks at any other
+  window too, such as WhatsApp (the owner's choice of 19 Nov 2026): nothing is clicked or typed. Never of Kairu's own windows,
+  a security, password or terminal app, or a bank or
   payment page. If the app in front is one of those, Kairu starts blind: Gemini gets only your goal and no picture, and
   usually begins by launching an app or visiting a site.
 - To Gemini only (generativelanguage.googleapis.com, the key from `kairu provider add gemini`), never to Groq, Cloudflare or

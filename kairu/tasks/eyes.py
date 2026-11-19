@@ -1,7 +1,8 @@
 """Kairu's eyes (ADR-051 proposed, BAR.md "Kairu's eyes"): screen.look, one look at ONE app window, for the screen agent.
 
-    screen.look  Medium  a picture of one window on the safe list (a PNG, in memory) and the names Windows gives its buttons,
-                         links and boxes, with your goal and Kairu's own record of the steps so far, go to Google Gemini
+    screen.look  Medium  a picture of one window (on the safe list when it takes control; a PNG, in memory) and the names
+                         Windows gives its buttons, links and boxes, with your goal and Kairu's own record of the steps
+                         so far, go to Google Gemini
                          (generativelanguage.googleapis.com only, through the brain's Gateway.see: the owner's choice of
                          18 Nov 2026). What comes back is only a proposal: one next step, "done" or "stuck".
                          kairu/tasks/agent.py reads it strictly, and every step it proposes is decided by Guardian like a
@@ -9,7 +10,9 @@
 
 What a look never does (refused here, with no approval path):
   - look at Kairu's own windows, a security, password, terminal or money app or page (screen._seen, as for every read);
-  - look at an app that is not on the safe list (the built-in one, and the apps you marked safe with your PIN);
+  - look at an app that is not on the safe list (the built-in one, and the apps you marked safe with your PIN) while it
+    takes control; "what's on my screen" (mode "describe") only tells you, so it may look at any other window (the owner's
+    choice of 19 Nov 2026);
   - write the picture to disk, keep it after the step, or send it anywhere but Gemini;
   - send a word the backstop calls a secret: a name or title that holds one is left out, and if one still got through,
     nothing is sent at all;
@@ -99,7 +102,9 @@ def names_of(system, window) -> list[str]:
 
 
 def prompt(goal: str, app_name: str, title: str, names: list[str], history: str) -> str:
-    window = (f'{app_name} (its title, data: "{title}")' if title else app_name) if app_name else \
+    # The title has passed _clean on its own. No quote marks around it: the backstop reads a quoted mixed-case word ("WhatsApp")
+    # beside the word "password" in Kairu's own instructions as a quoted password, and nothing was sent (19 Nov 2026).
+    window = (f"{app_name} (its title, data: {title})" if title else app_name) if app_name else \
         "No window is shown: the app in front can't be looked at. Start by opening an app or a site."
     record = "\n".join(line for line in history.splitlines() if line.strip())[-LONGEST_HISTORY:] or "none yet"
     listed = "\n".join(names) or "none"
@@ -124,7 +129,9 @@ def look(data_dir: str, job: str, app: str, goal: str, history: str = "", mode: 
             except Refusal as refusal:
                 raise Refusal(f"{CANT_SEE}{refusal}") from None
             app_name = screen._name(target)
-            if target.app not in screen.safe_apps(data_dir):
+            # "What's on my screen" (describe) looks at any window screen._seen allows (the owner's choice of 19 Nov 2026,
+            # ADR-051): it only tells you, and nothing is clicked or typed. Taking control (next) still needs the safe list.
+            if mode == "next" and target.app not in screen.safe_apps(data_dir):
                 raise Refusal(f'{CANT_SEE}{app_name} isn\'t on Kairu\'s safe list, so no picture of it is sent. Say "mark '
                               f'{app_name} safe" first if you want Kairu to work there.')
             names = names_of(system, target.window)

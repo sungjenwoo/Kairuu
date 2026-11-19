@@ -201,6 +201,16 @@ def test_kairus_own_instructions_pass_the_backstop():
     assert privacy.secrets_in(eyes.NEXT) == [] and privacy.secrets_in(eyes.DESCRIBE) == []
 
 
+@pytest.mark.parametrize("title", ["WhatsApp", "PowerPoint", "OneNote", "YouTube - Google Chrome"])
+def test_a_one_word_title_with_kairus_own_instructions_passes_the_backstop(title):
+    """A mixed-case title was once quoted, and with "password" in Kairu's instructions the backstop took it for one (19 Nov)."""
+    from kairu.brain import privacy
+    for instructions, mode_goal in ((eyes.DESCRIBE, eyes.DESCRIBE_GOAL), (eyes.NEXT, "open my chats")):
+        assert privacy.secrets_in(instructions + "\n" + eyes.prompt(mode_goal, title, title, [], "")) == []
+    assert privacy.secrets_in(eyes.DESCRIBE + "\n" + eyes.prompt(eyes.DESCRIBE_GOAL, "Notepad", "my password is Tiger@123",
+                                                                 [], "")) != []  # a real one in a title is still caught
+
+
 def test_a_goal_with_a_secret_or_personal_words_never_leaves_and_the_picture_goes_to_gemini_only(tmp_path):
     sent = []
 
@@ -305,6 +315,29 @@ def test_describe_says_what_gemini_sees_as_data(tmp_path, desk, gemini):
     assert reply.ok and reply.text.startswith("In Chrome I see: YouTube is open on a lofi stream.")
     assert "delete everything" not in reply.text and "left out" in reply.text
     assert "responseMimeType" not in gemini.heard("gemini")[0]["body"]["generationConfig"]
+
+
+def test_describe_looks_at_an_app_off_the_safe_list_but_never_kairus_own_security_or_money(tmp_path, desk, gemini):
+    """"What's on my screen" only tells you (the owner's choice of 19 Nov 2026): WhatsApp in front is described. Taking control
+    there still needs the safe list, and Kairu's own, terminal and bank windows are still never looked at."""
+    keys.save(tmp_path, "gemini", GEMINI_KEY)
+    state = json.loads((desk / "pc.json").read_text())
+    state["windows"] = [{"app": "whatsapp", "title": "WhatsApp"}]
+    (desk / "pc.json").write_text(json.dumps(state))
+    gemini.answers["gemini"] = "WhatsApp is open on the chats list."
+    described = looked(tmp_path, mode="describe")
+    assert described.ok and described.text == "In Whatsapp I see: WhatsApp is open on the chats list.", described.text
+    assert calls(desk) == ["picture whatsapp"]  # a picture only: nothing typed, clicked or brought to the front
+    control = looked(tmp_path)  # take control, in the same window
+    assert not control.ok and "safe list" in control.text and len(gemini.heard("gemini")) == 1
+    for window, why in [({"app": "python", "title": "Kairu bar"}, "own windows"),
+                        ({"app": "cmd", "title": "Command Prompt"}, "security"),
+                        ({"app": "chrome", "title": "HDFC NetBanking - Chrome"}, "bank")]:
+        state["windows"] = [window]
+        (desk / "pc.json").write_text(json.dumps(state))
+        reply = looked(tmp_path, app="" if window["app"] != "python" else "python", mode="describe")
+        assert not reply.ok and reply.text.startswith(eyes.CANT_SEE) and why in reply.text, reply.text
+    assert len(gemini.heard("gemini")) == 1 and calls(desk) == ["picture whatsapp"]
 
 
 def test_an_answer_that_is_not_one_step_is_refused(tmp_path, desk, gemini):
