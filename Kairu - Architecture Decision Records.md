@@ -1001,6 +1001,13 @@ The same day, after "what's on my wallpaper" got a guess: a describe look may al
 (app "@wallpaper": a small PNG Windows' own System.Drawing makes of the file Windows names, in memory, never written), only
 to describe, never to take control; a plain colour is said by rules with nothing sent. Kairu Live is told never to guess
 what is on the screen and to look first.
+Then the owner: "Kairu can see the whole screen, whether the apps are open or closed, it will say exactly what's on the
+screen." A describe look may see the whole screen (app "@screen"): every monitor by BitBlt, in memory; each window it may
+never show (screen._check_window: Kairu's own, security, password, terminal, money; and any window whose program Windows
+doesn't name) is painted black first, back to front, and an ordinary opaque window in front of one is put back, so only the
+hidden window's own pixels go black. Only program names go with it, never a title. Only to describe; taking control still
+looks at one window on the safe list. Kairu Live's look_at_screen now looks at the whole screen unless asked for the app in
+front. Everything else on the screen (a chat, an email) goes to Gemini with the picture: said in BAR.md.
 
 ## ADR-052 — Kairu Live in the bar: LiveKit hears, thinks and speaks; the bar, the task core and Guardian act (18 Nov 2026, proposed)
 

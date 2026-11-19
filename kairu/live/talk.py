@@ -84,8 +84,9 @@ YOUR TOOLS (use them, don't guess):
   type it in the Kairu bar: "open chrome", "search lofi music on youtube", "set volume to 40".
 - take_control: for anything that needs looking and clicking step by step ("play the first video", "find the latest
   email from Omesh"). The bar shows the goal and {owner} types yes there first.
-- look_at_screen: whenever {owner} asks what's on the screen, in a window or on the wallpaper (part="wallpaper" for the
-  wallpaper or desktop background). You can't see the screen yourself: never guess what is on it, always look first.
+- look_at_screen: whenever {owner} asks what's on the screen. part="screen" (the default) looks at the whole screen, every
+  window that is open; part="app" only the app in front; part="wallpaper" the wallpaper or desktop background. You can't
+  see the screen yourself: never guess what is on it, always look first.
 - remember: when {owner} asks you to remember something. You never see what Kairu remembers: if asked, say it is
   shown in the Kairu bar.
 Before a tool that takes a few seconds, say one short line first, like "On it!" or "Let me check."
@@ -108,6 +109,17 @@ Today is {today}. The time when this chat started was {now}."""
 # --- the line to the listener ------------------------------------------------------------------------------------------
 
 _out_lock = threading.Lock()
+
+
+def screen_order(part: str) -> str:
+    """look_at_screen's order to the bar: the whole screen by default (the owner's ask of 19 Nov 2026), or the app in front,
+    or the wallpaper."""
+    part = (part or "").lower()
+    if "wallpaper" in part or "background" in part:
+        return "what's on my wallpaper"
+    if part.strip() in ("app", "window", "the app", "the window", "app in front", "front"):
+        return "what do you see on my screen"
+    return "what's on my whole screen"
 
 
 def send(message: dict) -> None:
@@ -460,13 +472,12 @@ def make_agent(bridge: Bridge, owner: str):
 
         @function_tool
         async def look_at_screen(self, context: RunContext, part: str = "screen") -> str:
-            """Look once and say what is there: the app in front, or the desktop wallpaper.
+            """Look once and say what is there: the whole screen, the app in front, or the desktop wallpaper.
 
             Args:
-                part: "screen" for the app in front, or "wallpaper" for the desktop wallpaper or background
+                part: "screen" for the whole screen (default), "app" for the app in front, "wallpaper" for the wallpaper
             """
-            wall = "wallpaper" in part.lower() or "background" in part.lower()
-            return await ask_the_bar("what's on my wallpaper" if wall else "what do you see on my screen", ORDER_SECONDS)
+            return await ask_the_bar(screen_order(part), ORDER_SECONDS)
 
         @function_tool
         async def research(self, context: RunContext, question: str, deep: bool = False) -> str:

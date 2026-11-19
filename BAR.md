@@ -491,6 +491,7 @@ again, one step at a time, until the job is done.
 | --- | --- |
 | "take control and play lofi music on YouTube", "take control: search flights to Goa", "take over my laptop and open Notepad and write a to-do list", "use my screen to ...", "look at my screen and ..." | You see the goal and that a picture of one window goes to Google Gemini; you type `yes`; then Kairu looks, does one step, looks again ... at most 15 steps, 10 minutes |
 | "what do you see on my screen", "look at my screen", "describe the screen" | One look: Gemini says in two or three sentences what the app in front shows |
+| "what's on my whole screen", "describe the entire screen" (and Kairu Live's "what's on my screen") | One look at every monitor: each window Kairu must never show (its own bar and pill, security, password, terminal and money windows, and any window whose program Windows doesn't name) is painted black first, back to front, in memory; then Gemini says what is open and what each window shows. Only to describe, never to take control |
 | "what's on my wallpaper", "describe my wallpaper", "what do you see on the background" | One look at your desktop wallpaper's picture (a small PNG Windows makes of it, in memory): Gemini describes it. Only to describe, never to take control; a plain colour is said by rules, with nothing sent |
 | "take control" alone | Kairu asks what to do |
 
@@ -515,7 +516,9 @@ steps or 10 minutes. You get one line: what Gemini said, and the steps done.
 - A picture of one window, its buttons' names and its title. To take control, only for an app on the safe list (the
   built-in one and the apps you marked safe with your PIN). "What's on my screen" only tells you, so it looks at any other
   window too, such as WhatsApp (the owner's choice of 19 Nov 2026): nothing is clicked or typed. "What's on my wallpaper"
-  sends a small picture of your wallpaper the same way (19 Nov 2026). Never of Kairu's own windows,
+  sends a small picture of your wallpaper the same way, and "what's on my whole screen" a picture of every monitor with
+  those windows painted black before it leaves (19 Nov 2026). Whatever else is showing, a chat or an email included, goes
+  to Gemini with it. Never of Kairu's own windows,
   a security, password or terminal app, or a bank or
   payment page. If the app in front is one of those, Kairu starts blind: Gemini gets only your goal and no picture, and
   usually begins by launching an app or visiting a site.

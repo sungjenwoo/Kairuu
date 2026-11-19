@@ -280,6 +280,21 @@ class StandIn:
             log.write(f"picture {window.app}\n")
         return hands.png_of(b"\x80\x80\x80\xff" * 64, 8, 8)[0]
 
+    def screen_windows(self) -> list[tuple[Window, tuple[int, int, int, int], tuple[int, int, int, int], bool]]:
+        """pc.json's "windows", front first, each with its "rect" (default the whole screen) and "opaque" (default true)."""
+        found = []
+        for number, item in enumerate(self.state().get("windows", []), 1):
+            rect = tuple(item.get("rect", (0, 0, 1920, 1080)))
+            found.append((Window(number, item["app"], item["title"]), rect, rect, bool(item.get("opaque", True))))
+        return found
+
+    def screen_png(self, regions: list[tuple[str, tuple[int, int, int, int], str]]) -> bytes:
+        """A small grey PNG; calls.log says what was hidden and shown, back to front."""
+        from kairu import hands
+        with open(self.folder / "calls.log", "a", encoding="utf-8") as log:
+            log.write("picture screen " + " ".join(f"{kind}:{app or '?'}" for kind, _, app in regions) + "\n")
+        return hands.png_of(b"\x80\x80\x80\xff" * 64, 8, 8)[0]
+
     def wallpaper_png(self) -> bytes | str:
         """pc.json's "wallpaper": "picture" (a small grey PNG), "plain" (a plain colour), anything else: none to see."""
         kind = self.state().get("wallpaper", "")
@@ -670,6 +685,57 @@ class Windows:
         bar's card included) as a PNG, in memory only. Never written to disk; screen.look sends it to Gemini."""
         from kairu import hands
         pixels, width, height, _, _ = hands.capture(window)
+        try:
+            return hands.png_of(pixels, width, height)[0]
+        finally:
+            del pixels
+
+    def screen_windows(self) -> list[tuple[Window, tuple[int, int, int, int], tuple[int, int, int, int], bool]]:
+        """Every window that may show on the screen now, front first: visible, not minimised, not cloaked, tool windows and
+        untitled ones too. (window, its whole rectangle, its visible frame, opaque): opaque is an ordinary titled window that
+        is not layered, see-through or a tool window. Rectangles in real pixels."""
+        import ctypes
+        from ctypes import wintypes
+        user32, found = _user32(), []
+        try:
+            user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # per-monitor v2, as hands.capture_screen
+        except (AttributeError, OSError):
+            pass
+        dwm = ctypes.WinDLL("dwmapi")
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def each(hwnd, _):
+            if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
+                return True
+            cloaked = wintypes.DWORD()
+            dwm.DwmGetWindowAttribute(wintypes.HWND(hwnd), 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked))  # DWMWA_CLOAKED
+            outer = wintypes.RECT()
+            if cloaked.value or not user32.GetWindowRect(hwnd, ctypes.byref(outer)) or outer.right <= outer.left or \
+                    outer.bottom <= outer.top:
+                return True
+            frame = wintypes.RECT()
+            if dwm.DwmGetWindowAttribute(wintypes.HWND(hwnd), 9, ctypes.byref(frame), ctypes.sizeof(frame)) != 0:
+                frame = outer  # DWMWA_EXTENDED_FRAME_BOUNDS: without the invisible borders
+            length = user32.GetWindowTextLengthW(hwnd)
+            title = ctypes.create_unicode_buffer(length + 1)
+            if length:
+                user32.GetWindowTextW(hwnd, title, length + 1)
+            style = user32.GetWindowLongW(hwnd, -20)  # GWL_EXSTYLE
+            opaque = bool(length) and not style & (0x80 | 0x20 | 0x80000)  # WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_EX_LAYERED
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            found.append((Window(int(hwnd), _program_of(pid.value), title.value),
+                          (outer.left, outer.top, outer.right, outer.bottom), (frame.left, frame.top, frame.right, frame.bottom),
+                          opaque))
+            return True
+
+        user32.EnumWindows(each, 0)
+        return found
+
+    def screen_png(self, regions: list[tuple[str, tuple[int, int, int, int], str]]) -> bytes:
+        """The whole screen as a PNG, in memory only, with the "hide" regions painted black (hands.capture_screen)."""
+        from kairu import hands
+        pixels, width, height = hands.capture_screen([(kind, rect) for kind, rect, _ in regions])
         try:
             return hands.png_of(pixels, width, height)[0]
         finally:

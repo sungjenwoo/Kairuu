@@ -44,7 +44,9 @@ DESCRIBE = re.compile(
     r"(?:what do you see|what can you see|look at|describe|tell me what(?:'s| is) on)(?: on)? (?:the |my )?screen"
     r"(?: (?:in|of) (?P<app>[\w .+-]{2,30}))?|what do you see(?: in (?P<app2>[\w .+-]{2,30}))?"
     r"|(?P<wall>(?:what(?:'s|s| is)(?: there)? (?:on|in)|what do you see (?:on|in)|what can you see (?:on|in)|look at|describe|"
-    r"tell me what(?:'s|s| is) (?:on|in)) (?:the |my )?(?:desktop )?(?:wallpaper|background(?: picture| image)?))",
+    r"tell me what(?:'s|s| is) (?:on|in)) (?:the |my )?(?:desktop )?(?:wallpaper|background(?: picture| image)?))"
+    r"|(?P<whole>(?:what(?:'s|s| is)(?: there)? on|what do you see on|what can you see on|look at|describe|"
+    r"tell me what(?:'s|s| is) on|see) (?:the |my )?(?:whole|full|entire|complete) (?:screen|display|desktop))",
     re.IGNORECASE)
 # a step that did not work and ends the run at once: refused by Guardian, by the hands' own rules, or by you
 ENDS_AT_ONCE = ("Refused", "Guardian refused", "Not done", "Not sent", "Stopped")
@@ -146,6 +148,8 @@ class ScreenAgent:
         if described:
             if described.group("wall"):
                 return self.describe(eyes.WALLPAPER)
+            if described.group("whole"):
+                return self.describe(eyes.SCREEN)
             return self.describe((described.group("app") or described.group("app2") or "").strip())
         if TAKE_CONTROL_ALONE.fullmatch(text):
             return 'Tell me what to do, such as: take control and play lofi music on YouTube.'
