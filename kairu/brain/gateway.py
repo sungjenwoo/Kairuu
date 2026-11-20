@@ -54,7 +54,11 @@ from kairu.research import quarantine
 ANSWERED, NEEDS_APPROVAL, REFUSED, NOT_SENT = "answered", "needs_approval", "refused", "not_sent"
 SEARCH = "search"  # only between ask() and from_the_web(): this question needs the web first; never stored
 WEATHER = "weather"  # only between ask() and kairu/research/weather.py: Open-Meteo answers it; never stored
+LOCATION = "location"  # only between ask() and kairu/research/where.py: Windows' location answers it; never stored
 MEMORY = "memory"  # only between ask() and kairu/memory/conduct.py: Guardian is asked to remember or forget; never stored
+CHEAPEST = ("\nThis question wants the lowest price. From the results only, name the two or three best low-cost options, "
+            "cheapest first: each with its price as the page gives it and the website's name (like Swiggy or Zomato), "
+            "in one short sentence each. Never make up a price. Then ask if they want the best one opened.")
 LONGEST_QUESTION = 2000
 WAIT_SECONDS = 5  # a provider free again within this long is waited for, once
 LONGEST_ANSWER = 1200
@@ -186,6 +190,12 @@ class Gateway:
             self.store.forget_context(source)
             return Result(REFUSED, "L3", f"Not sent: it has {verdict.why()}. Secrets never leave this PC, "
                                          "not even with your approval.", reasons=verdict.reasons, route=route)
+        if route.name == "location" and source != "pc":
+            return Result(ANSWERED, "L0", "I can tell where you are only at your PC.", route=route)
+        if route.name == "location" and self.settings.get("research"):
+            return Result(LOCATION, "L3", route=route)  # "where am I?": kairu/brain/ask.py asks Guardian for it
+        if route.name == "location":
+            return Result(ANSWERED, "L0", "Web research is off, so I can't look up where you are.", route=route)
         if route.name == "weather" and self.settings.get("research") and not verdict.personal:
             return Result(WEATHER, "L3", route=route, search=route.query)  # the place: kairu/brain/ask.py looks it up
         search = self.search_words(route.query) if route.research and self.settings.get("research") else ""
@@ -420,6 +430,8 @@ class Gateway:
             return self._noted(result, found.problem), []
         web = f"Question: {question}\n\n{evidence.text}"
         system = SYSTEM + (tenmin.EXPLAIN if tenmin.explain_mode(question) else "") + WEB_RULES.format(today=_today(self.now()))
+        if router.cheap_words(router.plain(question)):  # "find cheap biryani": the best of them, cheapest first
+            system += CHEAPEST
         before = self.messages("", previous)[1:-1]
         result = self._send([{"role": "system", "content": system}, *before, {"role": "user", "content": web}], names, "",
                             started, pinned=pinned)
@@ -551,7 +563,7 @@ class Gateway:
             except KeyRefused as error:
                 self.store.leave_alone(name, self.now() + KEY_REFUSED, "refused its key")
                 self.store.event(name, "key", str(error))
-                skipped.append(f"{provider.label} refused its key")
+                skipped.append(f"{provider.label} refused its key (add a working one with `kairu provider add {name}`)")
                 continue
             except Unreachable as error:
                 self.store.leave_alone(name, self.now() + 60, "could not be reached")

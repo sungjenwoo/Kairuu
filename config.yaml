@@ -8,6 +8,8 @@ voice:
   # style: warm         # how Kairu says an answer: warm (default), lively, calm or plain (VOICE.md "How Kairu sounds")
   # tts: kokoro         # the voice engine: kokoro (default, human-sounding; VOICE.md "Kokoro") or piper
   # kokoro_voice: af_heart  # Kokoro's voice; `kairu voice try --voices` plays each so you can pick
+  # live: true          # Kairu Live (LiveKit) is the bar's voice: Deepgram hears, Gemini thinks, ElevenLabs speaks (VOICE.md "Kairu Live")
+  # live_folder: C:\Users\you\kairu-live\kairu-live   # the Kairu Live folder, with its .venv and .env
 research:
   enabled: false   # web research is off: Guardian refuses every research.* action; true turns on live search (RESEARCH.md)
 

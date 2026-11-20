@@ -752,3 +752,156 @@ compared your voice at all: a short order like "Kairu, open Notepad" often had f
 - **`kairu voice enroll` now also asks for three short orders** ("Kairu, open Notepad.", "Kairu, volume fifty.", "Kairu,
   what's open?"; at least 0.6 s each), and every sentence counts the same in your voice print (each made the same length
   first), so short orders weigh as much as the long sentences. **Run `kairu voice enroll` again** to get this.
+
+## Kairu Live in the bar (voice.live, ADR-052 proposed, the owner's GO of 18 Nov 2026)
+
+"The screen control AI agent and the LiveKit voice part both are completed. Now connect all these things to the Kairu bar."
+Kairu Live (LiveKit Agents: Deepgram Flux hears, Groq thinks, ElevenLabs speaks) now runs from the bar. You switch it on
+with the bar's mic button or Ctrl+Alt+V and just talk: no "Kairu" needed. Everything it does on the PC goes through the
+bar, the task core and Guardian, like a typed order, and the Ember Glow pill shows it.
+
+| You | What happens |
+| --- | --- |
+| Ctrl+Alt+V (or the Mic button) | Kairu Live starts in about 10 seconds and says "Hey Saitej! Kairu here. What shall we do?" The bar says "Kairu Live is on" |
+| "open notepad", "search lofi music on youtube", "set volume to 40" | The pill turns red ("Opening Notepad…"), then "Done · Notepad is open". Kairu stays quiet: a finished task is a line, not a speech |
+| "who is the prime minister of India?", "what's the latest news on ...?" | Kairu answers short, Tenmin's way. For live facts it asks Kairu's research (a Guardian action) first |
+| "take control and play lofi music on YouTube" | The bar's card asks for your typed `yes` (Kairu's eyes, BAR.md); then it sees, acts and sees again, and Kairu tells you how it went |
+| "what do you see on my screen?" | Kairu's eyes look once, and Kairu says it |
+| "what's on my screen?" | Kairu Live looks at the whole screen (every window; Kairu's own, security, terminal and money windows blacked out first) and says what is open; "what's in the app in front" looks at that one window |
+| "what's on my wallpaper?" | Kairu's eyes look once at the wallpaper's picture, and Kairu says it (Kairu Live is told never to guess what is on the screen: it always looks first) |
+| "remember that the hackathon is on 20 November" | Kept on this PC (memory.remember); Kairu never sees what it remembers |
+| Anything High (send, submit, delete, personal words) | The card opens in the bar; you type `yes` and the PIN. While it is open, Kairu Live's mic sends silence |
+| "Kairu, stop" (or "stop") | The emergency stop: everything halts, Safe Mode until `kairu resume`, and the mic goes off |
+| Ctrl+Alt+V again (or the Mic button) | Kairu Live ends. It also ends after 10 minutes with no talk, on lock, sleep and every stop |
+
+**The pill:** blue while you or Kairu are talking (your words in it), warm red while an order is in hand, "Done" after;
+hidden when nobody is talking. In the open bar, your words are in the words line and Kairu's in the reply line.
+
+### Switch it on (once, about 5 minutes)
+
+It uses the Kairu Live folder you already set up on 18 Nov 2026 (its `.venv` has LiveKit, its `.env` has the keys), so
+nothing new is installed.
+
+1. In `config.yaml` (Notepad), under `voice:`:
+   ```yaml
+   voice:
+     enabled: true
+     live: true
+     live_folder: C:\Users\saitej\kairu-live\kairu-live
+   ```
+   and, for "take control", `eyes: true` under `tasks:` (BAR.md "Kairu's eyes").
+2. In PowerShell, in the Kairu folder: `py -3.12 -m kairu guardian quit`, `py -3.12 -m kairu guardian run`,
+   `py -3.12 -m kairu bar quit`, `py -3.12 -m kairu bar`.
+3. Don't run Kairu Live's own `agent.py console` or `agent.py dev` at the same time: one program holds the mic.
+
+Kairu Live reads only these lines of its `.env`: `DEEPGRAM_API_KEY`, `GROQ_API_KEY`, `GOOGLE_API_KEY` (or
+`GEMINI_API_KEY`), `ELEVEN_API_KEY`, `GROQ_MODEL`, `GROQ_FALLBACK_MODEL`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`,
+`ELEVEN_VOICE_ID`, `ELEVEN_FALLBACK_VOICE_ID`, `ELEVEN_MODEL`, `DEEPGRAM_VOICE` and `MASTER_NAME`. Deepgram is needed, and
+Groq or Gemini (Groq first); without ElevenLabs, Deepgram's Aura voice speaks. If
+ElevenLabs refuses Sia on the free plan, Kairu uses Sarah and says so once, as Kairu Live did.
+
+### It talks like your phone Kairu (18 Nov 2026)
+
+"Make talk.py use exactly the attached agent.py's settings." kairu/live/talk.py talks exactly as your own Kairu Live
+`agent.py` does on the phone; only what it does on the PC is the bar's:
+
+- **Ears and turns:** Silero VAD; Deepgram Flux (`flux-general-en`) with the key terms "Kairu" and your name, deciding when
+  your turn ends; LiveKit's own endpointing and interruption defaults (no extra limit: it waits for your whole sentence).
+- **Brain:** `GEMINI_MODEL`, then `GEMINI_FALLBACK_MODEL`, each with Gemini's own defaults (no temperature), and each given
+  **20 seconds** to answer (`attempt_timeout=20`), as on the phone. Preemptive replies off.
+- **Voice:** ElevenLabs `ELEVEN_VOICE_ID` (Sia) if a 2-letter test answers 200, else `ELEVEN_FALLBACK_VOICE_ID` (Sarah);
+  Deepgram Aura as the backup voice.
+- **Retries:** the same connection options (STT 10 retries and a 20 s liveness limit, LLM 4, TTS 5, 30 errors before it
+  gives up); up to 6 tool steps in one turn; emoji and markdown never spoken.
+- **Words:** the phone's instructions and greeting, with the bar's tools and the bar's Guardian rules. No memory line is
+  put in them (memory stays on the PC).
+
+**Why Gemini failed in the bar ("all LLMs failed", and slow replies):** talk.py's fallback used LiveKit's own limit of
+5 seconds for each model, which is also the HTTP timeout of each Gemini request. An answer that took longer (Gemini thinks
+first, and gets the instructions and five tools) was dropped, the backup was dropped the same way, and the session tried
+again up to 4 more times: about a minute, then "all LLMs failed". The phone gives each model 20 seconds. Tested with
+LiveKit 1.8.12 and a stand-in Gemini that takes 6 seconds: before, 5 tries and "all LLMs failed"; now one call, answered in
+6 seconds.
+
+### Groq thinks (19 Nov 2026)
+
+"The hackathon is gone, so should we leave Gemini and add the best LLM for Kairu?" Then: "GO." On the laptop, Gemini's
+free tier (about 10 requests a minute, and both Gemini models share it) kept failing in a fifth of a second with "all LLMs
+failed". Kairu Live now thinks with **Groq** (free, no card, about 30 requests a minute and 1,000 a day for each model):
+
+1. `openai/gpt-oss-120b` (`GROQ_MODEL`), then `openai/gpt-oss-20b` (`GROQ_FALLBACK_MODEL`): each has its own limit, so
+   the backup answers when the first says 429. Reasoning "low" (LiveKit's own choice for these), 20 s each.
+2. Gemini (`GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`) only if both Groq models can't, and only if `GOOGLE_API_KEY` is there.
+3. Hearing (Deepgram Flux), turn-taking, the voice (ElevenLabs) and the instructions stay as on the phone. Kairu's eyes
+   ("what's on my screen") still use Gemini, in the bar (BAR.md "Kairu's eyes").
+
+When it can't think, the bar now says the model's own reason in a few words ("Groq's free limit is used up for now
+(429). Wait a minute"), not only "all LLMs failed".
+
+**Set it up once (about 3 minutes):**
+1. At https://console.groq.com, sign in, open **API Keys**, click **Create API Key**, and copy it.
+2. In Notepad, open `C:\Users\saitej\kairu-live\kairu-live\.env` and add the line `GROQ_API_KEY=` with your key after it.
+3. In PowerShell, in that folder: `.\.venv\Scripts\python.exe -m pip install "livekit-agents[groq]==1.8.12"`.
+4. Restart the bar (`py -3.12 -m kairu bar quit`, `py -3.12 -m kairu bar`).
+
+### What leaves the PC, and what never does
+
+- With `voice.live` on, what you say goes to **Deepgram** (to hear the words), **Groq** (to think; **Google Gemini** only
+  if Groq can't) and **ElevenLabs** (to speak Kairu's answer; Deepgram if it can't). That is the difference from the offline voice; with
+  `voice.live` off (the default), nothing changes.
+- Kairu Live never sees: what Kairu remembers, your talk history, window titles, what a page, a window or a command shows,
+  or lists of files and apps. For those it hears only "It's shown in the Kairu bar." For a finished task it hears nothing.
+  It does hear Kairu's own refusal lines, an answer the brain got from the web (marked as data), the weather, "where am
+  I?" (the area and city only), and what Kairu's eyes said (kairu/live/relay.py). Each new session is told today's
+  Kairu Live talk so far, kept by the bar in memory only (see "Today's talk").
+- Nothing is written to disk: no sound, no words. Kairu Live's warnings stay in memory; if it ends with an error, its last
+  error line (cut short) is shown in the bar and written to guardian.log.
+
+### Today's talk: it remembers (19 Nov 2026)
+
+"It doesn't remember the previous works, like what's my location" (you, 19 Nov 2026). Each Kairu Live session used to
+start with an empty talk. Now the bar keeps **today's Kairu Live talk** (what you said, what Kairu said back; the last 30
+turns) **in its own memory only**, never on disk or in the audit log, and gives it to the next session, which puts it
+before its own greeting. So "where am I?" in the morning and "what's my location?" after lunch get the same answer without
+looking again, and Kairu knows what it found for you earlier. These words already went to Deepgram, Groq and ElevenLabs
+when they were said; nothing else is added (no memory line, talk history, window title, page or command text). A line with
+a secret is never kept; `brain.talk_history: false` keeps none; "forget our talks", a new day or the bar closing ends it.
+
+"Where am I?" said to Kairu Live goes to the bar as research, answered with the area and city from Windows' location
+(RESEARCH.md "Where am I?"). "Find low cost biryani websites" goes to the web for the cheapest options (RESEARCH.md "The
+cheapest options"). When Kairu's eyes can't look (for example "Google Gemini refused its key"), Kairu Live now says that
+line itself, with how to fix it (`kairu provider add gemini`), instead of a vague answer.
+
+### How the safety rules are kept
+
+- **No authority.** kairu/live/talk.py imports nothing of Kairu (a test reads it). Its five tools (do_on_pc, take_control,
+  look_at_screen, research, remember) only write an order, which the listener hands to the bar, which hands it to the task
+  core: Guardian decides every step, one order at a time. A spoken yes or PIN is never an order; Kairu Live can never fill
+  or press the card.
+- **Only your click.** live.talk (Medium) starts only for the session token of the mic you switched on, like voice.listen;
+  started any other way, it hears nothing. `voice.listen_at_start` never starts it. An emergency stop ends it and the program
+  it started.
+- **Only its own keys.** The talking program gets only the lines above from its `.env`, never Kairu's own settings.
+- **Fails closed.** With `voice.only_my_voice` or `voice.camera` on, Kairu Live doesn't start (it can't check your voice
+  print or your lips) and says so.
+
+### The Kairu Live test (you, about 10 minutes, on your own laptop)
+
+1. Ctrl+Alt+V. Within about 15 seconds: "Hey Saitej! Kairu here. What shall we do?" The bar says "Kairu Live is on".
+2. Say "open notepad". The pill turns red, then "Done · Notepad is open"; Kairu says nothing.
+3. Say "who is the prime minister of India?" Kairu answers in a sentence and asks one short question back.
+4. Say "take control and search lofi music on YouTube". Type `yes` in the bar's card. Chrome goes to YouTube and searches;
+   Kairu tells you it's done.
+5. Say "close notepad and send ..." or anything High: the card asks for `yes` and the PIN; say "yes" aloud first and see that
+   nothing happens until you type it.
+6. Say "Kairu, stop". Everything stops and the mic goes off; run `py -3.12 -m kairu resume` in PowerShell.
+7. Ctrl+Alt+V, then Ctrl+Alt+V again: Kairu Live starts and ends.
+
+### Honest limits
+
+- Built and tested on Linux with a stand-in talking program and LiveKit 1.8.12's own session code (no sound card, no
+  network); not yet run on Windows with your mic. The talking program uses LiveKit's own console mic and speaker classes
+  (livekit.agents.cli._legacy), so it needs LiveKit 1.8.x, as installed in your Kairu Live folder.
+- No email, camera or phone in the bar's Kairu Live: those tools of the standalone Kairu Live aren't Guardian actions yet.
+  The standalone folder still works on its own (`agent.py dev` for the phone), but not at the same time as the bar's.
+- Gemini's free tier counts each of your sentences as a request (about 500 a day on gemini-3.5-flash-lite).

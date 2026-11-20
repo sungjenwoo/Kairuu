@@ -989,3 +989,81 @@ Gemini: "it is better if we choose Gemini because of the hackathon" (the Google 
   free tier may keep what is sent and people at Google may read it: said on the card's wording in BAR.md and here.
 - Orders at Main Kairu's own PC only (source "pc").
 - Unchanged: no Guardian rule loosened, no existing test removed or loosened; Critical stays blocked with no approval path.
+
+**Change asked by the owner (19 Nov 2026, proposed with this ADR):** "when kairu is controlling my laptop then it should know
+what's on my screen, fix this one", after "what's on my screen" with WhatsApp in front was refused as off the safe list.
+A look in mode "describe" ("what's on my screen") may now see any window screen._seen allows: it only tells the owner, and
+nothing is clicked or typed. Kairu's own windows, security, password, terminal and money apps and pages are still never looked
+at, with no approval path. Taking control (mode "next") still needs the safe list, and every step it proposes is still
+decided by Guardian and the hands' rules. A window title is no longer put in quote marks in what is sent: with the word
+"password" in Kairu's own instructions, the backstop took a one-word title such as "WhatsApp" for a quoted password.
+The same day, after "what's on my wallpaper" got a guess: a describe look may also see the desktop wallpaper's picture
+(app "@wallpaper": a small PNG Windows' own System.Drawing makes of the file Windows names, in memory, never written), only
+to describe, never to take control; a plain colour is said by rules with nothing sent. Kairu Live is told never to guess
+what is on the screen and to look first.
+Then the owner: "Kairu can see the whole screen, whether the apps are open or closed, it will say exactly what's on the
+screen." A describe look may see the whole screen (app "@screen"): every monitor by BitBlt, in memory; each window it may
+never show (screen._check_window: Kairu's own, security, password, terminal, money; and any window whose program Windows
+doesn't name) is painted black first, back to front, and an ordinary opaque window in front of one is put back, so only the
+hidden window's own pixels go black. Only program names go with it, never a title. Only to describe; taking control still
+looks at one window on the safe list. Kairu Live's look_at_screen now looks at the whole screen unless asked for the app in
+front. Everything else on the screen (a chat, an email) goes to Gemini with the picture: said in BAR.md.
+
+## ADR-052 — Kairu Live in the bar: LiveKit hears, thinks and speaks; the bar, the task core and Guardian act (18 Nov 2026, proposed)
+
+**Why (the owner, 18 Nov 2026):** after choosing LiveKit for Kairu's voice and building "Kairu Live" (LiveKit Agents,
+Deepgram Flux, Gemini, ElevenLabs) as its own folder, and the screen agent (ADR-051): "the screen control ai agent and
+livekit voice part both are completed. now connect all this things to kairu bar. start building it."
+
+**Proposed (VOICE.md "Kairu Live", kairu/live/):**
+- One new policy action, live.talk (Medium, private, feature voice): Guardian starts kairu/live/listener.py when you switch
+  the mic on in the bar (or the workspace) with voice.live: true in config.yaml. Like voice.listen, it says hello on the
+  bar's voice link with the session token of the mic you switched on, and does nothing for any other; voice.listen_at_start
+  never starts it (only your click or Ctrl+Alt+V); an emergency stop ends it with everything it started.
+- The listener starts kairu/live/talk.py with the Python in voice.live_folder's .venv, giving it only the keys and settings it
+  uses from that folder's .env (never Kairu's own switches), with no console window. talk.py imports nothing of Kairu
+  (a test reads it): LiveKit Agents on this PC's mic and speaker, with WebRTC echo cancellation, no LiveKit room or server.
+- This changes one earlier rule, for voice.live only: what you say goes to Deepgram (the words), Groq (the thinking:
+  gpt-oss-120b, then gpt-oss-20b; the owner's GO of 19 Nov 2026, because Gemini's free 10 requests a minute kept running
+  out), Google Gemini (only if Groq can't) and ElevenLabs (Kairu's voice, Deepgram Aura as backup). Kairu's eyes still use
+  Gemini, in the bar, as ADR-051 says. Free tiers only, no card. Off unless you switch it on; voice.live is Guardian's
+  setting, never a request's. Nothing is written to disk; Kairu Live's warnings stay in memory, only its last error line
+  (cut short) reaches the bar and guardian.log.
+- Kairu Live holds no authority. Every order it wants done goes back to the bar and to the same task core as a typed order,
+  one at a time; Guardian decides each step, High still waits for "yes" and the PIN typed in the bar's card, Critical stays
+  refused. A spoken yes or PIN is never an order. While the card is open, Kairu Live's mic sends silence, and its orders are
+  answered "not done" until you answer the card.
+- What Kairu Live's Gemini hears back is cut by kairu/live/relay.py: nothing for a finished task (it stays quiet; the pill
+  says "Done"), Kairu's own refusal line, a web answer from a free cloud AI (L3) or the weather, and what Kairu's eyes
+  said, each marked as data; anything else (memory lines, talk history, window titles, page or command text, lists) only
+  "It's shown in the Kairu bar."
+- "Kairu, stop" heard by Kairu Live is the emergency stop, done by the listener as voice.listen does it. The mic goes off
+  after 10 minutes with no talk. Kairu Live does not start while voice.only_my_voice or voice.camera is on (it can't check
+  either), and says so.
+- The pill and the bar show Kairu Live like the offline voice: blue while you or Kairu talk, red while an order is in hand,
+  "Done" after; your words in the bar's words line, Kairu's in its reply line.
+- Unchanged: no Guardian rule loosened, no existing test removed or loosened; Critical stays blocked with no approval path.
+
+## ADR-053 — Kairu Live remembers today's talk; "where am I?" from Windows' location (19 Nov 2026, proposed)
+
+The owner, 19 Nov 2026: "it don't remember the previous works, like what's my location, then it should remember", "when I
+say where am I, then it should locate my location, it is very useful". The owner chose "Keep today's talk" and "Windows
+location" (city level).
+
+**Proposed (VOICE.md "Today's talk", RESEARCH.md "Where am I?" and "The cheapest options"):**
+- Today's talk: the bar (kairu/bar/voice.py TodayTalk) keeps Kairu Live's own turns of today, what you said and what it
+  said, at most 30, in memory only: never on disk, in the audit log or in the memory or talk-history databases. Each new
+  Kairu Live session gets them once, through the listener (read strictly: role user or assistant, plain words, 400
+  letters), and talk.py puts them before its greeting. They are words that went to Kairu Live's own services when they
+  were said; nothing else is added. A line with a secret (privacy.secrets_in) is never kept; brain.talk_history: false
+  keeps none; "forget our talks", a new day or the bar closing ends it. This does not change the memory rule: no memory
+  line and no talk-history line is ever sent.
+- research.location (Medium, private, feature research): at Main Kairu's own PC only, asked by the brain for "where am I",
+  "what's my location" and the like. It reads Windows' own location service (PowerShell's System.Device, no package),
+  rounds the position to 2 decimals (about 1 km) and asks only nominatim.openstreetmap.org for that place's name. Only
+  area, city and state are kept in research.db; the exact position, a road, a house number or a postcode never are. The
+  answer is made by rules. Kairu Live hears that answer back (relay.py), marked as data, so the area and city go to Groq
+  and ElevenLabs to be said: the owner's choice.
+- Cheapest options: a question asking for something cheap searches for the thing's lowest price, and the web answer names
+  the best two or three, cheapest first, with prices from the pages only. No new policy action.
+- Unchanged: no Guardian rule loosened, no existing test removed or loosened; Critical stays blocked with no approval path.

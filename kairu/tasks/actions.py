@@ -57,6 +57,10 @@ class Refusal(Exception):
     """The skill will not do this. Its text is what to tell you."""
 
 
+class NoSuchApp(Refusal):
+    """No app with that name among the ones looked at."""
+
+
 # --- what's open -------------------------------------------------------------------------------------
 
 def list_open(data_dir: str, job: str) -> None:
@@ -498,14 +502,19 @@ def choose_app(name: str, apps: dict[str, str]) -> str:
         return next(iter(fits.values()))
     if fits:
         raise Refusal(f"Which one: {', '.join(sorted(fits)[:4])}?")
-    raise Refusal(f"I can't find an app called {name} on this PC.")
+    raise NoSuchApp(f"I can't find an app called {name} on this PC.")
 
 
 def open_app(data_dir: str, job: str, name: str) -> None:
     def work(system) -> str:
         if NOT_CONTROLLED.search(name):
             raise Refusal(f"Kairu doesn't open {name}: security settings stay yours.")
-        system.launch(choose_app(name, system.apps()))
+        try:
+            path = choose_app(name, system.apps())
+        except NoSuchApp:  # not a shortcut or App Path: a Microsoft Store app, such as WhatsApp, by the ID Windows lists
+            store = {key: value for key, value in system.store_apps().items() if not NOT_CONTROLLED.search(key)}
+            path = choose_app(name, store)
+        system.launch(path)
         return f"Opened {name}."
     return _guarded(data_dir, job, work)
 

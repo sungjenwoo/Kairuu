@@ -14,8 +14,9 @@ own OCR (Windows.Media.Ocr) through a fixed PowerShell script on its standard in
 never written to disk, never sent anywhere, and is gone when the step ends. Only its words come back, and they are data.
 
 Kairu's eyes (ADR-051 proposed, BAR.md "Kairu's eyes"): the same picture of ONE window, made a PNG in memory by png_of, is
-the one picture that leaves the PC: screen.look (kairu/tasks/eyes.py) sends it to Google Gemini, only for a window on the safe
-list that is not Kairu's own, a security, password or money window. It is still never written to disk.
+the one picture that leaves the PC: screen.look (kairu/tasks/eyes.py) sends it to Google Gemini, only for a window that is not
+Kairu's own, a security, password, terminal or money window (and on the safe list when it takes control). It is still
+never written to disk.
 """
 
 import functools
@@ -357,6 +358,90 @@ def capture(window: Window) -> tuple[bytes, int, int, int, int]:
         raise PcProblem(f"Windows didn't let Kairu see {window.app}'s window")
     pixels[3::4] = b"\xff" * (width * height)  # opaque: PrintWindow leaves the alpha byte at 0
     return bytes(pixels), width, height, rect.left, rect.top
+
+
+def capture_screen(regions: list[tuple[str, tuple[int, int, int, int]]]) -> tuple[bytes, int, int]:
+    """The whole screen (every monitor), in memory: (BGRA pixels, width, height). Nothing is written to disk.
+
+    "What's on my whole screen" (kairu/tasks/eyes.py, the owner's ask of 19 Nov 2026). `regions` come back to front, in screen
+    pixels: ("hide", rect) is painted black (a window Kairu must never show: its own, security, password, terminal, money,
+    unknown); ("show", rect) puts back what the screen showed there (an ordinary window in front of a hidden one). So a hidden
+    window behind an ordinary one only loses what is really its own, and one in front of an ordinary one stays black."""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
+    try:
+        user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # per-monitor v2: real pixels, as screen_windows gives
+    except (AttributeError, OSError):
+        pass
+    user32.GetSystemMetrics.argtypes = (ctypes.c_int,)
+    user32.GetDC.argtypes = (wintypes.HWND,)
+    user32.GetDC.restype = ctypes.c_void_p
+    user32.ReleaseDC.argtypes = (wintypes.HWND, ctypes.c_void_p)
+    gdi32.CreateCompatibleDC.argtypes = (ctypes.c_void_p,)
+    gdi32.CreateCompatibleDC.restype = ctypes.c_void_p
+    gdi32.CreateDIBSection.argtypes = (ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT, ctypes.POINTER(ctypes.c_void_p),
+                                       ctypes.c_void_p, wintypes.DWORD)
+    gdi32.CreateDIBSection.restype = ctypes.c_void_p
+    gdi32.SelectObject.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
+    gdi32.SelectObject.restype = ctypes.c_void_p
+    gdi32.BitBlt.argtypes = (ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_void_p,
+                             ctypes.c_int, ctypes.c_int, wintypes.DWORD)
+    gdi32.BitBlt.restype = wintypes.BOOL
+    gdi32.DeleteObject.argtypes = (ctypes.c_void_p,)
+    gdi32.DeleteDC.argtypes = (ctypes.c_void_p,)
+    left, top = user32.GetSystemMetrics(76), user32.GetSystemMetrics(77)  # SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN
+    width, height = user32.GetSystemMetrics(78), user32.GetSystemMetrics(79)  # SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN
+    if width <= 0 or height <= 0 or width * height > MOST_PIXELS:
+        raise PcProblem("I can't take a picture of this screen")
+
+    class Header(ctypes.Structure):
+        _fields_ = [("biSize", wintypes.DWORD), ("biWidth", wintypes.LONG), ("biHeight", wintypes.LONG), ("biPlanes", wintypes.WORD),
+                    ("biBitCount", wintypes.WORD), ("biCompression", wintypes.DWORD), ("biSizeImage", wintypes.DWORD),
+                    ("biXPelsPerMeter", wintypes.LONG), ("biYPelsPerMeter", wintypes.LONG), ("biClrUsed", wintypes.DWORD),
+                    ("biClrImportant", wintypes.DWORD)]
+
+    header = Header(ctypes.sizeof(Header), width, -height, 1, 32, 0, 0, 0, 0, 0, 0)  # top-down, 32 bits a pixel, BGRA
+    screen = user32.GetDC(None)
+    memory = gdi32.CreateCompatibleDC(screen)
+    bits = ctypes.c_void_p()
+    bitmap = gdi32.CreateDIBSection(screen, ctypes.byref(header), 0, ctypes.byref(bits), None, 0)
+    old = gdi32.SelectObject(memory, bitmap) if bitmap and memory else None
+    try:
+        drawn = bool(bitmap and memory and bits.value and
+                     gdi32.BitBlt(memory, 0, 0, width, height, screen, left, top, 0x00CC0020 | 0x40000000))  # SRCCOPY|CAPTUREBLT
+        original = bytes(ctypes.string_at(bits.value, width * height * 4)) if drawn else b""
+    finally:
+        if old:
+            gdi32.SelectObject(memory, old)
+        if bitmap:
+            gdi32.DeleteObject(bitmap)
+        if memory:
+            gdi32.DeleteDC(memory)
+        user32.ReleaseDC(None, screen)
+    if not original:
+        raise PcProblem("Windows didn't let Kairu see the screen")
+    pixels = paint_regions(original, width, height, left, top, regions)
+    pixels[3::4] = b"\xff" * (width * height)
+    return bytes(pixels), width, height
+
+
+def paint_regions(original: bytes, width: int, height: int, left: int, top: int,
+                  regions: list[tuple[str, tuple[int, int, int, int]]]) -> bytearray:
+    """capture_screen's painting, on its own so it can be tested anywhere: back to front, "hide" paints black and "show" puts
+    back the screen's own pixels. Rectangles are screen pixels (left, top, right, bottom), cut to the picture."""
+    pixels = bytearray(original)
+    for kind, (x0, y0, x1, y1) in regions:
+        x0, x1 = max(0, x0 - left), min(width, x1 - left)
+        y0, y1 = max(0, y0 - top), min(height, y1 - top)
+        if x0 >= x1 or y0 >= y1:
+            continue
+        black = bytes((x1 - x0) * 4)
+        for y in range(y0, y1):
+            start, end = (y * width + x0) * 4, (y * width + x1) * 4
+            pixels[start:end] = black if kind == "hide" else original[start:end]
+    return pixels
 
 
 MOST_SEEN_WIDTH = 2000  # Kairu's eyes (ADR-051 proposed): a wider window is sent at half (or a third ...) of its size

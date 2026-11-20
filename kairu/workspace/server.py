@@ -392,6 +392,10 @@ class _SpokenOrders:
     def handle(self, text: str) -> str:
         return self.workspace.spoken(text)
 
+    def last_answer(self):
+        """The brain's answer to the last order, if it was a question: for Kairu Live (kairu/live/relay.py)."""
+        return getattr(self.workspace.core, "last_answer", None)
+
 
 class _VoiceScreen:
     """What the voice may show in the window: a line, the words it hears. It can't open, fill or answer the card."""

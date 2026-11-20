@@ -20,10 +20,11 @@ import re
 import sys
 import time
 
-from kairu.brain.gateway import ANSWERED, MEMORY, SEARCH, WEATHER, Gateway, Result
+from kairu.brain.gateway import ANSWERED, LOCATION, MEMORY, SEARCH, WEATHER, Gateway, Result
 from kairu.brain.store import Answer, BrainStore
 
 ASK_ID = re.compile(r"[0-9a-f]{16}")
+WHERE_NOTE = "from this PC's location"  # kairu/live/relay.py lets this answer through to Kairu Live (the owner, 19 Nov 2026)
 SOURCE = re.compile(r"pc|dev-[0-9a-f]{16}|mission:[1-9]\d{0,8}")
 
 
@@ -37,6 +38,10 @@ def main(data_dir: str, question: str, ask: str, source: str, brain: dict | None
         keeper, route = Keeper(data_dir), result.route
         text = keeper.remember(route.query, source) if route.name == "remember" else keeper.forget(route.query)
         result = Result(ANSWERED, "L0", text, seconds=gateway.now() - started, route=route)
+    if result.status == LOCATION:  # "where am I?": Windows' location and the area's name (kairu/research/where.py)
+        from kairu.research.conduct import Research
+        said = Research(data_dir).location() or "I couldn't find where you are right now.\nWant to try again in a minute?"
+        result = Result(ANSWERED, "L0", said, note=WHERE_NOTE, seconds=gateway.now() - started, route=result.route)
     if result.status == WEATHER:  # Open-Meteo, in about a second; if it can't answer, the web as before
         from kairu.research.conduct import Research
         said = Research(data_dir).weather(result.search)

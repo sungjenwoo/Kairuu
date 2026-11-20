@@ -353,6 +353,39 @@ def test_only_names_from_the_start_menu_and_app_paths_open(desk, name, why):
     assert not said.ok and why in said.text and desk.calls() == []
 
 
+STORE = "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App"
+
+
+def test_a_microsoft_store_app_opens_by_the_id_windows_lists(desk):
+    """WhatsApp from the Store has no shortcut or App Path: it opens by the app ID Get-StartApps lists (19 Nov 2026)."""
+    state = json.loads((Path(desk.system.folder) / "pc.json").read_text())
+    state["store_apps"] = [f"WhatsApp\t{STORE}", "Notepad\tC:\\Windows\\notepad.exe",
+                           "Windows Security\tMicrosoft.SecHealthUI_8wekyb3d8bbwe!SecHealthUI",
+                           "Settings\twindows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",
+                           "Terminal\tMicrosoft.WindowsTerminal_8wekyb3d8bbwe!App", "Odd\tnot an id; del *"]
+    (Path(desk.system.folder) / "pc.json").write_text(json.dumps(state))
+    actions.open_app(desk.data_dir, JOB, "whatsapp")
+    assert desk.said().text == "Opened whatsapp." and desk.calls() == [f"launch shell:AppsFolder\\{STORE}"]
+    actions.open_app(desk.data_dir, JOB, "chrome")  # a shortcut or App Path still comes first
+    assert desk.calls()[-1] == "launch C:/apps/chrome.exe"
+    for name, why in [("Windows Security", "security settings"), ("Settings", "can't find"), ("Terminal", "can't find"),
+                      ("Odd", "can't find"), ("telegram", "can't find")]:
+        actions.open_app(desk.data_dir, JOB, name)
+        said = desk.said()
+        assert not said.ok and why in said.text, (name, said.text)
+    assert len(desk.calls()) == 2
+
+
+def test_only_an_app_id_windows_could_list_is_ever_started(desk):
+    assert pc.store_apps_of(f"WhatsApp\t{STORE}\nCmd\tC:\\Windows\\cmd.exe\n\t{STORE}") == {
+        "WhatsApp": f"shell:AppsFolder\\{STORE}"}
+    for bad in ["shell:AppsFolder\\..\\cmd.exe", "shell:AppsFolder\\x & calc", "shell:AppsFolder\\Microsoft.SecHealthUI_8wekyb3d8bbwe!X"]:
+        assert not pc.is_store_app(bad)
+        with pytest.raises(pc.PcProblem):
+            desk.system.launch(bad)
+    assert desk.calls() == []
+
+
 def test_an_uninstaller_or_a_help_file_is_never_the_app(desk):
     with pytest.raises(actions.Refusal):
         actions.choose_app("uninstall foo", {"Uninstall Foo": "x"})

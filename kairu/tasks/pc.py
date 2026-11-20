@@ -2,7 +2,7 @@
 
 Only the skills in kairu/tasks/actions.py call this, inside Guardian's actions. backend() picks one of:
 
-    Windows    this PC: ctypes first (no new package), PowerShell only for brightness and Wi-Fi, whose scripts are fixed
+    Windows    this PC: ctypes first (no new package), PowerShell only for brightness, Wi-Fi and the Store apps' list, whose scripts are fixed
     StandIn    KAIRU_TEST_PC names a folder: a pretend PC in a file, so tests never close an app or restart this PC
     NotHere    any other system: every call says "not on this system"
 
@@ -12,6 +12,7 @@ action ends, and an app you asked for must stay open. Nothing here ever kills a 
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -21,6 +22,53 @@ from pathlib import Path
 TEST_PC = "KAIRU_TEST_PC"
 SIGN_IN = "\x00sign-in"  # ask_box: the page wants you to sign in
 SCRIPT_SECONDS = 20
+
+# Microsoft Store apps (WhatsApp, Spotify from the Store, ...) have no Start Menu shortcut and no App Path: Windows starts them
+# by their app ID, through Explorer, as shell:AppsFolder\<ID>. Only IDs Windows itself lists (Get-StartApps) are ever used,
+# and each is checked against this shape again just before it starts, so a name typed or said never becomes one.
+STORE_PREFIX = "shell:AppsFolder\\"
+STORE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{0,99}_[a-z0-9]{13}![A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+# Never started as a Store app: Windows Security, Settings, the terminal, the sign-in and lock screens
+NEVER_STORE = re.compile(r"(?:Microsoft\.(?:Windows\.)?SecHealthUI|windows\.immersivecontrolpanel|Microsoft\.WindowsTerminal\w*|"
+                         r"Microsoft\.LockApp|Microsoft\.CredDialogHost|Microsoft\.Windows\.CloudExperienceHost)_",
+                         re.IGNORECASE)
+STORE_SCRIPT = ("[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
+                "Get-StartApps | ForEach-Object { $_.Name + [char]9 + $_.AppID }")
+
+# "What's on my wallpaper" (kairu/tasks/eyes.py, the owner's ask of 19 Nov 2026): the wallpaper is no window, so Windows' own
+# System.Drawing makes a small PNG of the picture file Windows names for it, in memory, printed as base64. The path comes on
+# standard input (base64 of its UTF-8), never on the command line; nothing is written.
+PLAIN_WALLPAPER = "plain"
+MOST_WALLPAPER_BYTES = 60 * 1024 * 1024
+WALLPAPER_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
+$p = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadLine().Trim()))
+$img = [System.Drawing.Image]::FromFile($p)
+try {
+  $w = [Math]::Min(1024, $img.Width); $h = [Math]::Max(1, [int]($img.Height * $w / $img.Width))
+  $small = New-Object System.Drawing.Bitmap $img, $w, $h
+  $ms = New-Object System.IO.MemoryStream
+  $small.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+  [Convert]::ToBase64String($ms.ToArray())
+} finally { $img.Dispose() }
+"""
+
+
+def store_apps_of(listed: str) -> dict[str, str]:
+    """Name -> shell:AppsFolder\\<ID>, from Get-StartApps' lines (name, a tab, app ID): only packaged apps' IDs."""
+    found: dict[str, str] = {}
+    for line in listed.splitlines():
+        name, _, app_id = line.partition("\t")
+        name, app_id = " ".join(name.split()), app_id.strip()
+        if name and STORE_ID.fullmatch(app_id) and not NEVER_STORE.match(app_id):
+            found.setdefault(name, STORE_PREFIX + app_id)
+    return found
+
+
+def is_store_app(path: str) -> bool:
+    return path.startswith(STORE_PREFIX) and bool(STORE_ID.fullmatch(path[len(STORE_PREFIX):])) and \
+        not NEVER_STORE.match(path[len(STORE_PREFIX):])
 
 
 class NotOnThisSystem(Exception):
@@ -84,7 +132,13 @@ class StandIn:
     def apps(self) -> dict[str, str]:
         return self.state().get("apps", {})
 
+    def store_apps(self) -> dict[str, str]:
+        """pc.json's "store_apps" lines, as Get-StartApps prints them (name, a tab, app ID), read like Windows' own."""
+        return store_apps_of("\n".join(self.state().get("store_apps", [])))
+
     def launch(self, path: str) -> None:
+        if path.startswith(STORE_PREFIX) and not is_store_app(path):
+            raise PcProblem("that isn't an app Windows listed")
         time.sleep(float(self.state().get("slow", 0)))  # a test's slow step, to stop in the middle of a plan
         self._change(f"launch {path}")
 
@@ -226,6 +280,33 @@ class StandIn:
             log.write(f"picture {window.app}\n")
         return hands.png_of(b"\x80\x80\x80\xff" * 64, 8, 8)[0]
 
+    def screen_windows(self) -> list[tuple[Window, tuple[int, int, int, int], tuple[int, int, int, int], bool]]:
+        """pc.json's "windows", front first, each with its "rect" (default the whole screen) and "opaque" (default true)."""
+        found = []
+        for number, item in enumerate(self.state().get("windows", []), 1):
+            rect = tuple(item.get("rect", (0, 0, 1920, 1080)))
+            found.append((Window(number, item["app"], item["title"]), rect, rect, bool(item.get("opaque", True))))
+        return found
+
+    def screen_png(self, regions: list[tuple[str, tuple[int, int, int, int], str]]) -> bytes:
+        """A small grey PNG; calls.log says what was hidden and shown, back to front."""
+        from kairu import hands
+        with open(self.folder / "calls.log", "a", encoding="utf-8") as log:
+            log.write("picture screen " + " ".join(f"{kind}:{app or '?'}" for kind, _, app in regions) + "\n")
+        return hands.png_of(b"\x80\x80\x80\xff" * 64, 8, 8)[0]
+
+    def wallpaper_png(self) -> bytes | str:
+        """pc.json's "wallpaper": "picture" (a small grey PNG), "plain" (a plain colour), anything else: none to see."""
+        kind = self.state().get("wallpaper", "")
+        if kind == PLAIN_WALLPAPER:
+            return PLAIN_WALLPAPER
+        if kind != "picture":
+            raise PcProblem("Windows didn't say which picture your wallpaper is")
+        from kairu import hands
+        with open(self.folder / "calls.log", "a", encoding="utf-8") as log:
+            log.write("picture wallpaper\n")
+        return hands.png_of(b"\x80\x80\x80\xff" * 64, 8, 8)[0]
+
     def known_folder(self, name: str) -> str:
         return str(self.state().get("folders", {}).get(name, ""))
 
@@ -337,8 +418,23 @@ class Windows:
                 pass
         return found
 
+    def store_apps(self) -> dict[str, str]:
+        """Microsoft Store apps, from Windows' own list of Start apps (Get-StartApps, a fixed script): name -> shell:AppsFolder\\ID.
+        Asked only when an app isn't among the shortcuts and App Paths, as it takes PowerShell a second or two."""
+        shell = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0",
+                             "powershell.exe")
+        try:
+            done = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", STORE_SCRIPT], capture_output=True,
+                                  timeout=SCRIPT_SECONDS, creationflags=0x08000000)  # CREATE_NO_WINDOW
+        except (OSError, subprocess.TimeoutExpired):
+            return {}
+        return store_apps_of(done.stdout.decode("utf-8", "replace"))
+
     def launch(self, path: str) -> None:
-        """Through Explorer, so that the app belongs to your desktop and stays open when this action ends."""
+        """Through Explorer, so that the app belongs to your desktop and stays open when this action ends. A Store app is
+        started by the app ID Windows listed (shell:AppsFolder\\ID), checked again here."""
+        if path.startswith(STORE_PREFIX) and not is_store_app(path):
+            raise PcProblem("that isn't an app Windows listed")
         explorer = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "explorer.exe"
         _hand_to_desktop([str(explorer), path])
 
@@ -593,6 +689,89 @@ class Windows:
             return hands.png_of(pixels, width, height)[0]
         finally:
             del pixels
+
+    def screen_windows(self) -> list[tuple[Window, tuple[int, int, int, int], tuple[int, int, int, int], bool]]:
+        """Every window that may show on the screen now, front first: visible, not minimised, not cloaked, tool windows and
+        untitled ones too. (window, its whole rectangle, its visible frame, opaque): opaque is an ordinary titled window that
+        is not layered, see-through or a tool window. Rectangles in real pixels."""
+        import ctypes
+        from ctypes import wintypes
+        user32, found = _user32(), []
+        try:
+            user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # per-monitor v2, as hands.capture_screen
+        except (AttributeError, OSError):
+            pass
+        dwm = ctypes.WinDLL("dwmapi")
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def each(hwnd, _):
+            if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
+                return True
+            cloaked = wintypes.DWORD()
+            dwm.DwmGetWindowAttribute(wintypes.HWND(hwnd), 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked))  # DWMWA_CLOAKED
+            outer = wintypes.RECT()
+            if cloaked.value or not user32.GetWindowRect(hwnd, ctypes.byref(outer)) or outer.right <= outer.left or \
+                    outer.bottom <= outer.top:
+                return True
+            frame = wintypes.RECT()
+            if dwm.DwmGetWindowAttribute(wintypes.HWND(hwnd), 9, ctypes.byref(frame), ctypes.sizeof(frame)) != 0:
+                frame = outer  # DWMWA_EXTENDED_FRAME_BOUNDS: without the invisible borders
+            length = user32.GetWindowTextLengthW(hwnd)
+            title = ctypes.create_unicode_buffer(length + 1)
+            if length:
+                user32.GetWindowTextW(hwnd, title, length + 1)
+            style = user32.GetWindowLongW(hwnd, -20)  # GWL_EXSTYLE
+            opaque = bool(length) and not style & (0x80 | 0x20 | 0x80000)  # WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_EX_LAYERED
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            found.append((Window(int(hwnd), _program_of(pid.value), title.value),
+                          (outer.left, outer.top, outer.right, outer.bottom), (frame.left, frame.top, frame.right, frame.bottom),
+                          opaque))
+            return True
+
+        user32.EnumWindows(each, 0)
+        return found
+
+    def screen_png(self, regions: list[tuple[str, tuple[int, int, int, int], str]]) -> bytes:
+        """The whole screen as a PNG, in memory only, with the "hide" regions painted black (hands.capture_screen)."""
+        from kairu import hands
+        pixels, width, height = hands.capture_screen([(kind, rect) for kind, rect, _ in regions])
+        try:
+            return hands.png_of(pixels, width, height)[0]
+        finally:
+            del pixels
+
+    def wallpaper_png(self) -> bytes | str:
+        """Kairu's eyes, "what's on my wallpaper": a small PNG of your desktop's picture, in memory only (never written), or
+        PLAIN_WALLPAPER for a plain colour. The picture is the file Windows names in HKCU\\Control Panel\\Desktop
+        (WallPaper), else its own copy (Themes\\TranscodedWallpaper)."""
+        import base64
+        import winreg
+        path = ""
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Control Panel\Desktop") as key:
+                path = os.path.expandvars(str(winreg.QueryValueEx(key, "WallPaper")[0]).strip())
+        except OSError:
+            pass
+        copy = Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Themes" / "TranscodedWallpaper"
+        if not path or not Path(path).is_file():
+            if not path and not copy.is_file():
+                return PLAIN_WALLPAPER
+            path = str(copy)
+        if not Path(path).is_file() or Path(path).stat().st_size > MOST_WALLPAPER_BYTES:
+            raise PcProblem("Windows' wallpaper picture can't be read")
+        shell = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0",
+                             "powershell.exe")
+        try:
+            done = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", WALLPAPER_SCRIPT],
+                                  input=base64.b64encode(path.encode("utf-8")) + b"\n", capture_output=True, timeout=SCRIPT_SECONDS,
+                                  creationflags=0x08000000)  # CREATE_NO_WINDOW
+            png = base64.b64decode(done.stdout.strip(), validate=True)
+        except (OSError, subprocess.TimeoutExpired, ValueError):
+            raise PcProblem("Windows couldn't make a picture of your wallpaper") from None
+        if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise PcProblem("Windows couldn't make a picture of your wallpaper")
+        return png
 
     def known_folder(self, name: str) -> str:
         """Your Downloads, Documents, Desktop, Pictures, Music or Videos folder, where Windows really keeps it (OneDrive may

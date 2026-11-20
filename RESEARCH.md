@@ -271,3 +271,25 @@ for the weather now and today's forecast. Only the place name leaves this PC. Ka
 "It's 27°C and partly cloudy in Hyderabad right now, feels like 30. Today: 20 to 31°C, 10% chance of rain. Want tomorrow's
 forecast too?" If Open-Meteo can't answer, the question goes to the web as before. Tomorrow and the week still go to the
 web. `research.enabled: false` turns this off with the rest of research.
+
+## "Where am I?" (19 Nov 2026)
+
+"where am I", "what's my location", "which area am I in", "locate me" (typed, or said to Kairu Live) are answered by the new
+action `research.location` (Medium, private, feature research; policy.yaml), at your PC only (from the phone: "I can tell
+where you are only at your PC"). It asks **Windows' own location service** for this PC's position (Settings > Privacy &
+security > Location must be on, with "Let desktop apps access your location"), rounds it to 2 decimals (about 1 km, so no
+street or house is ever looked up) and asks **OpenStreetMap** (nominatim.openstreetmap.org, free, no key) for that place's
+name. Only the area, the city and the state are kept in research.db, never a road, a house number or a postcode, and the
+exact position is never stored, sent or shown. Kairu answers by rules, no AI: "You're in Ameerpet, Hyderabad, Telangana.
+Want me to find something nearby?" With location off: "Windows' location is off, so I can't tell where you are. Turn it on
+in Settings, Privacy & security, Location ...". Kairu Live hears that one answer back (kairu/live/relay.py), marked as data,
+and says it: those few words go to Groq and ElevenLabs (your choice of 19 Nov 2026, "Windows location").
+
+## The cheapest options (19 Nov 2026)
+
+"I want to eat biryani, just find some websites with low cost", "find cheap biryani in Hyderabad", "budget friendly hotels in
+Goa": a question with cheap, cheapest, low cost, lowest price, affordable or budget friendly goes to the web (it did not
+always before), searching for the thing itself ("cheapest biryani in hyderabad price online"), and the AI is told to name
+the two or three best low-cost options from the results, cheapest first, each with the price the page gives and the
+website, never a made-up price, then to ask if you want the best one opened. "What is a budget" or "is it cheap" is not
+taken as shopping. The search words pass the privacy filter like any other.

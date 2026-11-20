@@ -34,6 +34,10 @@ line. Windows only (kairu/bar/pill.py: ctypes, no new package), drawn per-monito
 (at 125% everything is a quarter bigger); if Windows refuses to draw it, the bar carries on without it and
 `data/bar.log` says why. `tools\show_pill.py` shows it for 25 seconds without Guardian. After updating: `kairu bar quit`, then `kairu bar`.
 
+**Kairu Live (the owner's GO of 18 Nov 2026).** With `voice.live: true`, the bar's mic button and Ctrl+Alt+V start Kairu
+Live (LiveKit) instead of the offline voice: just talk, no "Kairu" needed. Its orders come to this bar and Guardian like typed
+ones, and the pill shows them. VOICE.md "Kairu Live" says how to switch it on.
+
 ## Start it
 
 ```
@@ -74,7 +78,7 @@ It says `Safe Mode` and refuses in Safe Mode, and `Guardian is not running` if G
 | Skill | Tier | Say | What it does |
 | --- | --- | --- | --- |
 | `apps.list_open` | Low, read-only | "what's open?" | The visible windows' apps and titles |
-| `apps.open` | Low | "open Chrome" | Only an app found in your Start Menu shortcuts or App Paths; never a typed path or command line |
+| `apps.open` | Low | "open Chrome", "open WhatsApp" | Only an app found in your Start Menu shortcuts or App Paths, then a Microsoft Store app by the ID Windows lists (Get-StartApps; never Windows Security, Settings or the terminal); never a typed path or command line |
 | `apps.arrange` | Low | "put Chrome on the left half", "maximize Chrome", "minimize ...", "bring ... to the front" | Moves that app's window |
 | `apps.close` | Medium | "close Notepad" | Asks politely (WM_CLOSE). It never kills a program, so an app may ask you to save first |
 | `files.rename` | Medium | "rename a.txt to b.txt" | Inside your work folder only; overwrites nothing; can be undone |
@@ -487,6 +491,8 @@ again, one step at a time, until the job is done.
 | --- | --- |
 | "take control and play lofi music on YouTube", "take control: search flights to Goa", "take over my laptop and open Notepad and write a to-do list", "use my screen to ...", "look at my screen and ..." | You see the goal and that a picture of one window goes to Google Gemini; you type `yes`; then Kairu looks, does one step, looks again ... at most 15 steps, 10 minutes |
 | "what do you see on my screen", "look at my screen", "describe the screen" | One look: Gemini says in two or three sentences what the app in front shows |
+| "what's on my whole screen", "describe the entire screen" (and Kairu Live's "what's on my screen") | One look at every monitor: each window Kairu must never show (its own bar and pill, security, password, terminal and money windows, and any window whose program Windows doesn't name) is painted black first, back to front, in memory; then Gemini says what is open and what each window shows. Only to describe, never to take control |
+| "what's on my wallpaper", "describe my wallpaper", "what do you see on the background" | One look at your desktop wallpaper's picture (a small PNG Windows makes of it, in memory): Gemini describes it. Only to describe, never to take control; a plain colour is said by rules, with nothing sent |
 | "take control" alone | Kairu asks what to do |
 
 **One turn of the loop.**
@@ -507,8 +513,13 @@ step, or you refuse a card; after 3 steps in a row that didn't work; when the sa
 steps or 10 minutes. You get one line: what Gemini said, and the steps done.
 
 **What may leave the PC, and what never does.**
-- A picture of one window, its buttons' names and its title, only for an app on the safe list (the built-in one and the apps
-  you marked safe with your PIN), and never of Kairu's own windows, a security, password or terminal app, or a bank or
+- A picture of one window, its buttons' names and its title. To take control, only for an app on the safe list (the
+  built-in one and the apps you marked safe with your PIN). "What's on my screen" only tells you, so it looks at any other
+  window too, such as WhatsApp (the owner's choice of 19 Nov 2026): nothing is clicked or typed. "What's on my wallpaper"
+  sends a small picture of your wallpaper the same way, and "what's on my whole screen" a picture of every monitor with
+  those windows painted black before it leaves (19 Nov 2026). Whatever else is showing, a chat or an email included, goes
+  to Gemini with it. Never of Kairu's own windows,
+  a security, password or terminal app, or a bank or
   payment page. If the app in front is one of those, Kairu starts blind: Gemini gets only your goal and no picture, and
   usually begins by launching an app or visiting a site.
 - To Gemini only (generativelanguage.googleapis.com, the key from `kairu provider add gemini`), never to Groq, Cloudflare or

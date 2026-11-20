@@ -521,6 +521,11 @@ class _Orders:
         bar = self._bar()
         return bar.handle(order) if bar is not None else ""
 
+    def last_answer(self):
+        """The brain's answer to the last order, if it was a question: for Kairu Live (kairu/live/relay.py)."""
+        bar = self._bar()
+        return getattr(bar.core, "last_answer", None) if bar is not None else None
+
 
 class _Screen:
     """What the voice may do to the window, from its own threads: each goes through the main thread's queue.
