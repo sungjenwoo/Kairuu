@@ -199,6 +199,22 @@ def _where(details: dict) -> str:
     return field + _app(details)
 
 
+def _careful(d: dict) -> str:
+    """screen.confirm's and screen.agent_confirm's step in a few words."""
+    verb = d.get("verb", "")
+    if verb == "type":
+        return f'type "{d["what"]}" in {_where(d)}{" and press Enter" if d.get("enter") == "yes" else ""}'
+    if verb == "press":
+        return f"press {d['what']} in {_app(d)}"
+    if verb == "choose":
+        return f'choose "{d["what"]}" in "{d.get("field", "")}" in {_app(d)}'
+    if verb == "tick":
+        return f'{"tick" if d.get("enter", "yes") == "yes" else "untick"} "{d["what"]}" in {_app(d)}'
+    if verb == "point":
+        return f"click the point {d['what']} in {_app(d)}"
+    return f'click "{d["what"]}" in {_app(d)}'
+
+
 def describe(action: str, details: dict) -> str:
     """One short line for a step: what you will see before it runs. Details are shown as they are: they are data."""
     d = details
@@ -230,9 +246,17 @@ def describe(action: str, details: dict) -> str:
         "hands.mark_safe": lambda: f"put {d['app']} on the safe list",
         "hands.unmark_safe": lambda: f"take {d['app']} off the safe list",
         "hands.safe_list": lambda: "say which apps are safe",
-        "screen.confirm": lambda: {"type": lambda: f'type "{d["what"]}" in {_where(d)}{" and press Enter" if d.get("enter") == "yes" else ""}',
-                                   "press": lambda: f"press {d['what']} in {_app(d)}",
-                                   "click": lambda: f'click "{d["what"]}" in {_app(d)}'}[d["verb"]]() + " (needs your PIN)",
+        "screen.confirm": lambda: _careful(d) + " (needs your PIN)",
+        "screen.agent_confirm": lambda: _careful(d) + (f" on {d['site']}" if d.get("site") else "") + " (asks you: is this correct?)",
+        "screen.scroll": lambda: f"scroll {d['direction']} in {_app(d)}",
+        "screen.choose": lambda: f'choose "{d["item"]}" in "{d["box"]}" in {_app(d)}',
+        "screen.tick": lambda: f'{"tick" if d.get("on", "yes") == "yes" else "untick"} "{d["target"]}" in {_app(d)}',
+        "screen.point": lambda: f"click the point {d['point']} in {_app(d)}",
+        "screen.fill": lambda: f'fill your {d["detail"]} in "{d["box"]}"',
+        "screen.saved_password": lambda: "pick the browser's saved login",
+        "details.keep": lambda: f"keep your {d['key']} on this PC",
+        "details.forget": lambda: f"forget your saved {d['key']}",
+        "details.show": lambda: "show your saved details",
     }
     try:
         return lines[action]()

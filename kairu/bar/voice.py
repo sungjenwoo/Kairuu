@@ -72,6 +72,33 @@ TODAY_TURNS = 30  # today's talk: the last 30 things said, both sides
 TODAY_LONGEST = 400  # characters of one turn
 LIVE_ON = "Kairu Live is on: just talk. The mic button or Ctrl+Alt+{key} switches it off."
 LIVE_CARD_OPEN = "Not done: the Kairu bar has an approval card open. Answer it there first."
+# ADR-054 (the owner's GO of 20 Nov 2026): the one place a spoken word answers a card. Only a take-control run's own cards
+# ("Is this correct?": yes / no; "Your turn": go on / stop), only a whole utterance that is nothing but that answer, and only
+# within the card's own time (kairu/bar/app.py SPOKEN_SECONDS). It is handed to the card, never to the task core as an order.
+# A spoken yes reaches a card only through Kairu Live's words; the light voice's listeners still drop every yes and PIN, so
+# there "Kairu, go on" works and a yes is typed or clicked.
+SPOKEN_YES = re.compile(r"(?:yes|yeah|yep|yup|correct|right|confirm|confirmed|go ahead|yes please|ok|okay|sure)"
+                        r"(?:,? (?:it'?s|that'?s|it is|that is) (?:correct|right|fine|ok|okay))?(?:,? (?:go ahead|do it|please))?")
+SPOKEN_NO = re.compile(r"(?:no|nope|not correct|that'?s (?:not right|wrong)|it'?s (?:not correct|wrong)|wrong|don'?t|do not|cancel)"
+                       r"(?:,? (?:don'?t|stop|cancel))?")
+SPOKEN_GO_ON = re.compile(r"(?:go on|carry on|continue|done|i'?m done|i am done|i did it|it'?s done|next|go ahead)")
+SPOKEN_STOP = re.compile(r"(?:stop here|stop the run|end it|cancel|forget it)")
+
+
+def spoken_answer(text: str, card: str) -> str:
+    """A spoken answer to a take-control card ("yes", "no", "go on", "stop"), or "" if the words are anything else. A PIN or
+    any digits are never one."""
+    words = re.sub(r"[^a-z' ]+", " ", (text or "").lower()).split()
+    while words and words[0] in ("hey", "ok", "okay", "kairu", "kyru", "kiru") and len(words) > 1:
+        words.pop(0)
+    said = " ".join(words)
+    if not said or re.search(r"\d", text or ""):
+        return ""
+    if card == "correct":
+        return "yes" if SPOKEN_YES.fullmatch(said) else "no" if SPOKEN_NO.fullmatch(said) else ""
+    if card == "turn":
+        return "go on" if SPOKEN_GO_ON.fullmatch(said) else "stop" if SPOKEN_STOP.fullmatch(said) else ""
+    return ""
 MIC_ELSEWHERE = "The mic is on in another Kairu window (the bar or the workspace). Switch it off there first."
 QUESTION = re.compile(r"(?:what|who|whom|whose|when|where|why|how|which|is|are|was|were|am|can|could|would|will|should|shall|do|"
                       r"does|did|has|have|had|tell|search|find|look|explain|define|give|show|say|translate|calculate|check)\b")
@@ -315,7 +342,8 @@ class VoiceControl:
                 return
             answer = {"paused": self.paused, "session": want, "end": False}
             if self.live:  # Kairu Live: silence while the card is open, and what it is told about its orders
-                answer["paused"] = bool(self.ui.card_open())
+                # ADR-054: a take-control card that takes a spoken answer keeps the mic live, for that answer only
+                answer["paused"] = bool(self.ui.card_open()) and not self._spoken_card()
                 if self.state == "on" and not self._earlier_sent:
                     self._earlier_sent = True
                     earlier = self.today.turns() if getattr(self.cfg, "brain_talk_history", True) else []
@@ -339,9 +367,30 @@ class VoiceControl:
             safe = False
         self.mic_off("Stopped everything, and the mic is off. Safe Mode until `kairu resume`." if safe else "Mic off: the listener ended.")
 
+    def _spoken_card(self) -> str:
+        spoken_card = getattr(self.ui, "spoken_card", None)
+        return spoken_card() if spoken_card else ""
+
+    def _answered_by_voice(self, text: str) -> bool:
+        """ADR-054: words that answer an open take-control card go to that card, and nowhere else."""
+        card = self._spoken_card()
+        word = spoken_answer(text, card) if card else ""
+        if word:
+            self.ui.spoken(word)
+        return bool(word)
+
     def _event(self, event: dict) -> None:
         if getattr(self, "live", False) and ("heard" in event or "said" in event):
             self._keep_today(event)
+        if self._spoken_card() and self.ui.card_open():
+            if "heard" in event and self._answered_by_voice(str(event["heard"])):
+                self.ui.heard(str(event["heard"]))
+                return
+            if "order" in event and self._answered_by_voice(str(event["order"])):
+                if self.live and type(event.get("live")) is int:
+                    self._told(event["live"], "", True)  # Kairu Live's order was only your answer to the card: quiet
+                return
+
         if "ready" in event:
             with self._lock:
                 if self.state == "starting":

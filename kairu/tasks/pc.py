@@ -21,6 +21,7 @@ from pathlib import Path
 
 TEST_PC = "KAIRU_TEST_PC"
 SIGN_IN = "\x00sign-in"  # ask_box: the page wants you to sign in
+PASSWORD_BOX = "\x00password"  # focus_box: that box is a password box, which Kairu never types into (ADR-054)
 SCRIPT_SECONDS = 20
 
 # Microsoft Store apps (WhatsApp, Spotify from the Store, ...) have no Start Menu shortcut and no App Path: Windows starts them
@@ -271,14 +272,73 @@ class StandIn:
     def click_point(self, window: Window, x: int, y: int) -> None:
         self._change(f"point {window.app} {x} {y}")
 
-    def picture_png(self, window: Window) -> bytes:
-        """Kairu's eyes (kairu/tasks/eyes.py): a small grey picture standing in for the window (pc.json's "no_picture" refuses)."""
+    def picture_png(self, window: Window, hide: tuple = ()) -> bytes:
+        """Kairu's eyes (kairu/tasks/eyes.py): a small grey picture standing in for the window (pc.json's "no_picture" refuses).
+        hide: rectangles painted black first (the boxes Kairu filled, ADR-054); calls.log says how many."""
         if window.app in self.state().get("no_picture", []):
             raise PcProblem(f"Windows didn't let Kairu see {window.app}'s window")
         from kairu import hands
         with open(self.folder / "calls.log", "a", encoding="utf-8") as log:
-            log.write(f"picture {window.app}\n")
+            log.write(f"picture {window.app}" + (f" hide:{len(hide)}" if hide else "") + "\n")
         return hands.png_of(b"\x80\x80\x80\xff" * 64, 8, 8)[0]
+
+    # --- the screen agent's other steps (ADR-054): pc.json's "lists" {app: {list: [item, ...]}}, "ticks" {app: {box: on}},
+    #     "points" {app: {"x,y": {"name", "password"}}}, "rects" {app: {box: [l, t, r, b]}}, "address" {app: url},
+    #     "password_focus" [app, ...], "saved_logins" {app: [username, ...]}, "password_boxes" {app: [box, ...]} ---
+
+    def scroll(self, window: Window, notches: int) -> None:
+        self._change(f"scroll {window.app} {notches}")
+
+    def choose(self, window: Window, box: str, item: str) -> str:
+        lists = self.state().get("lists", {}).get(window.app, {})
+        found = _best_control(box, list(lists))
+        if not found:
+            raise PcProblem(f'I can\'t find the list "{box}"')
+        chosen = _best_control(item, lists[found])
+        if not chosen:
+            raise PcProblem(f'"{found}" has no "{item}"')
+        self._change(f"choose {window.app} {found} {chosen}")
+        return chosen
+
+    def tick(self, window: Window, box: str, on: bool) -> str:
+        ticks = self.state().get("ticks", {}).get(window.app, {})
+        found = _best_control(box, list(ticks))
+        if not found:
+            raise PcProblem(f'I can\'t find the box "{box}"')
+        self._change(f"tick {window.app} {found} {'on' if on else 'off'}")
+        return found
+
+    def point_info(self, window: Window, x: int, y: int) -> dict:
+        return dict(self.state().get("points", {}).get(window.app, {}).get(f"{x},{y}", {"name": "", "password": False}))
+
+    def click_picture_point(self, window: Window, x: int, y: int) -> None:
+        self._change(f"point {window.app} {x} {y}")
+
+    def box_rects(self, window: Window, names: list[str]) -> list | None:
+        rects = self.state().get("rects", {}).get(window.app, {})
+        found = [rects.get(_best_control(name, list(rects)) or "") for name in names]
+        return None if any(rect is None for rect in found) else [tuple(rect) for rect in found]
+
+    def focus_is_password(self, window: Window) -> bool:
+        return window.app in self.state().get("password_focus", [])
+
+    def address(self, window: Window) -> str:
+        return str(self.state().get("address", {}).get(window.app, ""))
+
+    def focus_box(self, window: Window, name: str) -> str:
+        if _best_control(name, self.state().get("password_boxes", {}).get(window.app, [])):
+            return PASSWORD_BOX
+        found = _best_control(name, [found for kind, found in self._controls(window) if kind == "box"])
+        if not found:
+            raise PcProblem(f'I can\'t find the box "{name}"')
+        self._change(f"focus {window.app} {found}")
+        return found
+
+    def pick_saved_login(self, window: Window, username: str) -> bool:
+        if username not in self.state().get("saved_logins", {}).get(window.app, []):
+            return False
+        self._change(f"saved login {window.app} {username}")
+        return True
 
     def screen_windows(self) -> list[tuple[Window, tuple[int, int, int, int], tuple[int, int, int, int], bool]]:
         """pc.json's "windows", front first, each with its "rect" (default the whole screen) and "opaque" (default true)."""
@@ -680,15 +740,113 @@ class Windows:
         from kairu import hands
         hands.click_at(window, int(x), int(y))
 
-    def picture_png(self, window: Window) -> bytes:
+    def picture_png(self, window: Window, hide: tuple = ()) -> bytes:
         """Kairu's eyes (kairu/tasks/eyes.py): a picture of this one window (PrintWindow: nothing on top of it is in it, the
-        bar's card included) as a PNG, in memory only. Never written to disk; screen.look sends it to Gemini."""
+        bar's card included) as a PNG, in memory only. Never written to disk; screen.look sends it to Gemini.
+        hide: screen rectangles painted black first (ADR-054: the boxes Kairu filled with your details), with a small margin."""
         from kairu import hands
-        pixels, width, height, _, _ = hands.capture(window)
+        pixels, width, height, left, top = hands.capture(window)
         try:
+            if hide:
+                painted = hands.paint_regions(pixels, width, height, left, top,
+                                              [("hide", (r[0] - 4, r[1] - 4, r[2] + 4, r[3] + 4)) for r in hide])
+                painted[3::4] = b"\xff" * (width * height)
+                pixels = bytes(painted)
+                del painted
             return hands.png_of(pixels, width, height)[0]
         finally:
             del pixels
+
+    # --- the screen agent's other steps (ADR-054) ------------------------------------------------------------------------
+
+    def scroll(self, window: Window, notches: int) -> None:
+        from kairu import hands
+        hands.wheel(window, notches)
+
+    def choose(self, window: Window, box: str, item: str) -> str:
+        from kairu import hands
+        done = hands.uia("choose", window, box, item=item)
+        if done.get("chosen"):
+            return str(done["chosen"])
+        if done.get("why") == "list":
+            raise PcProblem(f'I can\'t find the list "{box}"')
+        if done.get("why") == "item":
+            raise PcProblem(f'"{done.get("list") or box}" has no "{item}"')
+        raise PcProblem(f'"{item}" can\'t be chosen there')
+
+    def tick(self, window: Window, box: str, on: bool) -> str:
+        from kairu import hands
+        done = hands.uia("tick", window, box, item="on" if on else "off")
+        if not done.get("ticked"):
+            raise PcProblem(f'I can\'t find the box "{box}"')
+        return str(done["ticked"])
+
+    def point_info(self, window: Window, x: int, y: int) -> dict:
+        """What is at a point of a look's picture (x, y in the picture's pixels): its name from UI Automation, else the words
+        the picture shows there (Windows' own OCR, in memory), and whether it is a password box."""
+        from kairu import hands
+        sx, sy = hands.picture_point(window, x, y)
+        seen = hands.uia("at", window, f"{sx},{sy}")
+        if not seen.get("inside"):
+            raise PcProblem("that point doesn't show this window")
+        name = str(seen.get("name") or "")
+        if not name and not seen.get("password"):
+            try:
+                for line in self.read_picture(window):
+                    for word in line.get("words", []):
+                        if word[1] - 6 <= sx <= word[1] + word[3] + 6 and word[2] - 6 <= sy <= word[2] + word[4] + 6:
+                            name = str(line.get("text", ""))[:80]
+                            break
+                    if name:
+                        break
+            except PcProblem:
+                pass
+        return {"name": name, "password": bool(seen.get("password"))}
+
+    def click_picture_point(self, window: Window, x: int, y: int) -> None:
+        from kairu import hands
+        sx, sy = hands.picture_point(window, x, y)
+        hands.click_at(window, sx, sy)
+
+    def box_rects(self, window: Window, names: list[str]) -> list | None:
+        from kairu import hands
+        rects = hands.uia("rects", window, json.dumps(list(names))).get("rects")
+        if not isinstance(rects, list) or len(rects) != len(names):
+            return None
+        good = [tuple(int(v) for v in rect) for rect in rects if isinstance(rect, list) and len(rect) == 4]
+        return good if len(good) == len(names) else None
+
+    def focus_is_password(self, window: Window) -> bool:
+        """True when the keyboard is in a password box of this window (or Windows can't say: fails closed)."""
+        from kairu import hands
+        try:
+            return bool(hands.uia("focused", window).get("password", True))
+        except PcProblem:
+            return True
+
+    def address(self, window: Window) -> str:
+        from kairu import hands
+        return str(hands.uia("address", window).get("address") or "")
+
+    def focus_box(self, window: Window, name: str) -> str:
+        from kairu import hands
+        found = hands.uia("fillbox", window, name)
+        if found.get("password"):
+            return PASSWORD_BOX
+        if not found.get("found"):
+            raise PcProblem(f'I can\'t find the box "{name}"')
+        return str(found["found"])
+
+    def pick_saved_login(self, window: Window, username: str) -> bool:
+        """Click the username box (its place only) so the browser shows its saved logins, then pick only the one with this
+        username. The password is filled by the browser itself; Kairu never reads or types it."""
+        from kairu import hands
+        point = hands.uia("loginbox", window).get("point")
+        if not (isinstance(point, list) and len(point) == 2):
+            return False
+        hands.click_at(window, int(point[0]), int(point[1]))
+        time.sleep(0.8)
+        return bool(hands.uia("saved", window, username).get("picked"))
 
     def screen_windows(self) -> list[tuple[Window, tuple[int, int, int, int], tuple[int, int, int, int], bool]]:
         """Every window that may show on the screen now, front first: visible, not minimised, not cloaked, tool windows and

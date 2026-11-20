@@ -355,7 +355,8 @@ def test_the_pill_only_shows_read_from_the_code():
     assert "tkinter" not in SOURCE and not re.search(r"\b(?:Entry|Button|bind|focus|SetForegroundWindow|SetFocus|mouse_event)\b", SOURCE)
     assert pill._Layer.STYLE & 0x20 and pill._Layer.STYLE & 0x08000000 and pill._Layer.STYLE & 0x80  # TRANSPARENT, NOACTIVATE, TOOLWINDOW
     assert not re.search(r"\b(?:client|core|guardian|Guardian|channel|store)\b", SOURCE.split('"""', 2)[2])  # it reaches nothing
-    assert set(re.findall(r"self\.pill\.(\w+)", APP)) == {"show", "order", "done", "heard", "close", "note", "cover", "raises"}
+    assert set(re.findall(r"self\.pill\.(\w+)", APP)) == {"show", "order", "done", "heard", "close", "note", "cover", "raises",
+                                                                    "step"}  # ADR-054: "Step 3", never the step's words
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows draws it")

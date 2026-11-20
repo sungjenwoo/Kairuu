@@ -12,6 +12,7 @@ from typing import Mapping
 
 from kairu.policy import Rule, Tier
 from kairu.tasks import ask_ai, web
+from kairu.tasks import details as my_details
 from kairu.tasks import screen as screen_names
 
 I = re.IGNORECASE
@@ -49,6 +50,9 @@ KNOWN_FOLDER = r"(?:my )?(?P<text>downloads?|documents|docs|desktop|pictures|pho
 KNOWN_APP = "|".join(re.escape(name) for name in sorted(screen_names.PROGRAM_NAMES, key=len, reverse=True))
 READ_OUT = r"(?: to me| aloud| out loud| out)?"
 IT = r"(?:it|this|that|this one|that one|this window|that window|this app|that app|here|there|what(?:'s| is) there|what it says)"
+# My details (ADR-054, kairu/tasks/details.py): what you may call one, and the site a username is for
+DETAIL = "(?P<key>" + "|".join(re.escape(name) for name in sorted(my_details.SAID, key=len, reverse=True)) + ")"
+DETAIL_SITE = rf"(?: (?:for|on|at) (?P<site>{web.DOMAIN.pattern}|[a-z0-9-]{{2,40}}))?"
 
 
 @dataclass(frozen=True)
@@ -71,6 +75,25 @@ class Skill:
 
 
 SKILLS = (
+    # My details (ADR-054, BAR.md "My details"): on this PC only, never sent to any AI; keeping one is High (yes and PIN)
+    Skill("details.keep", "kairu.tasks.details:keep_action", _phrases(
+        rf"(?:save|set|keep|store|update|change) (?:my )?{DETAIL}{DETAIL_SITE} (?:as|to|is|=|:) [\"'“”]?(?P<value>[^\"“”]+?)[\"'“”]?"
+        r"(?: in my details| on this pc)?",
+        rf"(?:add|put) [\"'“”]?(?P<value>[^\"“”]+?)[\"'“”]? (?:as|to) my (?:saved )?{DETAIL}{DETAIL_SITE}")),
+    Skill("details.forget", "kairu.tasks.details:forget_action", _phrases(
+        rf"(?:forget|delete|remove|clear) my saved {DETAIL}{DETAIL_SITE}",
+        rf"(?:forget|delete|remove|clear) {DETAIL}{DETAIL_SITE} from my details")),
+    Skill("details.show", "kairu.tasks.details:show_action", _phrases(
+        r"(?:show|list|tell)(?: me)? my (?:saved )?details", r"what (?:are my (?:saved )?details|details do you have(?: saved)?"
+        r"(?: about me| for me)?)", r"my details")),
+    # Scrolling (ADR-054): "scroll down" scrolls the app in front, by the mouse wheel; never Kairu's own or never-apps
+    Skill("screen.scroll", "kairu.tasks.screen:scroll", _phrases(
+        (rf"scroll (?P<direction>up|down)(?: (?P<times>[1-9]|10) (?:times|notches))?{IN_APP}", {"app": "", "times": "3"}),
+        (rf"scroll (?P<direction>up|down) (?:a lot|lots|all the way|more){IN_APP}", {"app": "", "times": "10"}),
+        (rf"scroll (?P<direction>up|down) (?:a (?:little|bit)|slightly){IN_APP}", {"app": "", "times": "1"}),
+        (rf"scroll(?: down)? to the (?:bottom|end){IN_APP}", {"app": "", "direction": "down", "times": "10"}),
+        (rf"scroll(?: up)? to the top{IN_APP}", {"app": "", "direction": "up", "times": "10"}),
+        (rf"scroll{IN_APP}", {"app": "", "direction": "down", "times": "3"}))),
     # Clones (TEAM.md): the team board in two sentences and one question, read only
     Skill("team.status", "kairu.team.conduct:status", _phrases(
         r"how(?:'s| is| are) (?:the |my |our )?(?:team|project|team project|clones?)(?: going| doing| looking| coming along)?",

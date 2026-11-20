@@ -16,7 +16,10 @@ import yaml
 
 from kairu.config import FEATURES
 
-ENTRY_KEYS = {"tier", "description", "read_only", "feature", "private"}
+ENTRY_KEYS = {"tier", "description", "read_only", "feature", "private", "pin"}
+# The only action whose "yes" needs no PIN (ADR-054, the owner's GO of 20 Nov 2026): a step inside a take-control run that
+# you started with your own "yes". `pin: false` on any other action, or on one that isn't High, refuses the whole policy.
+NO_PIN_ACTIONS = frozenset({"screen.agent_confirm"})
 
 
 class PolicyError(Exception):
@@ -38,6 +41,7 @@ class Rule:
     read_only: bool = False
     feature: str | None = None
     private: bool = False  # its details are your own words: the audit log keeps only their hash (never a decision)
+    pin: bool = True  # High: "yes" and the PIN; False only for NO_PIN_ACTIONS (ADR-054): "yes" alone
 
 
 @dataclass(frozen=True)
@@ -90,6 +94,10 @@ def load(path: Path) -> Policy:
             raise PolicyError(f"{where}: feature must be one of {', '.join(FEATURES)}")
         if not isinstance(entry.get("private", False), bool):
             raise PolicyError(f"{where}: private must be true or false")
+        if not isinstance(entry.get("pin", True), bool):
+            raise PolicyError(f"{where}: pin must be true or false")
+        if entry.get("pin", True) is False and (action not in NO_PIN_ACTIONS or tier is not Tier.HIGH):
+            raise PolicyError(f"{where}: only {', '.join(sorted(NO_PIN_ACTIONS))} (High) may have pin: false")
         rules[action] = Rule(
             action=action,
             tier=tier,
@@ -97,5 +105,6 @@ def load(path: Path) -> Policy:
             read_only=entry.get("read_only", False),
             feature=entry.get("feature"),
             private=entry.get("private", False),
+            pin=entry.get("pin", True),
         )
     return Policy(version=1, rules=MappingProxyType(rules))

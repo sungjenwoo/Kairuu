@@ -37,6 +37,20 @@ PC4, the rest (ADR-042 proposed, BAR.md "Reading any window, numbers and the saf
 
 A click whose name UI Automation can't find is looked for on the same kind of picture; the words found there decide its
 tier exactly as a button's name does, and the real mouse clicks only inside that window, while it is in front.
+
+The screen agent's other steps (ADR-054 proposed, BAR.md "Kairu's eyes"):
+
+    screen.scroll          Medium  the mouse wheel over an app's window, 1 to 10 notches (any app but the never-ones)
+    screen.choose          Medium  pick an item from a list or drop-down by both names, in a safe app
+    screen.tick            Medium  tick or untick a box by its name, in a safe app ("I agree" asks first)
+    screen.point           Medium  a click at a point Gemini named on a look's picture: what UI Automation or the picture's
+                                   words say is there decides, as a click by name does; nothing readable there asks first
+    screen.fill            Medium  one of your saved details (kairu/tasks/details.py) typed into a box by its name, in the
+                                   browser, only on the site the run is locked to; never a password box
+    screen.saved_password  Medium  the browser's own saved-login entry with your username, so the browser fills the password;
+                                   Kairu never reads or types a password (no entry: "Your turn")
+    screen.agent_confirm   High    inside a take-control run you started: what screen.confirm does, after your "yes" (no PIN,
+                                   policy.yaml pin: false, the only such action)
 """
 
 import json
@@ -52,10 +66,16 @@ from kairu.tasks import pc, web
 from kairu.tasks.actions import Refusal, _guarded, _windows_of
 
 NEEDS_PIN = "Needs your yes and PIN: "  # a skill's reply starting with this: the core asks again as screen.confirm (High)
-ACTIONS = ("screen.type", "screen.press", "screen.click", "screen.read", "screen.read_text", "screen.numbers")
+YOUR_TURN = "Your turn: "  # a skill's reply starting with this: the screen agent hands over to you (ADR-054)
+ACTIONS = ("screen.type", "screen.press", "screen.click", "screen.read", "screen.read_text", "screen.numbers",
+           "screen.scroll")
 SAFE_LIST_ACTIONS = ("hands.mark_safe", "hands.unmark_safe", "hands.safe_list")
-VERBS = {"screen.type": "type", "screen.press": "press", "screen.click": "click"}
-WHAT_DETAIL = {"type": "text", "press": "keys", "click": "target"}
+VERBS = {"screen.type": "type", "screen.press": "press", "screen.click": "click", "screen.choose": "choose",
+         "screen.tick": "tick", "screen.point": "point"}
+WHAT_DETAIL = {"type": "text", "press": "keys", "click": "target", "choose": "item", "tick": "target", "point": "point"}
+MOST_NOTCHES = 10
+AGREE_WORDS = re.compile(r"\b(?:i agree|agree|accept|i accept|consent|terms|privacy policy|subscribe|newsletter)\b",
+                         re.IGNORECASE)
 APP_WAIT = 10.0  # seconds to wait for a just-opened app's window
 SETTLE = 1.5  # seconds a just-opened app gets to come to the front by itself
 LONGEST_TEXT = 500
@@ -631,13 +651,201 @@ def numbers(data_dir: str, job: str, app: str) -> None:
 def confirm(data_dir: str, job: str, verb: str, app: str, what: str, field: str = "", enter: str = "no") -> None:
     """screen.confirm (High): you said yes and typed your PIN for exactly this step. Everything refused above still is."""
     def work(system) -> str:
-        if verb == "type":
-            return _type(system, app, what, field, enter, confirmed=True)
-        if verb == "press":
-            return _press(system, app, what, confirmed=True)
-        if verb == "click":
-            return _click(system, app, what, confirmed=True)
-        raise Refusal("Refused: that isn't a step Kairu's hands take.")
+        if verb not in ("type", "press", "click", "choose", "tick", "point"):
+            raise Refusal("Refused: that isn't a step Kairu's hands take.")
+        return _confirmed(system, verb, app, what, field, enter)
+    return _guarded(data_dir, job, work)
+
+
+# --- the screen agent's other steps (ADR-054 proposed) ------------------------------------------------------------
+
+def _scroll(system, app: str, direction: str, times: str) -> str:
+    direction = (direction or "").strip().lower()
+    if direction not in ("up", "down"):
+        raise Refusal("I scroll up or down.")
+    try:
+        notches = int(str(times).strip() or "3")
+    except ValueError:
+        raise Refusal(f"I scroll 1 to {MOST_NOTCHES} notches.") from None
+    if not 1 <= notches <= MOST_NOTCHES:
+        raise Refusal(f"I scroll 1 to {MOST_NOTCHES} notches.")
+    target = _ready(system, app)  # never Kairu's own, security, password, terminal or money windows
+    system.scroll(target.window, notches if direction == "up" else -notches)
+    return f"Scrolled {direction} in {_name(target)}."
+
+
+def _choose(system, app: str, box: str, item: str, confirmed: bool, safe: frozenset = SAFE_APPS) -> str:
+    box, item = " ".join((box or "").split()), " ".join((item or "").split())
+    if not box or not item or len(box) > 80 or len(item) > 80:
+        raise Refusal("Say the list's name and the item, as you see them.")
+    for words in (box, item):
+        if click_tier(words) == "never":
+            raise Refusal("Refused: Kairu never picks pay, buy or checkout. Money stays yours.")
+        if not confirmed and click_tier(words) == "high":
+            raise _needs_pin(f'"{words}" may send, submit or delete something.')
+    target = _ready(system, app)
+    if not confirmed and target.app not in safe:
+        raise _needs_pin(f"{_name(target)} isn't on Kairu's safe list yet.")
+    chosen = system.choose(target.window, box, item)
+    if click_tier(chosen) == "never":  # what it is really called decides, not only what was asked
+        raise Refusal("Refused: Kairu never picks pay, buy or checkout. Money stays yours.")
+    return f'Chose "{chosen}" in "{box}" in {_name(target)}.'
+
+
+def _tick(system, app: str, box: str, on: str, confirmed: bool, safe: frozenset = SAFE_APPS) -> str:
+    box = " ".join((box or "").split())
+    turning_on = (on or "yes").strip().lower() in ("yes", "on", "true", "1")
+    if not box or len(box) > 120:
+        raise Refusal("Which box? Say the words next to it.")
+    if click_tier(box) == "never":
+        raise Refusal("Refused: Kairu never ticks a box that pays or buys. Money stays yours.")
+    if not confirmed and turning_on and (AGREE_WORDS.search(box) or click_tier(box) == "high"):
+        raise _needs_pin(f'ticking "{box}" agrees to something for you.')
+    target = _ready(system, app)
+    if not confirmed and target.app not in safe:
+        raise _needs_pin(f"{_name(target)} isn't on Kairu's safe list yet.")
+    found = system.tick(target.window, box, turning_on)
+    return f'{"Ticked" if turning_on else "Unticked"} "{found}" in {_name(target)}.'
+
+
+def _point(system, app: str, point: str, confirmed: bool, safe: frozenset = SAFE_APPS) -> str:
+    match = re.fullmatch(r"\s*(\d{1,5})\s*,\s*(\d{1,5})\s*", point or "")
+    if not match:
+        raise Refusal("A point is two numbers: x,y on the picture.")
+    x, y = int(match.group(1)), int(match.group(2))
+    target = _ready(system, app)
+    if not confirmed and target.app not in safe:
+        raise _needs_pin(f"{_name(target)} isn't on Kairu's safe list yet.")
+    seen = system.point_info(target.window, x, y)
+    if seen.get("password"):
+        raise Refusal("Refused: that point is a password box, and Kairu never clicks into one for you.")
+    words = " ".join(str(seen.get("name") or "").split())[:80]
+    if words and click_tier(words) == "never":
+        raise Refusal("Refused: Kairu never clicks pay, buy or checkout. Money stays yours.")
+    if not confirmed and words and click_tier(words) == "high":
+        raise _needs_pin(f'"{words}" may send, submit or delete something.')
+    if not confirmed and not words:
+        raise _needs_pin("nothing at that point says what it is, so you decide.")
+    system.click_picture_point(target.window, x, y)
+    return f'Clicked "{words}" in {_name(target)} (at the point Gemini named).' if words else \
+        f"Clicked the point you approved in {_name(target)}."
+
+
+def _site_now(system, target: Target) -> str:
+    from kairu.tasks import details
+    try:
+        return details.site_of(system.address(target.window))
+    except pc.PcProblem:
+        return ""
+
+
+def _on_the_site(system, target: Target, site: str) -> str:
+    """The site the browser is on now; refused if it isn't the site the run is locked to (a look-alike, another site)."""
+    now = _site_now(system, target)
+    if not now:
+        raise Refusal("I stopped: I can't tell which site the browser is on, so I typed nothing.")
+    if site and now != site:
+        raise Refusal(f"I stopped: the page is on {now} now, not {site}, so I typed nothing there.")
+    return now
+
+
+def _fill(system, data_dir: str, app: str, box: str, detail: str, site: str) -> str:
+    from kairu.tasks import details
+    key = details.key_of(detail)
+    if key is None:
+        raise Refusal(f"Kairu fills only your saved details: {', '.join(details.KEYS)}, or your username.")
+    box = " ".join((box or "").split())
+    if not box or len(box) > 80:
+        raise Refusal("Which box? Say the name next to it.")
+    if re.search(r"password|passcode|\bpin\b|otp|verification|one.time|cvv|card number|aadhaar", box, re.IGNORECASE):
+        raise Refusal(f'{YOUR_TURN}"{box}" is yours to fill. Kairu never types a password, PIN or code.')
+    target = _ready(system, app)
+    if target.app not in BROWSERS:
+        raise Refusal("Refused: Kairu fills your details only in the browser.")
+    now = _on_the_site(system, target, details.site_of(site) if site else "")
+    value = details.value(data_dir, key, now)
+    if not value:
+        raise Refusal(f'{YOUR_TURN}you haven\'t saved {details.LABELS[key]}. Type it yourself, or save it first '
+                      f'("save my {key} as ..."), then say go on.')
+    problem = text_problem(value)  # never a secret, even if one got into the file
+    if problem:
+        raise Refusal(problem)
+    found = system.focus_box(target.window, box)
+    if found == pc.PASSWORD_BOX:
+        raise Refusal(f'{YOUR_TURN}"{box}" is a password box. Kairu never types into one.')
+    if system.focus_is_password(target.window):
+        raise Refusal(f"{YOUR_TURN}the cursor is in a password box. Kairu never types into one.")
+    system.press(target.window, "ctrl+a")
+    system.type_text(target.window, value)
+    return f'Filled {details.LABELS[key]} in "{found}" on {now}.'  # never the value
+
+
+def _saved_password(system, data_dir: str, app: str, site: str) -> str:
+    from kairu.tasks import details
+    target = _ready(system, app)
+    if target.app not in BROWSERS:
+        raise Refusal("Refused: Kairu picks a saved login only in the browser.")
+    now = _on_the_site(system, target, details.site_of(site) if site else "")
+    user = details.value(data_dir, details.USERNAME, now)
+    if not user:
+        raise Refusal(f"{YOUR_TURN}type your password yourself (you have no username saved for {now}), then say go on.")
+    if not system.pick_saved_login(target.window, user):
+        raise Refusal(f"{YOUR_TURN}the browser has no saved password for your username on {now}. Type your password "
+                      "yourself, then say go on.")
+    return f"Picked the browser's saved login for your username on {now}; the browser filled the password."
+
+
+def scroll(data_dir: str, job: str, app: str, direction: str, times: str = "3") -> None:
+    return _guarded(data_dir, job, lambda system: _scroll(system, app, direction, times))
+
+
+def choose(data_dir: str, job: str, app: str, box: str, item: str) -> None:
+    return _guarded(data_dir, job, lambda system: _choose(system, app, box, item, False, safe_apps(data_dir)))
+
+
+def tick(data_dir: str, job: str, app: str, target: str, on: str = "yes") -> None:
+    return _guarded(data_dir, job, lambda system: _tick(system, app, target, on, False, safe_apps(data_dir)))
+
+
+def point(data_dir: str, job: str, app: str, point: str) -> None:
+    return _guarded(data_dir, job, lambda system: _point(system, app, point, False, safe_apps(data_dir)))
+
+
+def fill(data_dir: str, job: str, app: str, box: str, detail: str, site: str = "") -> None:
+    return _guarded(data_dir, job, lambda system: _fill(system, data_dir, app, box, detail, site))
+
+
+def saved_password(data_dir: str, job: str, app: str, site: str = "") -> None:
+    return _guarded(data_dir, job, lambda system: _saved_password(system, data_dir, app, site))
+
+
+def _confirmed(system, verb: str, app: str, what: str, field: str, enter: str) -> str:
+    """The same hands, after your approval. Everything refused above still is."""
+    if verb == "type":
+        return _type(system, app, what, field, enter, confirmed=True)
+    if verb == "press":
+        return _press(system, app, what, confirmed=True)
+    if verb == "click":
+        return _click(system, app, what, confirmed=True)
+    if verb == "choose":
+        return _choose(system, app, field, what, confirmed=True)
+    if verb == "tick":
+        return _tick(system, app, what, enter, confirmed=True)
+    if verb == "point":
+        return _point(system, app, what, confirmed=True)
+    raise Refusal("Refused: that isn't a step Kairu's hands take.")
+
+
+def agent_confirm(data_dir: str, job: str, verb: str, app: str, what: str, field: str = "", enter: str = "no", site: str = "",
+                  filled: str = "") -> None:
+    """screen.agent_confirm (High, no PIN: ADR-054): inside a take-control run, you said "yes" to exactly this step. On a site
+    the run is locked to, the browser must still be on it. filled: only the names of the boxes filled, for the card."""
+    def work(system) -> str:
+        if site:
+            from kairu.tasks import details
+            target = _ready(system, app)
+            _on_the_site(system, target, details.site_of(site))
+        return _confirmed(system, verb, app, what, field, enter)
     return _guarded(data_dir, job, work)
 
 
@@ -743,10 +951,15 @@ def shown_numbers(data_dir: str) -> tuple[str, list[str]] | None:
 # --- for the task core: which action a step needs, before Guardian is asked ------------------------------
 
 def confirm_details(action: str, details: dict) -> dict:
-    """The same step as screen.confirm's details."""
+    """The same step as screen.confirm's (or screen.agent_confirm's) details."""
     verb = VERBS[action]
+    field, enter = details.get("field", ""), details.get("enter", "no")
+    if verb == "choose":
+        field = details.get("box", "")  # the list's name rides in "field", the item in "what"
+    if verb == "tick":
+        enter = details.get("on", "yes")  # ticking on or off rides in "enter"
     return {"verb": verb, "app": details.get("app", ""), "what": details.get(WHAT_DETAIL[verb], ""),
-            "field": details.get("field", ""), "enter": details.get("enter", "no")}
+            "field": field, "enter": enter}
 
 
 def needs_pin_now(action: str, details: dict) -> bool:
@@ -763,4 +976,9 @@ def needs_pin_now(action: str, details: dict) -> bool:
         return keys != "enter" and key_tier(keys, program_of(details.get("app", "")), "") == "high"  # Enter: the skill decides
     if action == "screen.click":
         return click_tier(details.get("target", "")) == "high"
+    if action == "screen.choose":
+        return "high" in (click_tier(details.get("box", "")), click_tier(details.get("item", "")))
+    if action == "screen.tick":
+        box = details.get("target", "")
+        return details.get("on", "yes") == "yes" and (bool(AGREE_WORDS.search(box)) or click_tier(box) == "high")
     return False

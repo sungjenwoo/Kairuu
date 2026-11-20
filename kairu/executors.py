@@ -131,12 +131,29 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     "screen.click": Executor("kairu.tasks.screen:click", _takes(job=str, app=str, target=str), ("data_dir",)),
     "screen.confirm": Executor("kairu.tasks.screen:confirm", _takes(job=str, verb=str, app=str, what=str, field=str, enter=str),
                                ("data_dir",)),
+    # The screen agent's other steps (ADR-054 proposed, BAR.md "Kairu's eyes"): scroll, forms, a point, your details, a saved
+    # login, and a careful step inside a take-control run (yes, no PIN). Your details' values never travel in a request:
+    # screen.fill reads them here, on this PC, by their name
+    "screen.scroll": Executor("kairu.tasks.screen:scroll", _takes(job=str, app=str, direction=str, times=str), ("data_dir",)),
+    "screen.choose": Executor("kairu.tasks.screen:choose", _takes(job=str, app=str, box=str, item=str), ("data_dir",)),
+    "screen.tick": Executor("kairu.tasks.screen:tick", _takes(job=str, app=str, target=str, on=str), ("data_dir",)),
+    "screen.point": Executor("kairu.tasks.screen:point", _takes(job=str, app=str, point=str), ("data_dir",)),
+    "screen.fill": Executor("kairu.tasks.screen:fill", _takes(job=str, app=str, box=str, detail=str, site=str), ("data_dir",)),
+    "screen.saved_password": Executor("kairu.tasks.screen:saved_password", _takes(job=str, app=str, site=str), ("data_dir",)),
+    "screen.agent_confirm": Executor("kairu.tasks.screen:agent_confirm",
+                                     _takes(job=str, verb=str, app=str, what=str, field=str, enter=str, site=str, filled=str),
+                                     ("data_dir",)),
+    "details.keep": Executor("kairu.tasks.details:keep_action", _takes(job=str, key=str, value=str, site=str), ("data_dir",),
+                             single=True),
+    "details.forget": Executor("kairu.tasks.details:forget_action", _takes(job=str, key=str, site=str), ("data_dir",),
+                               single=True),
+    "details.show": Executor("kairu.tasks.details:show_action", _takes(job=str), ("data_dir",)),
     # PC4, the rest (BAR.md "Reading any window, numbers and the safe list"): read any window, numbers, the safe list
     "screen.read_text": Executor("kairu.tasks.screen:read_text", _takes(job=str, app=str), ("data_dir",)),
     "screen.numbers": Executor("kairu.tasks.screen:numbers", _takes(job=str, app=str), ("data_dir",)),
     # Kairu's eyes (BAR.md "Kairu's eyes", ADR-051 proposed): one look, a picture of one safe window to Gemini; the brain's
     # settings (tasks.eyes, public_to_cloud) come from Guardian's own config.yaml, never from a request
-    "screen.look": Executor("kairu.tasks.eyes:look", _takes(job=str, app=str, goal=str, history=str, mode=str),
+    "screen.look": Executor("kairu.tasks.eyes:look", _takes(job=str, app=str, goal=str, history=str, mode=str, hide=str),
                             ("data_dir", "brain")),
     "hands.safe_list": Executor("kairu.tasks.screen:safe_list", _takes(job=str), ("data_dir",)),
     "hands.mark_safe": Executor("kairu.tasks.screen:mark_safe", _takes(job=str, app=str), ("data_dir",), single=True),

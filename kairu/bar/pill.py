@@ -309,6 +309,13 @@ class Pill:
         self._order, self._working, self._done_until = text, working_text(text), 0.0
         self._wake()
 
+    def step(self, number: int) -> None:
+        """A take-control run's step number (ADR-054): "Step 3". Never the step's words, as an order is never shown."""
+        if self._order is None:
+            return
+        self._working = f"Step {int(number)}"
+        self._wake()
+
     def done(self, reply: str) -> None:
         """The order ended, with this reply."""
         if self._order is None:

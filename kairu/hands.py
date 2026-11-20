@@ -295,6 +295,53 @@ def click_at(window: Window, x: int, y: int) -> None:
     time.sleep(0.15)
 
 
+def window_rect(window: Window) -> tuple[int, int, int, int]:
+    """This window's rectangle in real screen pixels (left, top, right, bottom), as capture() and click_at() see it."""
+    import ctypes
+    from ctypes import wintypes
+    user32 = _user32()
+    try:
+        user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # per-monitor v2, as capture() and click_at()
+    except (AttributeError, OSError):
+        pass
+    rect = wintypes.RECT()
+    if not user32.GetWindowRect(window.handle, ctypes.byref(rect)) or rect.right <= rect.left or rect.bottom <= rect.top:
+        raise PcProblem(f"that {window.app} window has closed")
+    return rect.left, rect.top, rect.right, rect.bottom
+
+
+def picture_point(window: Window, x: int, y: int, most_width: int | None = None) -> tuple[int, int]:
+    """A point on a look's picture of this window (png_of may have sent it smaller) as a point on the screen."""
+    left, top, right, bottom = window_rect(window)
+    step = max(1, -(-(right - left) // max(1, most_width or MOST_SEEN_WIDTH)))
+    sx, sy = left + int(x) * step + step // 2, top + int(y) * step + step // 2
+    if not (left <= sx < right and top <= sy < bottom):
+        raise PcProblem("that point isn't inside the window")
+    return sx, sy
+
+
+def wheel(window: Window, notches: int) -> None:
+    """Scroll by the real mouse wheel over the middle of this window (ADR-054 screen.scroll): only while it is in front and the
+    middle shows this window. notches > 0 scrolls up, < 0 down. Nothing is clicked."""
+    import ctypes
+    from ctypes import wintypes
+    user32 = _user32()
+    left, top, right, bottom = window_rect(window)
+    x, y = (left + right) // 2, (top + bottom) // 2
+    hit = user32.WindowFromPoint(wintypes.POINT(x, y))
+    if not hit or user32.GetAncestor(hit, 2) != window.handle:  # GA_ROOT
+        raise PcProblem("something else covers the middle of that window, so I didn't scroll")
+    if not in_front(window.handle):
+        raise PcProblem("another window came to the front, so I didn't scroll")
+    Input, _, MouseInput = input_types()
+    user32.SetCursorPos(x, y)
+    for _ in range(abs(int(notches))):
+        amount = (120 if notches > 0 else -120) & 0xFFFFFFFF  # WHEEL_DELTA, as a DWORD; 0x0800 is MOUSEEVENTF_WHEEL
+        send([Input(type=0, mi=MouseInput(0, 0, amount, 0x0800, 0, 0))], window.handle)
+        time.sleep(0.05)
+    time.sleep(0.2)
+
+
 def capture(window: Window) -> tuple[bytes, int, int, int, int]:
     """A picture of this one window, in memory: (BGRA pixels, width, height, left, top), in screen pixels. PrintWindow draws
     only this window, so a window on top of it (the bar's card included) is never in it. Nothing is written to disk."""
@@ -500,12 +547,12 @@ def ocr(pixels: bytes, width: int, height: int) -> dict:
     return answer
 
 
-def uia(mode: str, window: Window, name: str = "", page: bool = False) -> dict:
-    """UI Automation, through Windows' own PowerShell and a fixed script. The window and the name go in as environment
+def uia(mode: str, window: Window, name: str = "", page: bool = False, item: str = "") -> dict:
+    """UI Automation, through Windows' own PowerShell and a fixed script. The window and the names go in as environment
     variables, never into the script's text; the answer is JSON."""
     program = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
     env = {**os.environ, "KAIRU_UIA_MODE": mode, "KAIRU_UIA_WINDOW": str(int(window.handle)), "KAIRU_UIA_NAME": name,
-           "KAIRU_UIA_PAGE": "1" if page else "0"}
+           "KAIRU_UIA_PAGE": "1" if page else "0", "KAIRU_UIA_ITEM": item}
     try:
         done = subprocess.run([str(program), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", UIA_SCRIPT],
                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=UIA_SECONDS, env=env,
@@ -590,8 +637,8 @@ if ($mode -eq 'focused') {
     }
     $box = ($c.ControlType.Id -eq $CT::Edit.Id) -or ($c.ControlType.Id -eq $CT::ComboBox.Id)
     $words = ([string]$c.Name + ' ' + [string]$c.AutomationId + ' ' + [string]$c.HelpText).ToLower()
-    Say @{ search = ($inside -and $box -and ($words -match 'search|address|url|omnibox')) }
-  } catch { Say @{ search = $false } }
+    Say @{ search = ($inside -and $box -and ($words -match 'search|address|url|omnibox')); password = ($inside -and [bool]$c.IsPassword) }
+  } catch { Say @{ search = $false; password = $true } }
   exit 0
 }
 if ($mode -eq 'read') {
@@ -747,6 +794,190 @@ if ($mode -eq 'click') {
     exit 0
   }
   Say @{}
+  exit 0
+}
+# --- ADR-054: the screen agent's form steps, a point's name, boxes' rectangles, the browser's address, a saved login ---
+function Boxes($start) {
+  $list = New-Object System.Collections.ArrayList
+  foreach ($element in (Walk $start 4000)) {
+    try {
+      $c = $element.Current
+      if ($c.IsOffscreen -or -not $c.IsEnabled) { continue }
+      if ($c.ControlType.Id -ne $CT::Edit.Id -and $c.ControlType.Id -ne $CT::ComboBox.Id) { continue }
+      $label = (([string]$c.Name).Trim() -replace '\s+', ' ')
+      [void]$list.Add(@($element, $label, [bool]$c.IsPassword, (($label + ' ' + [string]$c.AutomationId + ' ' + [string]$c.HelpText).ToLower())))
+    } catch { }
+  }
+  return ,$list
+}
+function Named($items, $index) {
+  # the one whose name is the wanted name; else the shortest that has it
+  $best = $null
+  foreach ($one in $items) {
+    $name = ([string]$one[$index]).ToLower()
+    if (-not $name) { continue }
+    if ($name -eq $want) { return ,$one }
+    if ($name.Contains($want) -and ($best -eq $null -or $name.Length -lt ([string]$best[$index]).Length)) { $best = $one }
+  }
+  return ,$best
+}
+if ($mode -eq 'fillbox') {
+  $pick = Named (Boxes $root) 1
+  if ($pick -eq $null) { Say @{ found = $null }; exit 0 }
+  if ($pick[2]) { Say @{ password = $true }; exit 0 }
+  try { $pick[0].SetFocus(); Say @{ found = $(if ($pick[1]) { $pick[1] } else { $want }) } } catch { Say @{ found = $null } }
+  exit 0
+}
+if ($mode -eq 'loginbox') {
+  # where a browser shows its saved logins: the username or email box, else the password box (only its place, never its value)
+  $pick = $null
+  foreach ($box in (Boxes $root)) { if (-not $box[2] -and $box[3] -match 'e-?mail|user|login|phone|mobile|account') { $pick = $box; break } }
+  if ($pick -eq $null) { foreach ($box in (Boxes $root)) { if ($box[2]) { $pick = $box; break } } }
+  if ($pick -eq $null) { Say @{ point = $null }; exit 0 }
+  $r = $pick[0].Current.BoundingRectangle
+  if ($r.IsEmpty) { Say @{ point = $null }; exit 0 }
+  Say @{ point = @([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)) }
+  exit 0
+}
+if ($mode -eq 'rects') {
+  $names = @()
+  try { $names = @(ConvertFrom-Json ([string]$env:KAIRU_UIA_NAME)) } catch { Say @{ rects = $null }; exit 0 }
+  $all = Boxes $root
+  $rects = New-Object System.Collections.ArrayList
+  foreach ($wanted in $names) {
+    $want = ([string]$wanted).Trim().ToLower() -replace '\s+', ' '
+    $pick = Named $all 1
+    if ($pick -eq $null) { Say @{ rects = $null }; exit 0 }
+    $r = $pick[0].Current.BoundingRectangle
+    if ($r.IsEmpty) { Say @{ rects = $null }; exit 0 }
+    [void]$rects.Add(@([int]$r.Left, [int]$r.Top, [int]$r.Right, [int]$r.Bottom))
+  }
+  Say @{ rects = $rects }
+  exit 0
+}
+if ($mode -eq 'choose') {
+  $item = ([string]$env:KAIRU_UIA_ITEM).Trim().ToLower() -replace '\s+', ' '
+  $lists = New-Object System.Collections.ArrayList
+  foreach ($element in (Walk $root 4000)) {
+    try {
+      $c = $element.Current
+      if ($c.IsOffscreen -or -not $c.IsEnabled) { continue }
+      if ($c.ControlType.Id -eq $CT::ComboBox.Id -or $c.ControlType.Id -eq $CT::List.Id) {
+        [void]$lists.Add(@($element, (([string]$c.Name).Trim() -replace '\s+', ' ')))
+      }
+    } catch { }
+  }
+  $pick = Named $lists 1
+  if ($pick -eq $null) { Say @{ chosen = $null; why = 'list' }; exit 0 }
+  $pattern = $null
+  if ($pick[0].TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$pattern)) {
+    try { $pattern.Expand(); Start-Sleep -Milliseconds 300 } catch { }
+  }
+  $best = $null
+  foreach ($element in (Walk $pick[0] 2000)) {
+    try {
+      $c = $element.Current
+      if ($c.ControlType.Id -ne $CT::ListItem.Id) { continue }
+      $name = (([string]$c.Name).Trim() -replace '\s+', ' ')
+      if ($name.ToLower() -eq $item) { $best = @($element, $name); break }
+      if ($name.ToLower().Contains($item) -and ($best -eq $null -or $name.Length -lt $best[1].Length)) { $best = @($element, $name) }
+    } catch { }
+  }
+  if ($best -eq $null) { Say @{ chosen = $null; why = 'item'; list = $pick[1] }; exit 0 }
+  $done = $false
+  if ($best[0].TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) { $pattern.Select(); $done = $true }
+  elseif ($best[0].TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) { $pattern.Invoke(); $done = $true }
+  if ($pick[0].TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$pattern)) {
+    try { $pattern.Collapse() } catch { }
+  }
+  if (-not $done) { Say @{ chosen = $null; why = 'select' }; exit 0 }
+  Say @{ chosen = $best[1]; list = $pick[1] }
+  exit 0
+}
+if ($mode -eq 'tick') {
+  $boxes = New-Object System.Collections.ArrayList
+  foreach ($element in (Walk $root 4000)) {
+    try {
+      $c = $element.Current
+      if ($c.IsOffscreen -or -not $c.IsEnabled) { continue }
+      if ($c.ControlType.Id -eq $CT::CheckBox.Id -or $c.ControlType.Id -eq $CT::RadioButton.Id) {
+        [void]$boxes.Add(@($element, (([string]$c.Name).Trim() -replace '\s+', ' ')))
+      }
+    } catch { }
+  }
+  $pick = Named $boxes 1
+  if ($pick -eq $null) { Say @{ ticked = $null }; exit 0 }
+  $on = ($env:KAIRU_UIA_ITEM -eq 'on')
+  $pattern = $null
+  if ($pick[0].TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) {
+    $now = ($pattern.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On)
+    if ($now -ne $on) { $pattern.Toggle() }
+    Say @{ ticked = $pick[1]; on = $on; was = $now }
+    exit 0
+  }
+  if ($on -and $pick[0].TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) {
+    $pattern.Select(); Say @{ ticked = $pick[1]; on = $true }; exit 0
+  }
+  Say @{ ticked = $null }
+  exit 0
+}
+if ($mode -eq 'at') {
+  # what is at a point of the screen, only if that point shows this window: its name, kind and whether it's a password box
+  try {
+    $xy = ([string]$env:KAIRU_UIA_NAME).Split(',')
+    $point = New-Object System.Windows.Point([double]$xy[0], [double]$xy[1])
+    $element = $AE::FromPoint($point)
+    $c = $element.Current
+    if ($c.ProcessId -ne $root.Current.ProcessId) { Say @{ inside = $false }; exit 0 }
+    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+    $up = $element; $name = (([string]$c.Name).Trim() -replace '\s+', ' '); $kind = $kinds[$c.ControlType.Id]
+    for ($i = 0; $i -lt 4 -and -not $name -and $up -ne $null; $i++) {
+      $up = $walker.GetParent($up)
+      if ($up -ne $null) { $name = (([string]$up.Current.Name).Trim() -replace '\s+', ' '); if (-not $kind) { $kind = $kinds[$up.Current.ControlType.Id] } }
+    }
+    if ($name.Length -gt 80) { $name = $name.Substring(0, 80) }
+    Say @{ inside = $true; name = $name; kind = [string]$kind; password = [bool]$c.IsPassword }
+  } catch { Say @{ inside = $false } }
+  exit 0
+}
+if ($mode -eq 'address') {
+  # the browser's own address bar (never the page): what it shows, as data
+  foreach ($element in (Walk $root 800)) {
+    try {
+      $c = $element.Current
+      if ($c.ControlType.Id -ne $CT::Edit.Id) { continue }
+      $words = ([string]$c.Name + ' ' + [string]$c.AutomationId).ToLower()
+      if ($words -notmatch 'address|url|location|omnibox') { continue }
+      $pattern = $null
+      if ($element.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
+        $value = [string]$pattern.Current.Value
+        if ($value.Length -gt 300) { $value = $value.Substring(0, 300) }
+        Say @{ address = $value }; exit 0
+      }
+    } catch { }
+  }
+  Say @{ address = $null }
+  exit 0
+}
+if ($mode -eq 'saved') {
+  # the browser's own list of saved logins (its own small window): pick only the entry whose name has your username
+  $condition = New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $root.Current.ProcessId)
+  $tops = $AE::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $condition)
+  foreach ($top in $tops) {
+    foreach ($element in (Walk $top 600)) {
+      try {
+        $c = $element.Current
+        $name = ([string]$c.Name).ToLower()
+        if (-not $name.Contains($want)) { continue }
+        $id = $c.ControlType.Id
+        if ($id -ne $CT::ListItem.Id -and $id -ne $CT::MenuItem.Id -and $id -ne $CT::Button.Id -and $id -ne $CT::DataItem.Id) { continue }
+        $pattern = $null
+        if ($element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) { $pattern.Invoke(); Say @{ picked = $true }; exit 0 }
+        if ($element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) { $pattern.Select(); Say @{ picked = $true }; exit 0 }
+      } catch { }
+    }
+  }
+  Say @{ picked = $false }
   exit 0
 }
 Say @{}

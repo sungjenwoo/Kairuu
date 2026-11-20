@@ -53,6 +53,13 @@ QUIT_FILE, LOG_FILE, ALREADY_RUNNING = "bar.quit", "bar.log", 3
 QUIT_WAIT_SECONDS = 4  # `kairu bar` right after `kairu bar quit` waits this long for the old bar to end
 KEY_LOOK_MS = 1500
 STOP_WORDS = re.compile(r"(?:(?:hey )?kairu[,.!]? )?(?:stop|stop it|stop everything|cancel)[.!]?", re.IGNORECASE)
+# ADR-054: the take-control run's own cards. "correct": "Is this correct?" (yes alone, typed, clicked or said; no PIN);
+# "turn": "Your turn" (go on, typed, clicked or said). Every other card is as before: a spoken yes or PIN goes nowhere.
+GO_ON_WORDS = re.compile(r"(?:(?:hey )?kairu[,.!]? )?(?:go on|carry on|continue|done|i'?m done|i did it|next)[.!]?",
+                         re.IGNORECASE)
+SPOKEN_CARDS = ("correct", "turn")
+SPOKEN_SECONDS = 60  # a spoken answer counts only this long after the card opened
+SPOKEN_AFTER = 0.3  # ... and not in the first moment (words said before the card opened)
 WINDOW_TRIES = 3
 
 
@@ -62,8 +69,11 @@ class Bar:
         self.tk, self.cfg, self.config_file = tk, cfg, config_file
         self.client = client or GuardianClient(cfg)
         self.core = core or TaskCore(cfg, self.client, approver=self.ask_approval, confirmer=self.ask_confirmation,
-                                     plan_approver=self.ask_plan_approval)
+                                     plan_approver=self.ask_plan_approval, progress=self._progress,
+                                     handover=self.ask_handover)
         self.busy, self.visible = False, False
+        self._in_run, self._step_labels = False, []  # a take-control run is going on (ADR-054): the bar stays out of the way
+        self._card_kind, self._card_opened = "", 0.0
         self._threads: list[threading.Thread] = []
         self._ui: queue.SimpleQueue = queue.SimpleQueue()
         self.root = root = tk.Tk()
@@ -246,6 +256,10 @@ class Bar:
             self.order_box.delete(0, "end")
             self.stop()
             return
+        if self._answer is not None and self._card_kind == "turn" and GO_ON_WORDS.fullmatch(order):  # ADR-054: your turn is done
+            self.order_box.delete(0, "end")
+            self._answered(True)
+            return
         if self.busy or (self.voice and self.voice.working):
             self.say("Still on the last one.")
             return
@@ -321,7 +335,8 @@ class Bar:
         self.card_text.pack(fill="x", padx=8, pady=(2, 4))
         row = tk.Frame(card, bg=FIELD)
         row.pack(fill="x", padx=8, pady=(0, 8))
-        tk.Label(row, text='Type "yes":', bg=FIELD, fg=QUIET, font=small).pack(side="left")
+        self.yes_label = tk.Label(row, text='Type "yes":', bg=FIELD, fg=QUIET, font=small)
+        self.yes_label.pack(side="left")
         self.yes_box = tk.Entry(row, width=6, bg=BACKGROUND, fg=TEXT, insertbackground=TEXT, relief="flat", font=font)
         self.yes_box.pack(side="left", padx=(4, 10))
         self.pin_label = tk.Label(row, text="PIN:", bg=FIELD, fg=QUIET, font=small)
@@ -332,6 +347,9 @@ class Bar:
         self.refuse_button.pack(side="right")
         self.approve_button = tk.Button(row, text="Go on", command=lambda: self._answered(True), bg=BACKGROUND, fg=TEXT, relief="flat", font=small)
         self.approve_button.pack(side="right", padx=(0, 6))
+        # ADR-054: "Is this correct?" has a Yes button (your own click is your yes; no code ever presses it)
+        self.yes_button = tk.Button(row, text="Yes", command=self._clicked_yes, bg=GREEN, fg="white", activebackground=GREEN,
+                                    relief="flat", font=small, width=5)
         self.yes_box.bind("<Return>", lambda event: self._next_box())
         self.pin_box.bind("<Return>", lambda event: self._answered(True))
         return card
@@ -342,8 +360,8 @@ class Bar:
         else:
             self._answered(True)
 
-    def _open_card(self, heading: str, text: str, with_pin: bool, answer: dict) -> None:
-        self._answer = answer
+    def _open_card(self, heading: str, text: str, with_pin: bool, answer: dict, kind: str = "") -> None:
+        self._answer, self._card_kind, self._card_opened = answer, kind, time.monotonic()
         self.card_heading.configure(text=heading)
         self.card_text.configure(text=text)
         self.yes_box.delete(0, "end")
@@ -354,6 +372,16 @@ class Bar:
         else:
             self.pin_box.pack_forget()
             self.pin_label.pack_forget()
+        self.yes_button.pack_forget()
+        if kind == "turn":  # your turn: no boxes; Go on or Refuse (or say "go on" / "stop here")
+            self.yes_label.pack_forget()
+            self.yes_box.pack_forget()
+        else:
+            if not self.yes_label.winfo_manager():
+                self.yes_label.pack(side="left", before=self.pin_label if with_pin else None)
+                self.yes_box.pack(side="left", padx=(4, 10), after=self.yes_label)
+            if kind == "correct":
+                self.yes_button.pack(side="right", padx=(0, 6), before=self.refuse_button)
         self.card.pack(fill="x", pady=(0, 8), before=self.heard_line if self.heard_line and self.heard_line.winfo_manager()
                        else self.reply_line if self.reply_line.winfo_manager() else None)
         self.visible = True
@@ -361,6 +389,8 @@ class Bar:
         self.root.deiconify()
         self.root.lift()
         self._fit()
+        if kind == "turn":
+            return  # your turn: the keyboard stays where you are working (a password box, a captcha)
         self._take_focus()
         self.yes_box.focus_force()
 
@@ -368,23 +398,55 @@ class Bar:
         self.yes_box.delete(0, "end")
         self.pin_box.delete(0, "end")
         self.card.pack_forget()
-        self._answer = None
+        self._answer, self._card_kind = None, ""
         self._fit()
         self.order_box.focus_set()
+        if self._in_run:
+            self.hide()  # back out of the way of the run (ADR-054)
 
     def _answered(self, go_on: bool) -> None:
         answer = self._answer
         if answer is None:
             return
         answer["yes"], answer["pin"] = (self.yes_box.get(), self.pin_box.get()) if go_on else ("", "")
+        answer["go_on"] = go_on
         self._close_card()
         answer["done"].set()
 
-    def _ask(self, heading: str, text: str, with_pin: bool) -> dict | None:
+    def _clicked_yes(self) -> None:
+        """The Yes button's own command: your click is your yes ("Is this correct?" only)."""
+        answer = self._answer
+        if answer is None or self._card_kind != "correct":
+            return
+        answer["yes"], answer["pin"], answer["go_on"] = "yes", "", True
+        self._close_card()
+        answer["done"].set()
+
+    def spoken(self, word: str) -> bool:
+        """ADR-054: a spoken answer to a take-control card only ("yes" / "no" to "Is this correct?", "go on" / "stop" to
+        "Your turn"), within SPOKEN_SECONDS of the card opening. Every other card ignores it. Main thread."""
+        answer, kind = self._answer, self._card_kind
+        if answer is None or kind not in SPOKEN_CARDS:
+            return False
+        if not SPOKEN_AFTER <= time.monotonic() - self._card_opened <= SPOKEN_SECONDS:
+            return False
+        if kind == "correct" and word == "yes":
+            self._clicked_yes()
+        elif kind == "correct" and word == "no":
+            self._answered(False)
+        elif kind == "turn" and word == "go on":
+            self._answered(True)
+        elif kind == "turn" and word == "stop":
+            self._answered(False)
+        else:
+            return False
+        return True
+
+    def _ask(self, heading: str, text: str, with_pin: bool, kind: str = "", seconds: float = CARD_SECONDS) -> dict | None:
         """From the worker: open the card and wait for you. What you typed, or None if the time ran out."""
-        answer = {"done": threading.Event(), "yes": "", "pin": ""}
-        self._ui.put(lambda: self._open_card(heading, text, with_pin, answer))
-        if answer["done"].wait(CARD_SECONDS):
+        answer = {"done": threading.Event(), "yes": "", "pin": "", "go_on": False}
+        self._ui.put(lambda: self._open_card(heading, text, with_pin, answer, kind))
+        if answer["done"].wait(seconds):
             return answer
         self._ui.put(self._close_card)
         return None
@@ -395,6 +457,8 @@ class Bar:
 
     def ask_approval(self, decision, plan: str = ""):
         """The core's approver: a High action's card, then GuardianClient.approve. An Approval, or None."""
+        if not plan and getattr(decision, "pin", True) is False:
+            return self.ask_correct(decision)
         lines = [plan, "This step needs your PIN:"] if plan else []
         lines += [f"{decision.action.name}: {decision.description}"]
         lines += [f"{key}: {value}" for key, value in decision.action.details.items() if key not in HIDDEN_FROM_THE_CARD]
@@ -411,6 +475,85 @@ class Bar:
         finally:
             if answer:
                 answer["yes"], answer["pin"] = "", ""
+
+    def ask_correct(self, decision):
+        """ADR-054: a careful step inside a take-control run (screen.agent_confirm): "Is this correct?", with what will be
+        clicked and on which site, and the boxes Kairu filled with your details (their values read here, on this PC, only to
+        show you). Your yes, typed, clicked or said, goes to GuardianClient.approve with no PIN; Guardian checks again that
+        this action needs no PIN."""
+        from kairu.tasks import details as my_details
+        from kairu.tasks.plan import _careful
+        d = decision.action.details
+        site = str(d.get("site", ""))
+        try:
+            step = _careful({key: str(value) for key, value in d.items()})
+        except (KeyError, TypeError):
+            step = decision.description
+        lines = [f"On {site}: {step}." if site else f"{step[:1].upper()}{step[1:]}."]
+        filled = [part.rsplit(": ", 1) for part in str(d.get("filled", "")).split("; ") if ": " in part]
+        if filled:
+            saved = my_details.load(self.cfg.data_dir)
+            shown = []
+            for box, key in filled[:12]:
+                value = saved.get(key, "") if key != my_details.USERNAME else my_details.value(self.cfg.data_dir, key, site)
+                shown.append(f"{box}: {value or my_details.LABELS.get(key, key)}")
+            lines.append("Kairu filled: " + "; ".join(shown) + ".")
+        lines.append('Say "yes" or click Yes; "no" or Refuse stops here. (No PIN inside a run you started.)')
+        answer = self._ask("Is this correct?", "\n".join(lines), False, kind="correct")
+        typed = answer["yes"] if answer else ""
+        try:
+            return self.client.approve(decision.request_id, typed, "")  # Guardian records your answer, also a refusal
+        except Refused:
+            if typed.strip().lower() == "yes":
+                raise
+            return None
+        finally:
+            if answer:
+                answer["yes"] = ""
+
+    def ask_handover(self, text: str, seconds: float) -> bool:
+        """ADR-054: the screen agent's "Your turn". Kairu takes no picture meanwhile. True when you say, type or press Go on."""
+        answer = self._ask("Your turn", f'{text}\nWhen you are done, say or type "go on" (or press Go on). Refuse (or '
+                                        'saying "stop here") ends the run.', False, kind="turn", seconds=max(5.0, seconds))
+        return bool(answer and answer.get("go_on"))
+
+    def _progress(self, event: dict) -> None:
+        """What the task core says is happening, from the worker (ADR-054: the live steps of a take-control run). Only
+        shown: what it does never changes what runs."""
+        kind = event.get("kind")
+        if kind == "control":
+            on = bool(event.get("on"))
+            self._ui.put(lambda: self._control(on))
+        elif kind == "steps" and self._in_run:
+            self._step_labels = [str(step.get("label", "")) for step in event.get("steps", [])]
+        elif kind == "step" and self._in_run:
+            number, state, text = int(event.get("number") or 0), str(event.get("state", "")), str(event.get("text", ""))
+            label = self._step_labels[number - 1] if 0 < number <= len(self._step_labels) else ""
+            line = f"Step {number}: {label}" if label else f"Step {number}"
+            line += {"running": f" … ({text})" if text else " …", "waiting": f" — {text}", "done": " ✓",
+                     "not done": f" ✗ {text[:120]}"}.get(state, "")
+            self._ui.put(lambda: self._show_step(line, number))
+
+    def _control(self, on: bool) -> None:
+        """A take-control run starts (the bar steps aside, so you see the screen and the bar never covers a button Kairu
+        clicks; the pill shows the step) or ends (the bar comes back with the answer)."""
+        self._in_run = on
+        self._step_labels = []
+        if on:
+            self.hide()
+        else:
+            self.visible = True
+            self.pill.cover(True)
+            self.root.deiconify()
+            self.root.lift()
+            self._fit()
+
+    def _show_step(self, line: str, number: int) -> None:
+        self.reply_line.configure(text=line)
+        if not self.reply_line.winfo_manager():
+            self.reply_line.pack(fill="x", pady=(0, 6))
+        self._fit()
+        self.pill.step(number)
 
     def ask_confirmation(self, text: str) -> bool:
         """The core's confirmer: something you should know before a Medium step goes on. "yes" and no PIN."""
@@ -565,6 +708,14 @@ class _Screen:
     def card_open(self) -> bool:
         bar = self._bar()
         return bar is not None and bar._answer is not None
+
+    def spoken_card(self) -> str:
+        """ADR-054: "correct" or "turn" while a take-control card that takes a spoken answer is open; "" otherwise."""
+        bar = self._bar()
+        return bar._card_kind if bar is not None and bar._answer is not None and bar._card_kind in SPOKEN_CARDS else ""
+
+    def spoken(self, word: str) -> None:
+        self._post("spoken", word)
 
     def busy(self) -> bool:
         bar = self._bar()

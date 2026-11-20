@@ -1161,4 +1161,22 @@ windows. Personal words go to Gemini only after yes + PIN (the brain's rule; a t
 labels). No existing test is removed or loosened; Critical stays blocked.
 
 **New policy actions:** screen.agent_confirm (High, `pin: false`, private), screen.scroll, screen.choose, screen.tick,
-screen.fill (Medium, private), details.keep (High, private), details.forget (Medium, private).
+screen.point, screen.fill, screen.saved_password (Medium, private), details.keep (High, private), details.forget (Medium,
+private), details.show (Low, read only, private).
+
+**As built (20 Nov 2026, after the owner's GO; branch screen-agent-signin):**
+- policy.load itself refuses `pin: false` on any action but screen.agent_confirm, or on one that isn't High; Guardian skips
+  the PIN only when the rule says so and the action is in policy.NO_PIN_ACTIONS; a phone's request for it is refused.
+  The task core asks screen.agent_confirm only while a take-control run lasts (TaskCore.in_control), else screen.confirm.
+- A spoken answer reaches a card only through Kairu Live's words (its "heard" or "order" lines): the light voice's offline
+  listeners still drop every yes and PIN, so there a yes is typed or clicked, and "Kairu, go on" works. Kairu Live's mic is
+  live only while such a card is open; every other card still sends silence.
+- The bar steps aside (hidden) while a run goes on, so it never covers a button Kairu clicks, and comes back for each card
+  and with the answer; the pill shows "Step N" only (never the step's words), the bar's line the whole step.
+- "Too many requests": the wait is what Gemini asked (brain.db's limit), at most 60 seconds (not 30), then one more try.
+- "stuck" about a sign-in, captcha, code, password or upload is a hand-over too; anything else still ends the run.
+- One existing test changed with the rule: test_screen_agent.py's "a step that may send still needs your PIN" now expects
+  screen.agent_confirm (still High, still a card, a refused card still ends the run and nothing is clicked), renamed "still
+  asks you first". No other test was changed.
+- Not yet run on Windows: every new UI Automation mode (choose, tick, at, rects, fillbox, loginbox, address, saved) and the
+  wheel. The laptop test (BAR.md) is their first run.

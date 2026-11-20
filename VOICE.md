@@ -771,6 +771,7 @@ bar, the task core and Guardian, like a typed order, and the Ember Glow pill sho
 | "what's on my wallpaper?" | Kairu's eyes look once at the wallpaper's picture, and Kairu says it (Kairu Live is told never to guess what is on the screen: it always looks first) |
 | "remember that the hackathon is on 20 November" | Kept on this PC (memory.remember); Kairu never sees what it remembers |
 | Anything High (send, submit, delete, personal words) | The card opens in the bar; you type `yes` and the PIN. While it is open, Kairu Live's mic sends silence |
+| Inside "take control and ..." (ADR-054) | "Is this correct?": say "yes" or "no" (or click); "Your turn: ...": say "go on" when you are done, or "stop here". Only those words, alone, within 60 seconds of the card opening, answer that card and nothing else; a number never does. Every other card is as above |
 | "Kairu, stop" (or "stop") | The emergency stop: everything halts, Safe Mode until `kairu resume`, and the mic goes off |
 | Ctrl+Alt+V again (or the Mic button) | Kairu Live ends. It also ends after 10 minutes with no talk, on lock, sleep and every stop |
 

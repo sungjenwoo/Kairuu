@@ -61,6 +61,7 @@ from pathlib import Path
 
 from kairu import audit, autostart, channel, config as kairu_config, executors, hotkey, mission, pin as kairu_pin, safemode, session
 from kairu.guardian import Action, Approval, Guardian, Refused, Verdict, fingerprint, logged_details
+from kairu.policy import NO_PIN_ACTIONS
 from kairu.brain.store import BrainStore
 from kairu.link import approver as link_approver, kinds as link_kinds, store as link_store
 from kairu.missions import store as missions_store
@@ -179,8 +180,11 @@ def _check_details(name: str, details) -> None:
 
 
 def decision_reply(decision) -> dict:
-    return {"verdict": decision.verdict.value, "tier": decision.tier.value if decision.tier else None,
-            "reason": decision.reason, "description": decision.description, "request_id": decision.request_id}
+    reply = {"verdict": decision.verdict.value, "tier": decision.tier.value if decision.tier else None,
+             "reason": decision.reason, "description": decision.description, "request_id": decision.request_id}
+    if not decision.pin:
+        reply["pin"] = False  # ADR-054: the card asks "yes" alone (policy.NO_PIN_ACTIONS); Guardian checks it again on approve
+    return reply
 
 
 def describe(store, cfg, policy, policy_error: str) -> dict:
@@ -425,6 +429,9 @@ class Service:
             details = {"device": device, "key": str(details.get("key", ""))[:200]}
         if action == ORDER:  # the order's words, and the phone its answers go to (never another device)
             details = {"order": str(details.get("order", ""))[:2000], "device": device}
+        if action in NO_PIN_ACTIONS:  # ADR-054: "yes" without the PIN is only for a take-control run at this PC
+            self.refuse(f"link: {action} is only for a take-control run at the PC", "link")
+            return f"Refused {action}: it is only for a take-control run at the PC."
         request = Action(action, details, private=True)
         decision = self.guardian.check(request)
         if decision.verdict is Verdict.DENY:
