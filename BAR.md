@@ -494,23 +494,70 @@ again, one step at a time, until the job is done.
 | "what's on my whole screen", "describe the entire screen" (and Kairu Live's "what's on my screen") | One look at every monitor: each window Kairu must never show (its own bar and pill, security, password, terminal and money windows, and any window whose program Windows doesn't name) is painted black first, back to front, in memory; then Gemini says what is open and what each window shows. Only to describe, never to take control |
 | "what's on my wallpaper", "describe my wallpaper", "what do you see on the background" | One look at your desktop wallpaper's picture (a small PNG Windows makes of it, in memory): Gemini describes it. Only to describe, never to take control; a plain colour is said by rules, with nothing sent |
 | "take control" alone | Kairu asks what to do |
+| "take control and sign me up for the Buildathon newsletter", "take control and apply for this internship on Internshala", "take control and log in to my GitHub" | The same loop, with your saved details (below): Kairu fills the boxes where you can watch, then asks **"Is this correct?"** before Submit / Sign in / Apply (ADR-054) |
+| "scroll down", "scroll up 3 times", "scroll down in Chrome", "scroll to the bottom" | Scrolls the app in front (or the one named) by the mouse wheel. Medium: no card. Never Kairu's own, security, password, terminal or money windows |
+| "save my email as you@example.com", "set my username for github.com to sungjenwoo", "show my details", "forget my saved phone" | My details (below): keeping one is High (yes and PIN); showing them stays in the bar |
 
 **One turn of the loop.**
 1. **Look** (`screen.look`, Medium): a picture of ONE window (the app in front, or the one the last step opened), made a PNG
    in memory (PrintWindow, so the bar's card and anything on top of it are never in it), and the names Windows gives its
    buttons, links and boxes, with your goal and Kairu's own record of the steps so far, go to Gemini. Gemini answers with ONE
    step: `click` a name, `type` words (where the cursor is, or in the search or address bar), `press` keys, `launch` an app,
-   `visit` a site, `search` Google, `wait`; or `done` (with what it read on the screen) or `stuck` (what you must do: sign
-   in, a captcha ...).
+   `visit` a site, `search` Google, `wait`, `scroll` up or down, `choose` an item from a list, `tick` a box, click a `point`
+   on the picture (only when nothing in the names fits), `fill` one of your details by its name, pick the browser's saved
+   login (`password`), `handover` (what only you can do); or `done` (with what it read on the screen) or `stuck`.
 2. **Act**: the step is read strictly (kairu/tasks/agent.py) and goes to Guardian exactly like a typed order: Low and Medium
-   run; a step that may send, submit or delete (a "Send" button, Enter in a message box, personal words, an app not on the
-   safe list) shows the card and waits for `yes` and your PIN; money, security and password apps, Kairu's own windows and
-   secrets are refused, with no approval path.
+   run; a step that may send, submit, sign in, apply or agree (a "Send" or "Submit" button, Enter in a message box, ticking
+   "I agree", personal words, an app not on the safe list, a point with nothing readable there) shows the card **"Is this
+   correct?"** (screen.agent_confirm, ADR-054): say "yes", type `yes` or click Yes; no PIN inside a run you started. Money,
+   security and password apps, Kairu's own windows, captchas and secrets are refused, with no approval path.
 3. Look again. Kairu tells Gemini what each step did ("done" or "not done" and why), so it can try another way.
 
-**It ends** when Gemini says done or stuck; on Ctrl+Alt+K, "Kairu, stop" or Safe Mode; when Guardian or the hands refuse a
-step, or you refuse a card; after 3 steps in a row that didn't work; when the same step comes back a third time; after 15
-steps or 10 minutes. You get one line: what Gemini said, and the steps done.
+**On the live screen.** Every run works on the real screen, where you can see it: the window it works in comes to the
+front, and the bar steps aside while the run goes on (so it never covers a button Kairu clicks); the pill shows "Step 3",
+and the bar's line shows each step as it happens ("Step 3: click "Search" in chrome … (look 2.4 s)"). The bar comes back
+with the answer, and for each card.
+
+**Your turn (hand-over).** When only you can do the next part (a captcha, a verification code, a password with no saved
+login, a résumé file to pick), Kairu shows "Your turn: solve the captcha" and waits, taking no picture and sending nothing.
+Say "go on" to Kairu Live (or "Kairu, go on" with the light voice), type `go on` in the bar, or press Go on; then Kairu
+looks again and carries on, within the same 10 minutes. Refuse (or saying "stop here") ends the run.
+
+**Gemini's limits.** If Gemini says "too many requests", the bar says "Gemini is busy … waiting N seconds" (what Gemini
+asked, at most 60), Kairu waits once and tries again; a second refusal ends the run with that message. Every step line
+shows how long its look took, and the answer ends with the average.
+
+**It ends** when Gemini says done, or stuck on something that isn't yours to do; on Ctrl+Alt+K, "Kairu, stop" or Safe Mode;
+when Guardian or the hands refuse a step, or you say no to a card; when you don't say "go on"; after 3 steps in a row that
+didn't work; when the same step comes back a third time; when the page moves to another site after a detail was typed;
+after 15 steps or 10 minutes. You get one line: what Gemini said, the steps done, and the looks' average time.
+
+### Register, apply, log in (ADR-054)
+
+- **My details** (kairu/tasks/details.py, data/my-details.json): name, email, phone, city, college, LinkedIn, résumé file
+  name, and a username per site. On this PC only: never sent to Gemini or any AI, never in the audit log (hashes only),
+  never told to Kairu Live. Keep them with `py -3.12 -m kairu details set email you@example.com` (an owner command in
+  PowerShell; `kairu details set username sungjenwoo --site github.com`, `kairu details show`, `kairu details forget phone`)
+  or "save my email as ..." in the bar (details.keep, High: yes and PIN). A secret (password, PIN, OTP or code, card,
+  Aadhaar or other ID number) is never kept, whoever asks.
+- **Gemini sees names, not values.** It proposes "fill email in 'Email address'"; screen.fill reads your email here and
+  types it. Every later picture paints the boxes Kairu filled black; if one can't be found, that look sends no picture at
+  all. A line in the window's names or title that holds one of your details is left out.
+- **"Is this correct?"** After the boxes are filled (you see them on the screen), the card says what will be clicked, on
+  which site, and what went in each box: "On internshala.com: click "Submit". Kairu filled: Full name: Saitej Kumar; Email
+  address: saitej@…". Yes clicks it; no stops before anything is sent.
+- **Right site only.** Your details are typed only on the site that was open when the run started, or one your order
+  names ("on Internshala", "github.com"); anywhere else the run stops and says so. The first detail typed locks the run to
+  that site (internshala.com). If the page then moves to another site (a look-alike, or a "sign in with Google" page), the
+  run stops and says where it went; screen.fill and the card's click check the site again themselves.
+- **Logging in.** Kairu opens the site, clicks "Sign in", fills your username or email, then picks the browser's own saved
+  login whose name is your username for that site (screen.saved_password): the browser fills the password itself; Kairu
+  never reads or types it, and takes no picture while a password box has the keyboard. No saved login with that name:
+  "Your turn: type your password, then say go on". A code (OTP) is always your turn. The run uses Kairu's own browser
+  profile (data/browser-profile), so let that browser save the password once.
+- **Résumé upload**: always "Your turn" (Kairu never drives a file window).
+- Never, with no approval path: typing a secret, a captcha, paying, bank, payment, security and password-manager apps and
+  pages, Kairu's own windows.
 
 **What may leave the PC, and what never does.**
 - A picture of one window, its buttons' names and its title. To take control, only for an app on the safe list (the
@@ -536,7 +583,17 @@ steps or 10 minutes. You get one line: what Gemini said, and the steps done.
 **Switch.** `tasks.eyes: true` in config.yaml (shipped on, the owner's GO); `false`, or no line, and no picture ever leaves.
 It also needs `brain.public_to_cloud: true` and Gemini's key.
 
-### The screen agent test (you, about 10 minutes, on your own laptop)
+### Timings (laptop, to be measured)
+
+Measured on the owner's laptop with the test below (Windows 11, Gemini's free tier). Filled in after the first real run:
+
+| | Seconds |
+| --- | --- |
+| One look (the picture, UI Automation, Gemini's answer) | to be measured |
+| One step (Guardian, the hands) | to be measured |
+| "take control and search lofi music on YouTube", whole run | to be measured |
+
+### The screen agent test (you, about 20 minutes, on your own laptop)
 
 1. `py -3.12 -m kairu provider add gemini` (if Gemini isn't set up yet) and check config.yaml has `eyes: true` under `tasks:`.
 2. Open Chrome on any page. In the bar: `what do you see on my screen` → one or two sentences about the page.
@@ -548,6 +605,16 @@ It also needs `brain.public_to_cloud: true` and Gemini's key.
    answer `no` → "Not done: you refused it." and nothing more happens.
 7. Click into PowerShell (or any app not on the safe list) and say `take control and open youtube` → Kairu starts blind
    (no picture of PowerShell is sent) and opens YouTube in the browser.
+8. Open a long page in Chrome. In the bar: `scroll down`, then `scroll up 5 times` → it scrolls, with no card.
+9. `py -3.12 -m kairu details set name "Your Name"` and `... details set email you@example.com`; `show my details` in the
+   bar shows them.
+10. `take control and sign me up for the newsletter on <a site with a newsletter box>` → you watch Kairu type your email;
+    then the card **Is this correct?** lists the box and your email. Say or click `no` → nothing is sent. Run it again and
+    say `yes` → it subscribes.
+11. A page with a captcha or a code: Kairu says "Your turn: ..." and waits; do it, then say or type `go on` → it carries on.
+12. In Kairu's browser, sign in to GitHub once and let the browser save the password. Then
+    `py -3.12 -m kairu details set username <you> --site github.com`, sign out, and `take control and log in to my github`
+    → Kairu fills your username and picks the saved login; the card asks before Sign in. (No saved login: "Your turn".)
 
 ## Not built yet, and known limits
 
@@ -570,10 +637,14 @@ It also needs `brain.public_to_cloud: true` and Gemini's key.
   because Kairu finds a window by its program's name and never by its title.
 - **Free-form plans** need a free AI provider (`kairu provider add groq`). Personal orders aren't planned yet.
 - **The screen agent** (Kairu's eyes, above) was tested on the pretend PC with a stand-in Gemini only (Linux): the picture
-  (PrintWindow and the PNG), Gemini's real answers and the clicks run for the first time in the screen agent test. It clicks
-  by name (UI Automation, then the words on the picture), not at a point Gemini names, so a button with no name or words on it
-  can't be clicked yet. Each look takes a few seconds (the picture, UI Automation and Gemini), and Gemini's free limits per
-  minute and per day apply.
+  (PrintWindow and the PNG), Gemini's real answers and the clicks run for the first time in the screen agent test. ADR-054's
+  parts (the mouse wheel, lists, ticks, a point, the boxes' rectangles, the browser's address bar, the saved-login list) are
+  new UI Automation code that has never run on Windows: the laptop test above is their first run. Chrome's own saved-login
+  list may not show itself to UI Automation; then it is always "Your turn" for the password. A point is clicked only inside
+  the window, and only after UI Automation or the picture's words say what is there (or your yes). Each look takes a few
+  seconds, and Gemini's free limits per minute and per day apply.
+- **A spoken "yes"** answers a take-control card only through Kairu Live; the light voice's offline listeners still drop
+  every yes and PIN, so there you type or click yes ("Kairu, go on" works with both).
 - **The bar is plain Tkinter** (K-1), and it isn't scaled for high-DPI screens, so Windows scales it.
 
 ## Files
@@ -591,6 +662,7 @@ kairu/tasks/
   screen.py   Kairu's hands: type, press, click, read, read_text, numbers; the safe apps (and the ones you mark),
               careful steps, File Explorer's folders and what is never done
 kairu/hands.py  the only code that makes key presses and clicks, the UI Automation script, and the picture and OCR (PC4)
+  details.py  My details (ADR-054): data/my-details.json, on this PC only, never a secret
   store.py    data/tasks.db: replies until read, the undo log
 kairu/bar/
   app.py      the window, Stop and the approval card

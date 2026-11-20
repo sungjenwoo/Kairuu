@@ -333,11 +333,16 @@ class TaskCore:
     """
 
     def __init__(self, cfg, client=None, approver=_refuse_nothing, confirmer=_no, source: str = "pc", poll: float = POLL_SECONDS,
-                 plan_approver=None, progress=None):
+                 plan_approver=None, progress=None, handover=None):
         self.cfg, self.source, self.poll = cfg, source, poll
         self.client = client or GuardianClient(cfg)
         self.approver, self.confirmer = approver, confirmer
         self.progress = progress
+        # handover(text, seconds) -> True when you said "go on" (ADR-054: the screen agent's "Your turn"); None: no hand-over,
+        # the run ends there. Like the approver, it only ever waits for you.
+        self.handover = handover
+        self.in_control = False  # a take-control run is going on: its careful steps are screen.agent_confirm (ADR-054)
+        self.careful_extra: dict = {}  # that run's site and filled boxes, for the card (names only, never your details)
         self.plan_approver = plan_approver or (lambda decision, text: self.approver(decision))
         self.skills, self.refused = skill_list.check(skill_list.SKILLS, policy.load(cfg.policy_path).rules)
         from kairu.build.conduct import Builder
@@ -526,7 +531,8 @@ class TaskCore:
             return False, refused
         if step.warning and not self.confirmer(step.warning):
             return False, "Not done."
-        step = _terminal_checked(_screen_checked(_searched_privately(step)))
+        careful, extra = self._careful()
+        step = _terminal_checked(_screen_checked(_searched_privately(step), careful, extra))
         job = job or secrets.token_hex(8)
         action = Action(step.action, {**step.details, "job": job})
         if granted is None:
@@ -549,12 +555,21 @@ class TaskCore:
         if step.action == "web.ask" and reply and not reply.ok and reply.text.startswith(ask_ai.PERSONAL_ASK):
             return self._run_step(Step("web.ask_private", step.details))  # the filter's word wins: it asks first
         if step.action in screen.VERBS and reply and not reply.ok and reply.text.startswith(screen.NEEDS_PIN):
-            return self._run_step(Step("screen.confirm", screen.confirm_details(step.action, step.details)))  # it asks first
+            return self._run_step(Step(careful, {**screen.confirm_details(step.action, step.details), **extra}))  # it asks first
         if outcome != "finished":
             return False, reply.text if reply else _ended(step.action, outcome)
         if reply is None:
             return False, f"{step.action} said nothing; Guardian's log says why."
         return reply.ok, reply.text
+
+    def _careful(self) -> tuple[str, dict]:
+        """The action a careful screen step asks for: screen.confirm (yes and PIN), or inside a take-control run you started
+        with your yes, screen.agent_confirm (yes alone, ADR-054) with the run's site and filled boxes for the card. Guardian
+        decides either way; only policy.yaml says which needs the PIN."""
+        if self.in_control:
+            extra = self.careful_extra or {}
+            return "screen.agent_confirm", {"site": str(extra.get("site", "")), "filled": str(extra.get("filled", ""))}
+        return "screen.confirm", {}
 
     # --- a free-form order: a plan of known skills -------------------------------------------------------
 
@@ -724,6 +739,7 @@ LABELS = {
     "web.read_page": "read the page in the browser",
     "screen.numbers": "number what you can click", "hands.safe_list": "say which apps are safe",
     "screen.look": "look at the screen (a picture to Gemini)",
+    "screen.saved_password": "pick the browser's saved login", "details.show": "show your saved details",
     "build.write": "make the build's files in a new folder", "build.test": "run the build's tests",
     "forge.test": "try the new skill on a stand-in laptop", "forge.save": "keep the new skill", "forge.forget": "forget a skill",
 }
@@ -747,12 +763,13 @@ def files_of(step: Step) -> list[dict]:
     return found
 
 
-def _screen_checked(step: Step) -> Step:
+def _screen_checked(step: Step, careful: str = "screen.confirm", extra: dict | None = None) -> Step:
     """A screen step whose words already show it may send, submit or delete, or that has personal words, is screen.confirm
     (High): it asks for your yes and PIN first. The skill checks everything again, and asks for screen.confirm itself when it
-    is the app that makes the step High (not on the safe list, Enter where it may send)."""
+    is the app that makes the step High (not on the safe list, Enter where it may send). Inside a take-control run, careful
+    is screen.agent_confirm (ADR-054)."""
     if step.action in screen.VERBS and screen.needs_pin_now(step.action, step.details):
-        return Step("screen.confirm", screen.confirm_details(step.action, step.details), step.warning)
+        return Step(careful, {**screen.confirm_details(step.action, step.details), **(extra or {})}, step.warning)
     return step
 
 

@@ -222,6 +222,17 @@ def _parser() -> argparse.ArgumentParser:
     shadow_commands.add_parsers(commands)
     from kairu.team import commands as team_commands  # argparse only
     commands.add_parser("doctor", help="Guardian's state, Kairu's memory use and the PC's free memory (read only)")
+    details = commands.add_parser("details", help="your details for forms (name, email ...), on this PC only (BAR.md)") \
+        .add_subparsers(dest="details_command", required=True)
+    details_set = details.add_parser("set", help="keep one detail: name, email, phone, city, college, linkedin, resume, "
+                                                 "username (with --site)")
+    details_set.add_argument("key")
+    details_set.add_argument("value", nargs="+")
+    details_set.add_argument("--site", default="", help="the site a username is for, such as github.com")
+    details.add_parser("show", help="your saved details")
+    details_forget = details.add_parser("forget", help="forget one detail")
+    details_forget.add_argument("key")
+    details_forget.add_argument("--site", default="")
     team_commands.add_parsers(commands)
     workspace = commands.add_parser("workspace", help="the Kairu workspace: projects and missions in one window (WORKSPACE.md)")
     workspace.add_argument("workspace_command", nargs="?", default="start", choices=("start", "quit", "status"))
@@ -1918,6 +1929,29 @@ def _doctor(args, cfg) -> int:
     return 0
 
 
+def _details(args, cfg) -> int:
+    """`kairu details`: an owner command typed in PowerShell, never a Kairu action (ADR-054). On this PC only; a secret is
+    never kept."""
+    from kairu.tasks import details
+    try:
+        if args.details_command == "show":
+            print(details.shown(cfg.data_dir))
+        elif args.details_command == "set":
+            key = details.key_of(args.key)
+            if key is None:
+                raise details.DetailProblem(f"Kairu keeps only these details: {', '.join(details.KEYS)}, and a username.")
+            print(details.keep(cfg.data_dir, key, " ".join(args.value), args.site))
+        else:
+            key = details.key_of(args.key)
+            if key is None:
+                raise details.DetailProblem(f"Kairu keeps only these details: {', '.join(details.KEYS)}, and a username.")
+            print(details.forget(cfg.data_dir, key, args.site))
+    except details.DetailProblem as why:
+        print(f"kairu: {why}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def _team(args, cfg) -> int:
     from kairu.team import commands
     return commands.team(args, cfg)
@@ -1932,4 +1966,4 @@ COMMANDS = {"guardian": _guardian, "status": _status, "resume": _resume, "pin": 
             "audit": _audit, "demo": _demo, "hotkey": _hotkey, "alerts": _alerts, "protect": _protect,
             "deadline": _deadline, "device": _device, "link": _link, "mission-mode": _mission_mode,
             "ask": _ask, "usage": _usage, "provider": _provider, "mission": _mission, "bar": _bar, "voice": _voice, "workspace": _workspace, "phone": _phone,
-            "shadow": _shadow, "pack": _pack, "team": _team, "doctor": _doctor}
+            "shadow": _shadow, "pack": _pack, "team": _team, "doctor": _doctor, "details": _details}

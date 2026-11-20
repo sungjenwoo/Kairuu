@@ -192,6 +192,11 @@ actions:
     read_only: true
     private: true
     description: Find files in your work folder (tasks.work_folder) by name and date only; it never opens them
+  details.show:
+    tier: Low
+    read_only: true
+    private: true
+    description: Show your saved details in the Kairu bar, at this PC only; never said aloud or sent
   task.wait:
     tier: Low
     read_only: true
@@ -313,6 +318,36 @@ actions:
     private: true
     description: Look at ONE app window on the safe list for the screen agent ("take control and ...") - a picture of it (in memory, never written) and its buttons' names go to Google Gemini, which proposes one next step that Guardian then decides like any other; never Kairu's own, security, password, terminal or money windows; tasks.eyes in config.yaml switches it on
 
+  # Medium: the screen agent's other steps (ADR-054 proposed, BAR.md "Kairu's eyes"). Scrolling changes nothing; the form
+  # steps only in a safe app; filling puts one of your saved details in a box on the run's site, typed on this PC only
+  screen.scroll:
+    tier: Medium
+    private: true
+    description: Scroll up or down (1 to 10 notches, by the mouse wheel) in an app's window; never Kairu's own, security, password, terminal or money windows
+  screen.choose:
+    tier: Medium
+    private: true
+    description: Pick an item from a list or drop-down by both names, in a safe app
+  screen.tick:
+    tier: Medium
+    private: true
+    description: Tick or untick a box by its name, in a safe app; ticking "I agree" or "I accept" asks you first (screen.agent_confirm or screen.confirm)
+  screen.point:
+    tier: Medium
+    private: true
+    description: Click a point Gemini named on a look's picture, decided by what UI Automation or the picture's words say is there, as a click by name is; with nothing readable there it asks you first
+  screen.fill:
+    tier: Medium
+    private: true
+    description: Type one of your saved details (data/my-details.json, never sent anywhere) into a box by its name, in the browser, only on the site the run is locked to; never a password box, never a secret
+  screen.saved_password:
+    tier: Medium
+    private: true
+    description: Pick the browser's own saved-password suggestion whose name is your saved username for this site, so the browser fills the password itself; Kairu never reads or types a password
+  details.forget:
+    tier: Medium
+    private: true
+    description: Forget one of your saved details (data/my-details.json, on this PC only)
   hands.unmark_safe:
     tier: Medium
     description: Take an app you marked safe off the safe list of Kairu's hands, so every step there asks for your yes and PIN again (stricter, never looser)
@@ -341,6 +376,15 @@ actions:
     tier: High
     private: true
     description: Type, press or click in an app after your yes and PIN - a step that may send, submit or delete, personal words, or an app not on the safe list; secrets, money, security apps and Kairu's own windows are still refused
+  screen.agent_confirm:
+    tier: High
+    pin: false
+    private: true
+    description: Inside a take-control run you started with your yes, a step that may send, submit, sign in, apply or agree, or an app not on the safe list, after your "yes" (typed, clicked or said; no PIN, ADR-054, the owner's GO of 20 Nov 2026); secrets, captchas, money, security apps and Kairu's own windows are still refused
+  details.keep:
+    tier: High
+    private: true
+    description: Keep one of your details (name, email, phone, city, college, LinkedIn, resume file name, a username for a site) in data/my-details.json, on this PC only, never sent to any AI; a secret is never kept
   hands.mark_safe:
     tier: High
     description: Put one more open app on the safe list of Kairu's hands, so typing, keys and plain clicks there no longer ask for your PIN (steps that may send, submit or delete still do); never a terminal, an editor with a terminal, remote desktop, a security, password or money app, or Kairu's own

@@ -28,7 +28,7 @@ from enum import StrEnum
 from typing import Any, Mapping
 
 from kairu import audit, config as kairu_config, pin as kairu_pin, policy as kairu_policy, safemode
-from kairu.policy import Tier
+from kairu.policy import NO_PIN_ACTIONS, Tier
 from kairu.store import Store
 
 APPROVAL_SECONDS = 120  # how long a request waits for your approval, and how long an approval stays usable
@@ -58,6 +58,7 @@ class Decision:
     reason: str
     description: str = ""
     request_id: str | None = None  # set for needs_approval: pass it to approve()
+    pin: bool = True  # needs_approval: False only for policy.NO_PIN_ACTIONS (ADR-054): "yes" alone, no PIN box on the card
 
     @property
     def allowed(self) -> bool:
@@ -139,6 +140,10 @@ class Guardian:
             if not rule.read_only and safemode.is_safe(self.store):
                 return self._deny(action, rule.tier, f"Safe Mode ({safemode.reason(self.store)}): only read-only actions "
                                   "run until you resume with `kairu resume`", rule)
+            if rule.tier is Tier.HIGH and not rule.pin and rule.action in NO_PIN_ACTIONS:
+                return Decision(Verdict.NEEDS_APPROVAL, action, rule.tier,
+                                "High tier, in a take-control run you started: needs \"yes\" (no PIN, ADR-054)",
+                                rule.description, pin=False)
             if rule.tier is Tier.HIGH:
                 return Decision(Verdict.NEEDS_APPROVAL, action, rule.tier, "High tier: needs \"yes\" and your PIN", rule.description)
             return Decision(Verdict.ALLOW, action, rule.tier, f"{rule.tier} tier: allowed", rule.description)
@@ -172,9 +177,10 @@ class Guardian:
             again = self._decide(action)  # things may have changed while you read the details, e.g. Safe Mode
             if again.verdict is not Verdict.NEEDS_APPROVAL:
                 raise Refused(again.reason)
-            ok, why = kairu_pin.check(self.store, pin)
-            if not ok:
-                raise Refused(why)
+            if again.pin or action.name not in NO_PIN_ACTIONS:  # only policy.NO_PIN_ACTIONS skip the PIN (ADR-054)
+                ok, why = kairu_pin.check(self.store, pin)
+                if not ok:
+                    raise Refused(why)
         except Refused as refusal:
             audit.record(self.store, "approval", action and action.name, "refused", request=request_id, reason=str(refusal))
             raise

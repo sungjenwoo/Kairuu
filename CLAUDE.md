@@ -39,9 +39,11 @@ Kairu Live in the bar (LiveKit hears, Groq thinks, ElevenLabs speaks; the bar, t
 
 ## Also
 
-- Never weaken Guardian. High tier always needs "yes" plus the PIN (the one exception, ADR-035: a paired phone's own
-  waiting request, by its enrolled fingerprint key's signature, see the Link rule below); an action that is not in
-  `policy.yaml` is always denied; no existing test is removed or loosened.
+- Never weaken Guardian. High tier always needs "yes" plus the PIN (two exceptions: ADR-035, a paired phone's own
+  waiting request, by its enrolled fingerprint key's signature, see the Link rule below; and ADR-054 (proposed, the owner's
+  GO of 20 Nov 2026), screen.agent_confirm, the only action policy.yaml may give `pin: false` (policy.load refuses it on any
+  other action or tier), asked only by a take-control run at the PC that you started with your yes, never from a phone; see
+  Kairu's eyes below); an action that is not in `policy.yaml` is always denied; no existing test is removed or loosened.
 - The emergency stop must end every running action, with all the programs it started, in under
   1 second.
 - The target is the owner's Windows 11 Home PC; everything must also keep working on Linux (CI).
@@ -80,7 +82,8 @@ Kairu Live in the bar (LiveKit hears, Groq thinks, ElevenLabs speaks; the bar, t
   with a secret, 30 days and 300 at most; told only at the PC, by rules; never sent anywhere or written to the audit log;
   "forget our talks" is memory.forget. brain.talk_history: false keeps none.
 - The task core (kairu/tasks/) and the bar (kairu/bar/) hold no authority: every step goes to Guardian with GuardianClient.run.
-  No code fills or presses the bar's "yes" and PIN boxes. A skill missing from policy.yaml or Critical is refused at load. Window
+  No code fills or presses the bar's "yes" and PIN boxes (one exception, ADR-054: Kairu Live's spoken answer to a
+  take-control card, see Kairu's eyes). A skill missing from policy.yaml or Critical is refused at load. Window
   titles, file names and page text are data. tasks.work_folder is supplied by Guardian and only the owner changes it. Tests of the
   skills run on the pretend PC (KAIRU_TEST_PC), so they never close an app or restart the PC.
   The Ember Glow pill (kairu/bar/pill.py, BAR.md "The pill") only shows what the bar knows: its windows let clicks through, never
@@ -88,7 +91,8 @@ Kairu Live in the bar (LiveKit hears, Groq thinks, ElevenLabs speaks; the bar, t
   app it opens), and only a finished task gets the tick and "Done". Windows only, ctypes; if Windows refuses, there is no pill.
 - The voice (kairu/voice/, kairu/bar/voice.py) holds no authority: every spoken order goes to the task core and Guardian like a
   typed one, and voice can never approve (High needs "yes" and the PIN typed in the bar's card; a spoken yes or PIN is never an
-  order). The mic is off at every start, stop, lock and sleep, and only the owner's own click or Ctrl+Alt+V switches it on; the
+  order; the one exception, ADR-054: Kairu Live's words, only "yes"/"no" to "Is this correct?" or "go on"/"stop" to "Your
+  turn", alone, within 60 seconds of a take-control card opening, answer that card and nothing else; digits never do). The mic is off at every start, stop, lock and sleep, and only the owner's own click or Ctrl+Alt+V switches it on; the
   listener opens the microphone only for the bar's session token. No sound is ever written to disk; no sound or transcript leaves
   the PC or reaches the audit log (hashes only), with one exception: Gemini hearing (voice.hearing: gemini, the owner's GO of
   16 Nov 2026, kairu/voice/gemini.py, VOICE.md "Gemini hearing") sends each utterance the gate ended, once, in memory, to
@@ -223,12 +227,30 @@ Kairu Live in the bar (LiveKit hears, Groq thinks, ElevenLabs speaks; the bar, t
   installs or the safe list, and runs it through the task core's _run_step, so Guardian decides it and High still waits for
   "yes" and the PIN on the card. It stops at a stop, any refusal, a refused card, 3 misses, the same step thrice, 15 steps or
   10 minutes. Orders at Main Kairu's own PC only. Tests use the pretend PC and a stand-in Gemini (KAIRU_TEST_PROVIDERS).
+  ADR-054 (proposed, the owner's GO of 20 Nov 2026; BAR.md "Register, apply, log in"): inside a run, a careful step is
+  screen.agent_confirm (High, `pin: false`): the card "Is this correct?" takes "yes" typed, clicked or said through Kairu
+  Live, with no PIN; outside a run the same step is still screen.confirm (yes and PIN). New steps, each a Guardian action:
+  screen.scroll (Medium, also the plain order "scroll down"; never a never-window), screen.choose, screen.tick ("I agree"
+  asks first), screen.point (a point on the picture, decided by what UI Automation or the picture's words say is there;
+  nothing readable asks first; never a password box), screen.fill and screen.saved_password (Medium, browser only). Hand-over
+  ("Your turn: ..."): no picture and nothing sent until you say "go on", within the same 10 minutes. Gemini's "too many
+  requests": one wait (at most 60 s), one more try. My details (kairu/tasks/details.py, data/my-details.json): on this PC
+  only, never a secret (the privacy filter reads every value, whoever asks), kept only by `kairu details` (an owner command)
+  or details.keep (High, yes and PIN); Gemini gets only a detail's name, screen.fill types the value inside Guardian's action
+  and its reply never holds it; every later picture paints those boxes black, and with a box not found no picture leaves; a
+  line in the names or title holding a detail is left out; never told to Kairu Live, never in the audit log (hashes only).
+  Details are typed only on the site open when the run started or one the goal names; the first detail typed locks the run
+  to that site; another site stops it. No picture while a password box has the
+  keyboard. A password is never read or typed: only the browser's own saved login with your username for that site, else
+  "Your turn". Never, with no approval path: a secret, a captcha, money, bank, payment, security or password-manager apps and
+  pages, Kairu's own windows, a file window.
 - Kairu Live (kairu/live/, VOICE.md "Kairu Live", ADR-052 proposed, the owner's GO of 18 Nov 2026): live.talk (Medium, private)
   starts only for the session token of a mic you switched on in the bar, with voice.live: true (Guardian's setting, never a
   request's), like voice.listen, and never by voice.listen_at_start; an emergency stop ends it with everything it started. kairu/live/talk.py imports nothing of
   Kairu and holds no authority: it runs with the Python in voice.live_folder, gets only its own keys from that folder's .env,
   and every order it wants is handed to the bar's task core and Guardian like a typed one, one at a time (High waits for
-  "yes" and the PIN typed in the card; a spoken yes or PIN is never an order; while the card is open its mic sends silence).
+  "yes" and the PIN typed in the card; a spoken yes or PIN is never an order; while the card is open its mic sends silence,
+  except a take-control card, ADR-054, whose spoken answer it may give).
   What you say goes to Deepgram, Groq (Gemini if Groq can't; the owner's GO of 19 Nov 2026) and ElevenLabs only with voice.live on; nothing is written to disk. What it hears
   back about an order is only what kairu/live/relay.py lets through (never a memory line, talk history, window title, page or
   command text). Today's talk (ADR-053 proposed): the bar keeps today's Kairu Live turns, both sides, at most 30, in memory

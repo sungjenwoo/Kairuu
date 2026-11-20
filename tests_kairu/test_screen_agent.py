@@ -517,14 +517,17 @@ def test_nothing_is_looked_at_or_sent_before_your_yes(program_with_pin, provider
     assert providers.heard() == [] and calls(desk) == []
 
 
-def test_a_step_that_may_send_still_needs_your_pin_and_a_refused_card_ends_the_run(program_with_pin, providers, desk, fast):
+def test_a_step_that_may_send_still_asks_you_first_and_a_refused_card_ends_the_run(program_with_pin, providers, desk, fast):
+    """ADR-054 (the owner's GO of 20 Nov 2026): inside a run you started, a step that may send is screen.agent_confirm: still
+    High, still a card, but "yes" alone (no PIN). It was screen.confirm (yes and PIN) under ADR-051."""
     keys.save(program_with_pin.data_dir, "gemini", GEMINI_KEY)
     refuses = Owner(program_with_pin, yes=False)
     refuses.confirmer = lambda text: refuses.confirmed.append(text) or True  # yes to the goal, no to the card
     providers.script["gemini"] = steps({"do": "click", "target": "Send"}, {"do": "done", "say": "sent"})
     reply = core_for(program_with_pin, refuses).handle("take control and send the message")
     assert reply.startswith("Not done: you refused it.") and len(refuses.cards) == 1
-    assert refuses.cards[0].action.name == "screen.confirm" and refuses.cards[0].tier == "High"
+    assert refuses.cards[0].action.name == "screen.agent_confirm" and refuses.cards[0].tier == "High"
+    assert refuses.cards[0].pin is False and refuses.cards[0].action.details["what"] == "Send"
     assert "click chrome Send" not in calls(desk) and len(providers.heard("gemini")) == 1  # no look after a refusal
 
 

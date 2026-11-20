@@ -169,7 +169,8 @@ class GuardianClient:
         except (KeyError, ValueError, TypeError):
             return Decision(Verdict.DENY, action, None, "Guardian's answer could not be read")
         return Decision(verdict, action, tier, reason, description,
-                        request_id if verdict is Verdict.NEEDS_APPROVAL else None)
+                        request_id if verdict is Verdict.NEEDS_APPROVAL else None,
+                        pin=not (verdict is Verdict.NEEDS_APPROVAL and reply.get("pin") is False))  # only shapes the card
 
 
 # --- kairu guardian run / quit --------------------------------------------------------------------
