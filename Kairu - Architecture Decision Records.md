@@ -1067,3 +1067,98 @@ location" (city level).
 - Cheapest options: a question asking for something cheap searches for the thing's lowest price, and the web answer names
   the best two or three, cheapest first, with prices from the pages only. No new policy action.
 - Unchanged: no Guardian rule loosened, no existing test removed or loosened; Critical stays blocked with no approval path.
+
+## ADR-054 — The screen agent, finished; "register / apply / log in when I say"; yes without the PIN in a take-control run (20 Nov 2026, proposed)
+
+**Why (the owner, 20 Nov 2026):** "there is no need of yes + PIN. Every time whenever I say anything to do, then it works on
+the live screen so that I can see what is happening. When Kairu is login my details, then it asks me that it is correct or
+not (confirmation ask). And when I say to scroll down then it should scroll." Asked four questions the same day, the owner
+chose:
+1. No PIN in the screen agent only (the rest of Kairu keeps it), and a spoken "yes" counts too.
+2. Kairu fills the form where the owner can watch, then asks "Is this correct?" once, before Submit / Sign in.
+3. For a password, Kairu may click the browser's own saved-password suggestion.
+4. The owner's details are kept in a list on this PC.
+
+Not asked yet, proposed here: a résumé upload is "Your turn" (Kairu never opens a file dialog).
+
+**This changes a CLAUDE.md rule, so it waits for the owner's GO:** "High tier always needs yes plus the PIN" gets a
+second exception, below. Nothing else in Guardian is loosened.
+
+**Proposed: yes without the PIN, in a take-control run only.**
+- A new kind of approval in policy.yaml, `pin: false`, allowed on one action only: `screen.agent_confirm` (High). Guardian's
+  approve() still needs "yes", still decides again first (Safe Mode, a stop, Critical still refuse), still gives one approval
+  for exactly those details, once, within the same minutes; it only skips the PIN check for that one action.
+  tools/check_guardian.py fails if `pin: false` is on any other action, or on a Critical one.
+- screen.agent_confirm is what a take-control run asks for in place of screen.confirm: Sign in, Sign up, Register, Submit,
+  Apply, I agree, Send, Enter in a message box, a step in an app not on the safe list, and a click at a point (below). It is
+  only ever asked for by kairu/tasks/agent.py, inside a run that started with your "yes". Typed and spoken orders outside a
+  run still use screen.confirm (yes + PIN).
+- The card says what will happen and where: "On internshala.com: click 'Submit'. Is this correct? Say or click yes / no."
+- A spoken "yes": while a `pin: false` card is open, the bar takes a whole utterance that is only a yes ("yes", "yes it's
+  correct", "yes go ahead") or a no, heard after Kairu finished asking and within 60 seconds, once per card. It goes to
+  GuardianClient.approve as "yes" with no PIN. It is never an order and never reaches the task core. For every other card
+  the old rule stays: a spoken yes or PIN goes nowhere, and Kairu Live's mic sends silence.
+- Said plainly, the cost: anyone in the room, or a video playing, could say "yes" to a take-control card. The PIN was what
+  stopped that. Kairu Live doesn't run with voice.only_my_voice on. The cards still show exactly what will happen, and the
+  run is still stopped by "Kairu, stop" or Ctrl+Alt+K.
+
+**Proposed: on the live screen, so you can see it.**
+- Every take-control run works on the real, visible screen: the window it works in is brought to the front and restored
+  (never minimised or hidden), and the bar moves to a small corner while the run goes on.
+- The bar (and the Ember Glow pill) shows each step as it happens: "Step 3 of 15: clicking 'Search' (look 2.4 s)". Kairu
+  Live says aloud only the start, a "Your turn", the "Is this correct?" question and the end (Tenmin: finished tasks stay
+  quiet).
+
+**Proposed: the gaps in the screen agent (ADR-051).**
+- `scroll` (screen.scroll, Medium, private): up or down, 1 to 10 notches, by the mouse wheel over the app the look saw. Also
+  a plain order outside a run: "scroll down", "scroll up 3 times", "scroll to the bottom" scrolls the app in front. It never
+  scrolls Kairu's own, security, password, terminal or money windows (screen._seen, no approval path).
+- Forms: `choose` (pick an item from a list or drop-down, by both names), `tick` (tick or untick a box by its name), each
+  screen.choose / screen.tick, Medium in a safe app; ticking "I agree" or "I accept" is screen.agent_confirm.
+- A button with no name (this changes the "click by name only" rule): Gemini may name a point (x, y in the picture). Kairu
+  first asks UI Automation what is at that point, then the words in the picture around it. If there is a name or words,
+  the click is decided by them, exactly as a click by name (Send, Submit, Pay ... keep their tiers and never-rules). If there
+  is nothing to read there, the click is screen.agent_confirm, with a small picture of the spot on the card. A point is never
+  clicked in Kairu's own windows, a password box, or a never-app.
+- Hand-over instead of ending on "stuck": Gemini's `handover` (or stuck on a sign-in, a captcha, a code, a password) makes
+  Kairu say what you must do ("Your turn: solve the captcha, then say go on"). Kairu then takes no picture and sends nothing,
+  until you say or type "go on" or press the bar's Go on button; then it looks again and carries on, within the same 10
+  minutes. "stop" ends it.
+- Gemini's limits: on "too many requests" (HTTP 429) Kairu says "Gemini is busy, waiting 20 seconds", waits once (at most 30
+  seconds, or what Gemini asks if less), and tries again; a second refusal ends the run with that message. Each step line
+  shows how long its look took, and the answer gives the average.
+
+**Proposed: register / apply / log in.**
+- My details (kairu/tasks/details.py, data/my-details.json, BAR.md "My details"): name, email, phone, city, college, LinkedIn,
+  résumé file name, a username per site. On this PC only, like the memory: no file there uses the network, never sent to
+  Gemini or any AI, never in the audit log (hashes only). Kept or changed only by the owner command `kairu details set
+  email you@example.com` (typed in PowerShell, never a Kairu action) or "remember my email is ..." in the bar as details.keep
+  (High, yes + PIN, as today). A secret (password, PIN, OTP or code, card, Aadhaar or other ID number) is never kept: the
+  privacy filter checks every value and refuses.
+- Gemini sees labels, not values: it proposes `fill` with a label ("type {email} in 'Email address'"). kairu/tasks/agent.py
+  puts in the real value locally (screen.fill, Medium, private, only in the browser, only on the run's site). Every later
+  picture paints each box Kairu filled black first (the whole-screen blackout code, by the box's UI Automation rectangle);
+  if a box's rectangle can't be found, the next look is blind (no picture, labels only). Fails closed.
+- The start card says which details may be typed and where: "On internshala.com Kairu may type your name, email and phone.
+  A picture of the browser goes to Google Gemini, with those boxes painted black." Your "yes" starts the run.
+- "Is this correct?": after the boxes are filled you see them on the screen, and the card lists each box and what went in.
+  Submit / Sign in / Apply is clicked only after your yes (typed, clicked or spoken). A no stops before Submit.
+- Right site only: the run locks to the site you named, or the one open in front, at the first look (its registrable name,
+  internshala.com). If the address moves to another site (a look-alike, or a "sign in with Google" page), Kairu stops and
+  tells you the address; it does not go on there.
+- Logging in: Kairu opens the site, clicks "Sign in", fills your username or email from My details, then, when the password
+  box has the focus, takes no picture. It may click the browser's own saved-password suggestion: only the entry whose name
+  is your username for that site, found by UI Automation in the browser's suggestion list, never by reading the password
+  box (its value is never read). Then the "Is this correct? Sign in to github.com as you@example.com" card, then Sign in.
+  If there is no saved entry with that name, "Your turn: type your password, then say go on". A code (OTP, verification) is
+  always "Your turn". The run uses Kairu's own browser profile (data/browser-profile), so a saved password is one you let
+  that browser save, once.
+- Résumé upload: "Your turn: choose your résumé in the file window, then say go on." No file dialog is ever driven by Kairu.
+
+**Unchanged, with no approval path (CLAUDE.md):** Kairu never types a secret, never solves a captcha, never pays, never
+touches bank, payment, security or password-manager apps or pages, never presses Win or Ctrl+Alt keys, never touches its own
+windows. Personal words go to Gemini only after yes + PIN (the brain's rule; a take-control run never sends them, it sends
+labels). No existing test is removed or loosened; Critical stays blocked.
+
+**New policy actions:** screen.agent_confirm (High, `pin: false`, private), screen.scroll, screen.choose, screen.tick,
+screen.fill (Medium, private), details.keep (High, private), details.forget (Medium, private).
