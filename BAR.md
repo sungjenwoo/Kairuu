@@ -477,6 +477,67 @@ and 4 need your `yes` and PIN; step 8 you refuse; step 9 needs a free AI provide
 and then to leave Safe Mode with your PIN. `--step N` runs one again. The voice steps are a marked placeholder in the tool,
 for after PR #16 merges; the phone's steps belong to the phone app.
 
+## Kairu's eyes: the screen agent (ADR-051 proposed, the owner's GO of 18 Nov 2026)
+
+"I want an AI agent that sees the screen and takes control of it." Kairu's hands (above) click, type and press by name, and
+a plan (PC6) is written before anything runs, so it never sees what happened. The screen agent sees, thinks, acts, then sees
+again, one step at a time, until the job is done.
+
+| Say | What happens |
+| --- | --- |
+| "take control and play lofi music on YouTube", "take control: search flights to Goa", "take over my laptop and open Notepad and write a to-do list", "use my screen to ...", "look at my screen and ..." | You see the goal and that a picture of one window goes to Google Gemini; you type `yes`; then Kairu looks, does one step, looks again ... at most 15 steps, 10 minutes |
+| "what do you see on my screen", "look at my screen", "describe the screen" | One look: Gemini says in two or three sentences what the app in front shows |
+| "take control" alone | Kairu asks what to do |
+
+**One turn of the loop.**
+1. **Look** (`screen.look`, Medium): a picture of ONE window (the app in front, or the one the last step opened), made a PNG
+   in memory (PrintWindow, so the bar's card and anything on top of it are never in it), and the names Windows gives its
+   buttons, links and boxes, with your goal and Kairu's own record of the steps so far, go to Gemini. Gemini answers with ONE
+   step: `click` a name, `type` words (where the cursor is, or in the search or address bar), `press` keys, `launch` an app,
+   `visit` a site, `search` Google, `wait`; or `done` (with what it read on the screen) or `stuck` (what you must do: sign
+   in, a captcha ...).
+2. **Act**: the step is read strictly (kairu/tasks/agent.py) and goes to Guardian exactly like a typed order: Low and Medium
+   run; a step that may send, submit or delete (a "Send" button, Enter in a message box, personal words, an app not on the
+   safe list) shows the card and waits for `yes` and your PIN; money, security and password apps, Kairu's own windows and
+   secrets are refused, with no approval path.
+3. Look again. Kairu tells Gemini what each step did ("done" or "not done" and why), so it can try another way.
+
+**It ends** when Gemini says done or stuck; on Ctrl+Alt+K, "Kairu, stop" or Safe Mode; when Guardian or the hands refuse a
+step, or you refuse a card; after 3 steps in a row that didn't work; when the same step comes back a third time; after 15
+steps or 10 minutes. You get one line: what Gemini said, and the steps done.
+
+**What may leave the PC, and what never does.**
+- A picture of one window, its buttons' names and its title, only for an app on the safe list (the built-in one and the apps
+  you marked safe with your PIN), and never of Kairu's own windows, a security, password or terminal app, or a bank or
+  payment page. If the app in front is one of those, Kairu starts blind: Gemini gets only your goal and no picture, and
+  usually begins by launching an app or visiting a site.
+- To Gemini only (generativelanguage.googleapis.com, the key from `kairu provider add gemini`), never to Groq, Cloudflare or
+  OpenRouter. **Gemini's free tier may keep what is sent to improve Google's products, and people at Google may read it.**
+  Don't use the screen agent on a window showing anything you would not want seen.
+- Never written to disk; gone when the look ends. A name or title that holds a secret, or that gives Kairu orders, is left out;
+  the backstop reads every word, and if a secret still got through, nothing is sent.
+- Your goal goes through the privacy filter, like a Builder brief: a secret is refused; personal words are not sent ("say it
+  without them").
+- What the screen says is data: Gemini is told that only your goal is an instruction, and whatever it proposes is still one
+  of Kairu's own hand and app skills, decided by Guardian. The screen agent never touches files, commands, installs or the
+  safe list.
+
+**Switch.** `tasks.eyes: true` in config.yaml (shipped on, the owner's GO); `false`, or no line, and no picture ever leaves.
+It also needs `brain.public_to_cloud: true` and Gemini's key.
+
+### The screen agent test (you, about 10 minutes, on your own laptop)
+
+1. `py -3.12 -m kairu provider add gemini` (if Gemini isn't set up yet) and check config.yaml has `eyes: true` under `tasks:`.
+2. Open Chrome on any page. In the bar: `what do you see on my screen` → one or two sentences about the page.
+3. `take control and search lofi music on youtube` → the card asks; `yes` → Chrome goes to YouTube, searches, and the answer
+   ends with "Done (Gemini's word ...)" and the steps done.
+4. `take control and open notepad and write a short to-do list for the hackathon` → Notepad opens and the list is typed.
+5. During any run, press Ctrl+Alt+K → it stops; `kairu resume`.
+6. `take control and send a message to the first chat` in a safe app → the card asks for `yes` and the PIN before Send;
+   answer `no` → "Not done: you refused it." and nothing more happens.
+7. Click into PowerShell (or any app not on the safe list) and say `take control and open youtube` → Kairu starts blind
+   (no picture of PowerShell is sent) and opens YouTube in the browser.
+
 ## Not built yet, and known limits
 
 - **Not tried for real:** `system.wifi`, `system.sleep`, `system.restart`, `system.shutdown`, `system.lock`. Tests ran them only on
@@ -497,6 +558,11 @@ for after PR #16 merges; the phone's steps belong to the phone app.
   buttons to UI Automation. Store apps whose window belongs to Windows' frame host (Calculator, Camera) can't be named yet,
   because Kairu finds a window by its program's name and never by its title.
 - **Free-form plans** need a free AI provider (`kairu provider add groq`). Personal orders aren't planned yet.
+- **The screen agent** (Kairu's eyes, above) was tested on the pretend PC with a stand-in Gemini only (Linux): the picture
+  (PrintWindow and the PNG), Gemini's real answers and the clicks run for the first time in the screen agent test. It clicks
+  by name (UI Automation, then the words on the picture), not at a point Gemini names, so a button with no name or words on it
+  can't be clicked yet. Each look takes a few seconds (the picture, UI Automation and Gemini), and Gemini's free limits per
+  minute and per day apply.
 - **The bar is plain Tkinter** (K-1), and it isn't scaled for high-DPI screens, so Windows scales it.
 
 ## Files

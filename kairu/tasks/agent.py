@@ -1,0 +1,261 @@
+"""The screen agent (ADR-051 proposed, BAR.md "Kairu's eyes"): "take control and ..." - see, think, act, then see again.
+
+    "take control and play lofi music on youtube"
+      1. you see the goal, and that a picture of one window will go to Google Gemini; nothing runs until you type "yes"
+      2. look   screen.look (Guardian, Medium): a picture of the app in front and its buttons' names go to Gemini, which
+                proposes ONE next step (click, type, press, launch an app, visit a site, search, wait), or says done or
+                stuck
+      3. act    that step, read strictly here, goes to Guardian like a typed order: Low and Medium run, a step that may send,
+                submit or delete asks for your "yes" and PIN (screen.confirm), money, security apps, Kairu's own windows and
+                secrets are refused with no approval path
+      4. look again, and so on: at most MOST_STEPS steps, MOST_SECONDS in all, until Gemini says done or stuck
+
+This code holds no authority, like the rest of the task core: it never runs anything itself and never fills the bar's "yes"
+and PIN. A proposal can only be one of Kairu's own hand and app skills (never files, commands, installs or the safe list),
+with exactly that skill's details, all short text; anything else ends the run. The run ends at once on a stop (Ctrl+Alt+K,
+"Kairu, stop", Safe Mode), on any refusal by Guardian or the hands, when you refuse a card, after MOST_MISSES steps in a row
+that didn't work, or when the same step comes back a third time. What a window or page says is data: only your goal is an
+order, and Gemini is told so. Steps and Gemini's words are shown to you; Gemini's "done" is its word, said as its word.
+"""
+
+import json
+import re
+import time
+
+from kairu.brain import privacy
+from kairu.research import quarantine
+from kairu.tasks import eyes, screen
+from kairu.tasks.core import NOT_FOR_A_PLAN, Step, label, tidy
+
+MOST_STEPS = 15
+MOST_MISSES = 3  # steps in a row that didn't work (a button not found ...): then it stops
+MOST_SECONDS = 600
+SETTLE = 0.8  # seconds a window gets to show what the last step did, before the next look
+LONGEST_GOAL = 300
+LONGEST_SAY = 300
+LONGEST_WHY = 120
+SCREEN = r"(?:the |my |this )?(?:screen|pc|laptop|computer|desktop|system)"
+TAKE_CONTROL = re.compile(
+    rf"(?:take (?:control|over)(?: (?:of )?{SCREEN})?|(?:control|use|see|watch|look at) {SCREEN}|do it yourself|"
+    rf"do it on (?:the |my )?screen)"
+    r"(?:\s*,\s*(?:and then|and|then)\s+|\s*[,:;-]\s*|\s+(?:and then|and|to|then)\s+)(?P<goal>.{3,})", re.IGNORECASE)
+TAKE_CONTROL_ALONE = re.compile(rf"take (?:control|over)(?: (?:of )?{SCREEN})?", re.IGNORECASE)
+DESCRIBE = re.compile(
+    r"(?:what do you see|what can you see|look at|describe|tell me what(?:'s| is) on)(?: on)? (?:the |my )?screen"
+    r"(?: (?:in|of) (?P<app>[\w .+-]{2,30}))?|what do you see(?: in (?P<app2>[\w .+-]{2,30}))?", re.IGNORECASE)
+# a step that did not work and ends the run at once: refused by Guardian, by the hands' own rules, or by you
+ENDS_AT_ONCE = ("Refused", "Guardian refused", "Not done", "Not sent", "Stopped")
+DOS = {"click", "type", "press", "launch", "visit", "search", "wait", "done", "stuck"}
+SAME = {"open_app": "launch", "open_site": "visit"}  # other words Gemini may use for the same steps
+FIELDS = {"": "", "search": "search", "address": "address", "cursor": "", "none": ""}
+LIMITS = {"target": 80, "text": screen.LONGEST_TEXT, "keys": 40, "name": 40, "url": 200, "query": 200}
+
+
+class NoStep(Exception):
+    """Gemini's answer isn't one step Kairu may take. Its text says why."""
+
+
+def _text(next_: dict, key: str, most: int) -> str:
+    value = next_.get(key)
+    if not isinstance(value, str) or not value.strip() or "\n" in value.strip() or len(value) > most:
+        raise NoStep(f"has no usable {key}")
+    return " ".join(value.split())
+
+
+def _said(value, most: int) -> str:
+    """Gemini's own words, as data you may see: lines giving orders or holding a secret left out, short."""
+    if not isinstance(value, str):
+        return ""
+    lines, _ = quarantine.safe_lines(value)
+    said = " ".join(lines)
+    return said if len(said) <= most else said[:most].rsplit(" ", 1)[0] + " …"
+
+
+def proposal(text: str) -> tuple[str, str, dict]:
+    """screen.look's reply: (the app the look saw, its name, Gemini's proposal). Read strictly: anything else is NoStep."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        raise NoStep("couldn't be read") from None
+    if not isinstance(data, dict) or not isinstance(data.get("next"), dict) or not isinstance(data.get("app"), str) \
+            or not isinstance(data.get("name"), str):
+        raise NoStep("wasn't one step")
+    return data["app"], data["name"], data["next"]
+
+
+def next_step(next_: dict, app: str) -> tuple[str, Step | None, str]:
+    """One proposal as ("step", the Step, why) or ("done" / "stuck", None, what Gemini says). app: the program the look saw
+    ("" when it saw no window): every click, typing and key goes to that app, whatever the proposal says."""
+    do = next_.get("do")
+    do = SAME.get(do, do) if isinstance(do, str) else do
+    if do not in DOS:
+        raise NoStep("isn't a step Kairu takes")
+    if do in ("done", "stuck"):
+        return do, None, _said(next_.get("say"), LONGEST_SAY) or ("Done." if do == "done" else "I can't go on by myself.")
+    why = _said(next_.get("why"), LONGEST_WHY)
+    if do in ("click", "type", "press") and not app:
+        raise NoStep("wants to click or type before any window is seen")
+    if do == "click":
+        return "step", Step("screen.click", {"app": app, "target": _text(next_, "target", LIMITS["target"])}), why
+    if do == "type":
+        field = next_.get("field", "")
+        field = FIELDS.get(field.strip().lower() if isinstance(field, str) else None)
+        enter = next_.get("enter", False)
+        if field is None or enter not in (True, False, "yes", "no"):
+            raise NoStep("has a field or Enter Kairu doesn't know")
+        return "step", Step("screen.type", {"app": app, "text": _text(next_, "text", LIMITS["text"]), "field": field,
+                                            "enter": "yes" if enter in (True, "yes") else "no"}), why
+    if do == "press":
+        return "step", Step("screen.press", {"app": app, "keys": _text(next_, "keys", LIMITS["keys"])}), why
+    if do == "launch":
+        name = _text(next_, "name", LIMITS["name"])
+        if NOT_FOR_A_PLAN.search(name):
+            raise NoStep("names an app with a path or a command in it")
+        return "step", Step("apps.open", {"name": name}), why
+    if do == "visit":
+        return "step", Step("web.open", {"url": _text(next_, "url", LIMITS["url"])}), why
+    if do == "search":
+        return "step", Step("web.search", {"query": _text(next_, "query", LIMITS["query"])}), why
+    seconds = next_.get("seconds")
+    if type(seconds) not in (int, float) or not 1 <= seconds <= 10:
+        raise NoStep("waits a time Kairu doesn't take (1 to 10 seconds)")
+    return "step", Step("task.wait", {"seconds": str(int(seconds))}), why
+
+
+def app_after(step: Step, app: str) -> str:
+    """The app the next look is at: the one a step just opened, else the same one."""
+    if step.action == "apps.open":
+        return screen.program_of(step.details["name"])
+    if step.action in ("web.open", "web.search"):
+        return screen.BROWSER
+    return app
+
+
+class ScreenAgent:
+    """One per task core. handle(text) -> the answer, or None when the order isn't for the screen agent."""
+
+    def __init__(self, core):
+        self.core = core
+
+    def handle(self, text: str) -> str | None:
+        text = tidy(text)
+        described = DESCRIBE.fullmatch(text)
+        if described:
+            return self.describe((described.group("app") or described.group("app2") or "").strip())
+        if TAKE_CONTROL_ALONE.fullmatch(text):
+            return 'Tell me what to do, such as: take control and play lofi music on YouTube.'
+        taken = TAKE_CONTROL.fullmatch(text)
+        return self.take_control(taken.group("goal")) if taken else None
+
+    # --- "what do you see on my screen" --------------------------------------------------------------------------
+
+    def describe(self, app: str) -> str:
+        if self.core.source != "pc":
+            return "I look at the screen only for orders given at this PC."
+        self.core._tell({"kind": "thinking"})
+        _, text = self.core._run_step(Step("screen.look", {"app": app, "goal": eyes.DESCRIBE_GOAL, "history": "",
+                                                           "mode": "describe"}))
+        return text
+
+    # --- "take control and ..." ---------------------------------------------------------------------------------------
+
+    def take_control(self, goal: str) -> str:
+        core = self.core
+        goal = " ".join(goal.split()).strip(" .")
+        if core.source != "pc":
+            return "I take control of the screen only for orders given at this PC."
+        if not 3 <= len(goal) <= LONGEST_GOAL:
+            return f"Say what to do in 3 to {LONGEST_GOAL} characters."
+        verdict = privacy.classify(goal)
+        if verdict.secret:
+            return f"Refused: your goal has {verdict.why()}. Secrets never leave this PC, not even with your approval."
+        if verdict.personal:
+            return (f"I didn't start: your goal has personal words ({verdict.why()}), and Kairu's eyes think with Gemini. "
+                    "Say it without them.")
+        question = (f"Take control to: {goal}? I'll look at the app in front (a picture of that one window goes to Google "
+                    f"Gemini), then click, type or press one step at a time, at most {MOST_STEPS} steps. Steps that may "
+                    'send, submit or delete still need your PIN; "Kairu, stop" or Ctrl+Alt+K ends it. Type "yes" to start.')
+        if not core.confirmer(question):
+            return "Not done: you didn't say yes. Nothing ran."
+        if core._stopped():
+            return "Stopped: it didn't start."
+        kept, why = core._run_step(Step("task.plan", {"plan": json.dumps({"agent": goal, "steps": []}, sort_keys=True),
+                                                      "approved": "yes", "request": "", "source": core.source}))
+        if not kept:
+            return f"Not done: the goal could not be kept in Guardian's log ({why.rstrip('.')}), so nothing ran."
+        recent = core.working_in if core.working_in and time.monotonic() - core.working_in[1] < 300 else None
+        return self._loop(goal, recent[0] if recent else "")
+
+    def _look(self, app: str, goal: str, record: list[str]) -> tuple[bool, str]:
+        self.core._tell({"kind": "thinking"})
+        return self.core._run_step(Step("screen.look", {"app": app, "goal": goal, "history": "\n".join(record[-12:]),
+                                                        "mode": "next"}))
+
+    def _loop(self, goal: str, app: str) -> str:
+        core, record, done_steps, labels, shown_steps = self.core, [], 0, [], []
+        misses, last, again = 0, None, 0
+        started = time.monotonic()
+        for turn in range(MOST_STEPS + 1):
+            if turn and core._stopped():
+                return self._end("Stopped.", done_steps, labels)
+            if time.monotonic() - started > MOST_SECONDS:
+                return self._end(f"I stopped: {MOST_SECONDS // 60} minutes went by and the goal isn't done yet.", done_steps, labels)
+            looked, seen = self._look(app, goal, record)
+            if not looked and turn == 0 and seen.startswith(eyes.CANT_SEE):  # the app in front can't be looked at: start blind
+                core._tell({"kind": "step", "number": 0, "state": "not done", "text": seen})
+                app = eyes.NO_WINDOW
+                looked, seen = self._look(app, goal, record)
+            if not looked:
+                return self._end(f"I stopped: {seen}", done_steps, labels)
+            try:
+                seen_app, _, wanted = proposal(seen)
+                kind, step, said = next_step(wanted, seen_app)
+            except NoStep as problem:
+                return self._end(f"I stopped: Gemini's answer {problem}.", done_steps, labels)
+            if kind == "done":
+                return self._end(f"Done (Gemini's word, from the screen): {said}", done_steps, labels)
+            if kind == "stuck":
+                return self._end(f"I need you: {said}", done_steps, labels)
+            if turn == MOST_STEPS:
+                return self._end(f"I used all {MOST_STEPS} steps and the goal isn't done yet.", done_steps, labels)
+            same = (step.action, json.dumps(step.details, sort_keys=True))
+            again = again + 1 if same == last else 0
+            last = same
+            if again >= 2:
+                return self._end("I stopped: I was taking the same step again and again.", done_steps, labels)
+            shown = label(step)
+            shown_steps.append({"action": step.action, "label": shown + (f" ({said})" if said else ""), "files": []})
+            core._tell({"kind": "steps", "steps": list(shown_steps)})
+            core._tell({"kind": "step", "number": len(labels) + 1, "state": "running", "text": ""})
+            ok, text = core._run_step(step)
+            core._tell({"kind": "step", "number": len(labels) + 1, "state": "done" if ok else "not done", "text": text})
+            labels.append(shown)
+            record.append(f"{len(record) + 1}. {shown}: {'done' if ok else 'not done'} - {' '.join(text.split())[:200]}")
+            if ok:
+                done_steps, misses = done_steps + 1, 0
+                app = app_after(step, seen_app or app)
+            else:
+                if text.startswith(ENDS_AT_ONCE):
+                    return self._end(text, done_steps, labels)
+                misses += 1
+                if misses >= MOST_MISSES:
+                    return self._end(f"I stopped: {MOST_MISSES} steps in a row didn't work (the last: {text})", done_steps,
+                                     labels)
+                app = seen_app or app
+            time.sleep(SETTLE)
+        return self._end(f"I used all {MOST_STEPS} steps and the goal isn't done yet.", done_steps, labels)
+
+    @staticmethod
+    def _end(text: str, done_steps: int, labels: list[str]) -> str:
+        if not labels:
+            return text
+        shown = "; ".join(labels[-6:])
+        more = f"{len(labels) - 6} more, then " if len(labels) > 6 else ""
+        return f"{text} ({done_steps} of {len(labels)} step{'s' if len(labels) != 1 else ''} done: {more}{shown}.)"
+
+
+def taken(text: str) -> bool:
+    """For the tests and the bar: is this an order for the screen agent?"""
+    text = tidy(text)
+    return bool(TAKE_CONTROL.fullmatch(text) or TAKE_CONTROL_ALONE.fullmatch(text) or DESCRIBE.fullmatch(text))
+

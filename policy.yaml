@@ -297,6 +297,11 @@ actions:
     tier: Medium
     private: true
     description: Click a button, link, tab or menu item by its name in a safe app; never send, submit, delete, pay or buy
+  # Medium: Kairu's eyes (BAR.md "Kairu's eyes", ADR-051 proposed). Changes nothing on the PC, but a picture leaves it
+  screen.look:
+    tier: Medium
+    private: true
+    description: Look at ONE app window on the safe list for the screen agent ("take control and ...") - a picture of it (in memory, never written) and its buttons' names go to Google Gemini, which proposes one next step that Guardian then decides like any other; never Kairu's own, security, password, terminal or money windows; tasks.eyes in config.yaml switches it on
 
   hands.unmark_safe:
     tier: Medium

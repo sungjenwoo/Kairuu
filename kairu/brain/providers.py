@@ -25,6 +25,7 @@ Standard library only. For the tests, KAIRU_TEST_PROVIDERS points every provider
 (http://127.0.0.1:PORT); it is honoured only for an address on this PC.
 """
 
+import base64
 import http.client
 import json
 import os
@@ -189,9 +190,24 @@ GEMINI_MODELS = ("gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-
 GEMINI_BUSY_WAIT = 3.0
 
 
+def gemini_url(name: str) -> str:
+    """Google's own generateContent address for this model (for the tests, the stand-in that KAIRU_TEST_PROVIDERS names)."""
+    path = f"/v1beta/models/{name}:generateContent"
+    test = os.environ.get(TEST_PROVIDERS, "")
+    if test:
+        parts = urlsplit(test)
+        if parts.scheme == "http" and parts.hostname in ("127.0.0.1", "localhost", "::1"):
+            return f"{test.rstrip('/')}/gemini{path}"
+    return f"https://{PROVIDERS['gemini'].host}{path}"
+
+
 def gemini_build(key: str, messages: list[dict], model: str | None = None, transport: Transport | None = None,
-                 max_tokens: int = 8192, timeout: float = TIMEOUT_SECONDS, sleep=time.sleep) -> Reply:
-    """One Builder request to Google Gemini. Raises Backstopped, Limited, KeyRefused, Unreachable or ProviderError."""
+                 max_tokens: int = 8192, timeout: float = TIMEOUT_SECONDS, sleep=time.sleep, picture: bytes | None = None,
+                 json_answer: bool = False) -> Reply:
+    """One Builder request to Google Gemini. Raises Backstopped, Limited, KeyRefused, Unreachable or ProviderError.
+
+    picture (Kairu's eyes, kairu/tasks/eyes.py, ADR-051 proposed): a PNG of one window, in memory, put after the last words
+    you send; json_answer asks Gemini to answer with JSON only. The backstop reads every word first, as always."""
     provider = PROVIDERS["gemini"]
     leaving = "\n".join(message["content"] for message in messages)
     found = privacy.secrets_in(leaving)
@@ -200,7 +216,13 @@ def gemini_build(key: str, messages: list[dict], model: str | None = None, trans
     system = "\n\n".join(message["content"] for message in messages if message["role"] == "system")
     contents = [{"role": "model" if message["role"] == "assistant" else "user", "parts": [{"text": message["content"]}]}
                 for message in messages if message["role"] != "system"]
-    body = {"contents": contents, "generationConfig": {"temperature": 0.3, "maxOutputTokens": max_tokens}}
+    if picture is not None:
+        if not picture.startswith(b"\x89PNG\r\n\x1a\n") or not contents or contents[-1]["role"] != "user":
+            raise ProviderError("that picture can't be sent")
+        contents[-1]["parts"].append({"inline_data": {"mime_type": "image/png",
+                                                      "data": base64.b64encode(picture).decode("ascii")}})
+    body = {"contents": contents, "generationConfig": {"temperature": 0.3, "maxOutputTokens": max_tokens,
+                                                       **({"responseMimeType": "application/json"} if json_answer else {})}}
     if system:
         body["systemInstruction"] = {"parts": [{"text": system}]}
     data = json.dumps(body).encode("utf-8")
@@ -209,7 +231,7 @@ def gemini_build(key: str, messages: list[dict], model: str | None = None, trans
     for name in dict.fromkeys(([model] if model else []) + list(GEMINI_MODELS)):
         if not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", name):
             continue
-        url = f"https://{provider.host}/v1beta/models/{name}:generateContent"
+        url = gemini_url(name)
         for attempt in (1, 2):
             started = time.time()
             try:

@@ -42,6 +42,9 @@ tasks:                  # the Kairu bar's tasks (BAR.md)
   # work_folder: D:/KairuFiles  # the only folder Kairu may find, move, rename or delete files in; by default Kairu-files in your user folder.
                         # Only you change it, here, and restart Guardian; no Kairu action can
   # bar_key: Q          # if another program holds Ctrl+Alt+Space: Ctrl+Alt+this letter shows and hides the bar (not K)
+  eyes: true            # Kairu's eyes (BAR.md "Kairu's eyes"): "take control and ..." sends a picture of ONE window on the safe
+                        # list to Google Gemini, which names the next click, typing or key; Guardian decides each step.
+                        # Gemini's free tier may keep what is sent to improve Google's products. false: no picture leaves
 
 guardian:
   policy: policy.yaml   # relative to this file

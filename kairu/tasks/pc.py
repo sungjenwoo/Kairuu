@@ -217,6 +217,15 @@ class StandIn:
     def click_point(self, window: Window, x: int, y: int) -> None:
         self._change(f"point {window.app} {x} {y}")
 
+    def picture_png(self, window: Window) -> bytes:
+        """Kairu's eyes (kairu/tasks/eyes.py): a small grey picture standing in for the window (pc.json's "no_picture" refuses)."""
+        if window.app in self.state().get("no_picture", []):
+            raise PcProblem(f"Windows didn't let Kairu see {window.app}'s window")
+        from kairu import hands
+        with open(self.folder / "calls.log", "a", encoding="utf-8") as log:
+            log.write(f"picture {window.app}\n")
+        return hands.png_of(b"\x80\x80\x80\xff" * 64, 8, 8)[0]
+
     def known_folder(self, name: str) -> str:
         return str(self.state().get("folders", {}).get(name, ""))
 
@@ -574,6 +583,16 @@ class Windows:
         """A click at a point found on the picture: the real mouse, only inside this window, only while it is in front."""
         from kairu import hands
         hands.click_at(window, int(x), int(y))
+
+    def picture_png(self, window: Window) -> bytes:
+        """Kairu's eyes (kairu/tasks/eyes.py): a picture of this one window (PrintWindow: nothing on top of it is in it, the
+        bar's card included) as a PNG, in memory only. Never written to disk; screen.look sends it to Gemini."""
+        from kairu import hands
+        pixels, width, height, _, _ = hands.capture(window)
+        try:
+            return hands.png_of(pixels, width, height)[0]
+        finally:
+            del pixels
 
     def known_folder(self, name: str) -> str:
         """Your Downloads, Documents, Desktop, Pictures, Music or Videos folder, where Windows really keeps it (OneDrive may

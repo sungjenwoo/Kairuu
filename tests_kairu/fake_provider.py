@@ -1,7 +1,8 @@
 """A stand-in for the free AI providers, on 127.0.0.1, for the brain tests. Nothing leaves the PC.
 
 Kairu reaches it through KAIRU_TEST_PROVIDERS (kairu/brain/providers.py): every provider's requests come
-here as POST /NAME/PATH, with the same OpenAI-style body and Authorization header the real one would get.
+here as POST /NAME/PATH, with the same OpenAI-style body and Authorization header the real one would get (Gemini's own
+generateContent address, kairu/brain/providers.py gemini_url, gets Gemini's own kind of answer).
 A test can set what each provider answers, make one answer 429 ("at its free limit") or another status,
 and read every request it got.
 """
@@ -42,9 +43,13 @@ class FakeProviders:
                 if data is None:
                     with fake._lock:
                         scripted = fake.script[provider].pop(0) if fake.script.get(provider) else None
+                    said = scripted or fake.answers.get(provider, f"An answer from {provider}.")
                     data = {"id": "x", "object": "chat.completion", "choices": [{"index": 0, "message": {
-                        "role": "assistant", "content": scripted or fake.answers.get(provider, f"An answer from {provider}.")}}],
+                        "role": "assistant", "content": said}}],
                         "usage": {"prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150}}
+                    if provider == "gemini" and self.path.endswith(":generateContent"):  # Google's own address and answer
+                        data = {"candidates": [{"content": {"role": "model", "parts": [{"text": said}]}, "finishReason": "STOP"}],
+                                "usageMetadata": {"promptTokenCount": 1400, "candidatesTokenCount": 40}}
                     if provider == "groq":
                         headers = {"x-ratelimit-limit-requests": "1000", "x-ratelimit-remaining-requests": "988",
                                    "x-ratelimit-reset-requests": "2m59.56s", **headers}

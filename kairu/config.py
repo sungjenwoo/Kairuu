@@ -23,6 +23,8 @@ tasks.work_folder (BAR.md): the only folder Kairu's file skills may touch. Defau
 on first use. Guardian hands it to them itself, so a request can never set it; only you change it, here, and restart Guardian.
 tasks.bar_key: the letter for Ctrl+Alt+letter that shows and hides the Kairu bar, if another program holds Ctrl+Alt+Space.
 It can never be K, Guardian's emergency stop.
+tasks.eyes (BAR.md "Kairu's eyes", ADR-051 proposed): true lets screen.look send a picture of ONE window on the safe list to
+Google Gemini for the screen agent ("take control and ..."); false, or no line at all, and no picture ever leaves this PC.
 
 voice (VOICE.md): enabled switches speech in and out on; voice.engine is how Kairu hears you: whisper-base.en (the default;
 plain "whisper" means it too), whisper-tiny.en (smaller, hears you less well) or vosk (the small Vosk model, kept as the
@@ -111,6 +113,7 @@ class Config:
     brain_talk_history: bool = True
     brain_models: tuple[tuple[str, str], ...] = ()
     tasks_work_folder: Path | None = None  # None: Kairu-files in your user folder
+    tasks_eyes: bool = False  # tasks.eyes: Kairu's eyes may send a picture of one window to Gemini (fails closed: off)
     bar_key: str = "Space"
     voice_model: str = "small-en-us"
     voice_engine: str = "whisper-base.en"
@@ -137,7 +140,7 @@ class Config:
         return {"public_to_cloud": self.brain_public_to_cloud, "providers": list(self.brain_providers),
                 "build_providers": list(self.brain_build_providers or self.brain_providers),
                 "daily_cap": self.brain_daily_cap, "models": dict(self.brain_models), "research": self.research_enabled,
-                "talk_history": self.brain_talk_history}
+                "talk_history": self.brain_talk_history, "eyes": self.tasks_eyes}
 
     def feature_enabled(self, feature: str) -> bool:
         return {"voice": self.voice_enabled, "research": self.research_enabled}.get(feature, False)
@@ -217,6 +220,7 @@ def load(path: Path | None = None) -> Config:
         mission_max_celsius=limits["max_celsius"],
         tasks_work_folder=_work_folder(path, raw.get("tasks")),
         bar_key=_bar_key(path, raw.get("tasks")),
+        tasks_eyes=_eyes(path, raw.get("tasks")),
         **_voice(path, raw.get("voice"), _bar_key(path, raw.get("tasks"))),
         **brain,
     )
@@ -273,6 +277,13 @@ def _voice(path, section, bar_key: str) -> dict:
             "voice_gemini_model": gemini_model, **switches}
 
 
+def _eyes(path, section) -> bool:
+    eyes = (section or {}).get("eyes", False) if isinstance(section, dict) else False
+    if not isinstance(eyes, bool):
+        raise ConfigError(f"{path}: tasks.eyes must be true or false")
+    return eyes
+
+
 def _bar_key(path, section) -> str:
     key = (section or {}).get("bar_key", "Space")
     if key != "Space" and not (isinstance(key, str) and re.fullmatch(r"[A-JL-Za-jl-z]", key)):
@@ -282,8 +293,8 @@ def _bar_key(path, section) -> str:
 
 def _work_folder(path, section) -> Path | None:
     section = section or {}
-    if not isinstance(section, dict) or set(section) - {"work_folder", "bar_key"}:
-        raise ConfigError(f"{path}: tasks takes only work_folder and bar_key")
+    if not isinstance(section, dict) or set(section) - {"work_folder", "bar_key", "eyes"}:
+        raise ConfigError(f"{path}: tasks takes only work_folder, bar_key and eyes")
     folder = section.get("work_folder")
     if folder is None:
         return None
