@@ -197,6 +197,9 @@ def look(data_dir: str, job: str, app: str, goal: str, history: str = "", mode: 
             if mode == "next" and target.app not in screen.safe_apps(data_dir):
                 raise Refusal(f'{CANT_SEE}{app_name} isn\'t on Kairu\'s safe list, so no picture of it is sent. Say "mark '
                               f'{app_name} safe" first if you want Kairu to work there.')
+            if mode == "next":  # a take-control run you started: its window, minimised meanwhile, is put back up (laptop test,
+                # 23 Nov 2026: after "go on" Chrome was minimised and the run stopped with "nothing to see")
+                system.restore_if_minimised(target.window)
             mine = _mine(data_dir)
             names = names_of(system, target.window, mine)
             title = _clean(target.window.title, LONGEST_TITLE, mine)

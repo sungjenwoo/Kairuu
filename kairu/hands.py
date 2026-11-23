@@ -806,6 +806,17 @@ if ($mode -eq 'find') {
   Say @{ found = $best }
   exit 0
 }
+if ($mode -eq 'where') {  # the middle of the control with exactly this name, for a real mouse click (pc.click_control)
+  foreach ($pair in (Clickables $root)) {
+    if ($pair[1].ToLower() -ne $want) { continue }
+    $box = $pair[0].Current.BoundingRectangle
+    if ($box.IsEmpty) { break }
+    Say @{ point = @([int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height / 2)) }
+    exit 0
+  }
+  Say @{}
+  exit 0
+}
 if ($mode -eq 'click') {
   foreach ($pair in (Clickables $root)) {
     if ($pair[1].ToLower() -ne $want) { continue }

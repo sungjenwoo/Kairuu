@@ -260,7 +260,26 @@ def text_is_personal(text: str) -> bool:
     """Personal words (an email, a phone number, a name ...) ask first. The lines are checked as one: the privacy filter's
     "several lines (they may be pasted)" is about text leaving this PC, and typed words stay in the app (laptop test, 23 Nov
     2026: Kairu's own to-do list for Notepad asked "Is this correct?" for that alone)."""
-    return privacy.classify(" ".join(text.splitlines())).personal
+    return privacy.classify(address_words(" ".join(text.splitlines()))).personal
+
+
+def address_words(text: str) -> str:
+    """A web address as its readable words (site, path, the query's values), so the privacy filter judges what is in it, not
+    that it is a link with "?q=" (laptop test, 23 Nov 2026: Kairu's own Google search address asked "Is this correct?").
+    An email, a phone number or a long code in the address is still found. Anything else comes back as it is."""
+    from urllib.parse import parse_qsl, unquote_plus, urlsplit
+    words = text.strip()
+    if not re.fullmatch(r"https?://\S+", words, re.IGNORECASE):
+        return text
+    try:
+        parts = urlsplit(words)
+    except ValueError:
+        return text
+    if parts.username or parts.password:
+        return text
+    path = unquote_plus(parts.path).replace("/", " ")
+    values = " ".join(value for _, value in parse_qsl(parts.query, keep_blank_values=False))
+    return " ".join(f"{parts.hostname or ''} {path} {values} {unquote_plus(parts.fragment)}".split())
 
 
 def address_problem(text: str) -> str:

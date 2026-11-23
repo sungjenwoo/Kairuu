@@ -19,6 +19,11 @@
 6. Every visit and search started the browser again, so each opened one more tab. Now a page goes into the tab in front,
    through its address bar, when that tab is Kairu's: this run opened it, or it shows a site Kairu's browser opened in the
    last 12 hours. Any other tab is left alone (new tab, as before). If the address bar doesn't take it, new tabs again.
+7. That address, Kairu's own Google search, asked "Is this correct?": the privacy filter reads any link with "?q=" as "a web
+   link with codes in it". An address is now judged by its readable words; an email, phone or long code in it still asks.
+8. The reCAPTCHA demo's "Submit": Chrome took the UI Automation Invoke twice and sent nothing, so the run stopped on "the
+   same step again and again". The same control in the same window clicked again within a minute now gets the real mouse
+   at its middle (still only inside that window, with it in front: hands.click_at).
 """
 
 from pathlib import Path
@@ -253,3 +258,53 @@ def test_sites_are_remembered_for_12_hours_and_only_the_site(tmp_path):
 def test_a_broken_pages_file_is_no_sites(tmp_path):
     (tmp_path / agent.KAIRU_PAGES).write_text("{not json")
     assert agent.kairu_sites(tmp_path) == set()
+
+
+# --- 7. a web address is judged by its words ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("url", ["https://www.google.com/search?q=google+cloud+buildathon", "https://tldr.tech",
+                                 "https://www.youtube.com/results?search_query=lofi+music"])
+def test_a_plain_address_is_not_personal(url):
+    assert not screen.text_is_personal(url)
+
+
+@pytest.mark.parametrize("url", ["https://www.google.com/search?q=saitej.test%40example.com",
+                                 "https://example.com/reset?token=9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c",
+                                 "https://www.google.com/search?q=call+%2B91+98765+43210"])
+def test_personal_words_or_a_code_in_an_address_still_ask(url):
+    assert screen.text_is_personal(url)
+
+
+def test_the_search_address_types_in_chromes_address_bar_with_no_card(desk):  # noqa: F811
+    url = "https://www.google.com/search?q=google+cloud+buildathon"
+    screen.type_text(desk.data_dir, JOB, "chrome", url, "address", "yes")
+    reply = desk.said()
+    assert reply.ok, reply.text
+    assert desk.typed() == {"chrome": url}
+
+
+# --- 8. a click that didn't take is tried with the real mouse ------------------------------------------------------------
+
+def test_the_same_control_again_within_a_minute_is_a_repeat(tmp_path):
+    from kairu.tasks import pc
+    path = tmp_path / "last-click.json"
+    assert not pc.clicked_again(path, "42|submit", 1000.0)
+    pc.remember_click(path, "42|submit", 1000.0)
+    assert pc.clicked_again(path, "42|submit", 1030.0)
+    assert not pc.clicked_again(path, "42|sign in", 1030.0)  # another control
+    assert not pc.clicked_again(path, "43|submit", 1030.0)  # another window
+    assert not pc.clicked_again(path, "42|submit", 1000.0 + pc.AGAIN_SECONDS + 1)  # too long ago
+    pc.forget_click(path)
+    assert not pc.clicked_again(path, "42|submit", 1030.0)
+    path.write_text("{broken")
+    assert not pc.clicked_again(path, "42|submit", 1030.0)
+
+
+def test_the_repeat_keeps_only_a_window_and_a_name():
+    from kairu import hands
+    from kairu.tasks import pc
+    source = Path(pc.__file__).read_text(encoding="utf-8")
+    body = source[source.index("    def click_control(self, window: Window, name: str) -> None:\n        \"\"\"By UI"):]
+    body = body[:body.index("def read_controls")]
+    assert 'hands.uia("where", window, name)' in body and "hands.click_at(window" in body
+    assert "if ($mode -eq 'where')" in hands.UIA_SCRIPT

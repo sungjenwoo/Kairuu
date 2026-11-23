@@ -272,11 +272,22 @@ class StandIn:
     def click_point(self, window: Window, x: int, y: int) -> None:
         self._change(f"point {window.app} {x} {y}")
 
+    def restore_if_minimised(self, window: Window) -> bool:
+        """pc.json's "minimised" [app, ...]: such a window is put back up (calls.log: "restore <app>")."""
+        minimised = list(self.state().get("minimised", []))
+        if window.app not in minimised:
+            return False
+        minimised.remove(window.app)
+        self._change(f"restore {window.app}", minimised=minimised)
+        return True
+
     def picture_png(self, window: Window, hide: tuple = ()) -> bytes:
         """Kairu's eyes (kairu/tasks/eyes.py): a small grey picture standing in for the window (pc.json's "no_picture" refuses).
         hide: rectangles painted black first (the boxes Kairu filled, ADR-054); calls.log says how many."""
         if window.app in self.state().get("no_picture", []):
             raise PcProblem(f"Windows didn't let Kairu see {window.app}'s window")
+        if window.app in self.state().get("minimised", []):
+            raise PcProblem(f"{window.app}'s window is minimised, so there is nothing to see; bring it up and ask again")
         from kairu import hands
         with open(self.folder / "calls.log", "a", encoding="utf-8") as log:
             log.write(f"picture {window.app}" + (f" hide:{len(hide)}" if hide else "") + "\n")
@@ -383,6 +394,38 @@ class StandIn:
         if name:
             self._change(f"askbox {window.app}", asking=[*self.state().get("asking", []), window.app])
         return name
+
+
+AGAIN_SECONDS = 60
+
+
+def CLICKS_FILE() -> Path:  # noqa: N802  (a function so tests can point it elsewhere)
+    """The last control clicked by UI Automation: its window and name only, in the temp folder, never a page's words."""
+    import tempfile
+    return Path(tempfile.gettempdir()) / "kairu-last-click.json"
+
+
+def clicked_again(path: Path, key: str, now: float) -> bool:
+    try:
+        last = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(last, dict) and last.get("key") == key and isinstance(last.get("at"), (int, float)) and \
+        0 <= now - last["at"] <= AGAIN_SECONDS
+
+
+def remember_click(path: Path, key: str, now: float) -> None:
+    try:
+        Path(path).write_text(json.dumps({"key": key, "at": now}), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def forget_click(path: Path) -> None:
+    try:
+        Path(path).unlink()
+    except OSError:
+        pass
 
 
 class Windows:
@@ -675,9 +718,20 @@ class Windows:
         return hands.uia("find", window, name).get("found") or None
 
     def click_control(self, window: Window, name: str) -> None:
+        """By UI Automation (Invoke ...), else the real mouse at the control's middle. The same control in the same window
+        clicked again within AGAIN_SECONDS gets the real mouse straight away: laptop test, 23 Nov 2026, Chrome took the
+        reCAPTCHA demo's "Submit" Invoke twice and sent nothing, and the run stopped on "the same step again and again"."""
         from kairu import hands
+        key, now = f"{int(window.handle)}|{' '.join(name.lower().split())}", time.time()
+        if clicked_again(CLICKS_FILE(), key, now):
+            where = hands.uia("where", window, name).get("point")
+            if where:
+                forget_click(CLICKS_FILE())
+                hands.click_at(window, int(where[0]), int(where[1]))
+                return
         done = hands.uia("click", window, name)
         if done.get("clicked"):
+            remember_click(CLICKS_FILE(), key, now)
             return
         point = done.get("point")
         if not point:
@@ -739,6 +793,15 @@ class Windows:
         """A click at a point found on the picture: the real mouse, only inside this window, only while it is in front."""
         from kairu import hands
         hands.click_at(window, int(x), int(y))
+
+    def restore_if_minimised(self, window: Window) -> bool:
+        """Put a minimised window back up (SW_RESTORE), for a take-control run's next look: nothing is clicked or typed."""
+        user32 = _user32()
+        if not user32.IsWindow(window.handle) or not user32.IsIconic(window.handle):
+            return False
+        user32.ShowWindow(window.handle, 9)  # SW_RESTORE
+        time.sleep(0.5)  # it draws itself again before its picture is taken
+        return True
 
     def picture_png(self, window: Window, hide: tuple = ()) -> bytes:
         """Kairu's eyes (kairu/tasks/eyes.py): a picture of this one window (PrintWindow: nothing on top of it is in it, the
