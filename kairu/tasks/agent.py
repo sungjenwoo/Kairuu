@@ -83,6 +83,22 @@ def _text(next_: dict, key: str, most: int) -> str:
     return " ".join(value.split())
 
 
+def _typed(next_: dict, app: str) -> str:
+    """The words of a "type" step. Several lines only in a plain editor (screen.NEW_LINE_APPS: Notepad, WordPad, Word,
+    OneNote, Sticky Notes), where Enter only makes a new line; screen.type checks that again on the window it finds. Laptop
+    test, 23 Nov 2026: Gemini wrote a to-do list for Notepad as several lines and the run stopped with "no usable text"."""
+    value = next_.get("text")
+    if isinstance(value, str) and "\n" in value.strip() and screen.program_of(app) in screen.NEW_LINE_APPS:
+        lines = [" ".join(line.split()) for line in value.strip().replace("\r\n", "\n").split("\n")]
+        text = "\n".join(lines).strip("\n")
+        if not text or len(text) > LIMITS["text"] or len(lines) > screen.MOST_LINES:
+            raise NoStep("has no usable text")
+        return text
+    if isinstance(value, str) and "\n" in value.strip():
+        raise NoStep("wants to type several lines outside a plain editor such as Notepad")
+    return _text(next_, "text", LIMITS["text"])
+
+
 def _said(value, most: int) -> str:
     """Gemini's own words, as data you may see: lines giving orders or holding a secret left out, short."""
     if not isinstance(value, str):
@@ -175,7 +191,8 @@ def next_step(next_: dict, app: str) -> tuple[str, Step | None, str]:
         enter = next_.get("enter", False)
         if field is None or enter not in (True, False, "yes", "no"):
             raise NoStep("has a field or Enter Kairu doesn't know")
-        return "step", Step("screen.type", {"app": app, "text": _text(next_, "text", LIMITS["text"]), "field": field,
+        return "step", Step("screen.type", {"app": app, "text": _typed(next_, app) if not field else
+                                            _text(next_, "text", LIMITS["text"]), "field": field,
                                             "enter": "yes" if enter in (True, "yes") else "no"}), why
     if do == "press":
         return "step", Step("screen.press", {"app": app, "keys": _text(next_, "keys", LIMITS["keys"])}), why

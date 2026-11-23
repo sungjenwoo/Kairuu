@@ -72,6 +72,8 @@ How to choose:
 - Look at the picture first: did the last step work? If the goal is reached, answer done.
 - field "search" or "address" puts the words in the app's own search or address bar; field "" types where the cursor is, so \
 click the box first when it is not active. A browser's address bar takes an address or a search.
+- "text" is one line. Only in Notepad, WordPad, Word, OneNote or Sticky Notes may it hold several lines (a list, a note): \
+write them all in one "type" step, each line after a line break.
 - Prefer the exact names in the list for clicks. Never click an advert.
 - To search inside a site, opening its own search address (such as https://www.youtube.com/results?search_query=lofi+music) \
 is often the quickest way.

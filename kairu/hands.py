@@ -65,27 +65,42 @@ def input_types():
     return Input, KeyInput, MouseInput
 
 
-def key(vk: int, up: bool, unit: int | None = None):
-    """One key event: a virtual key, or (unit given) one UTF-16 letter typed as itself (KEYEVENTF_UNICODE)."""
+def key(vk: int, up: bool, unit: int | None = None, scan: int = 0):
+    """One key event: a virtual key, or (unit given) one UTF-16 letter typed as itself (KEYEVENTF_UNICODE). scan: the key's
+    scan code beside its virtual key (paste_text), for apps that read it."""
     Input, KeyInput, _ = input_types()
     flags = (0x0002 if up else 0) | (0x0004 if unit is not None else 0) | (0x0001 if vk in EXTENDED else 0)
-    return Input(type=1, ki=KeyInput(wVk=vk, wScan=unit or 0, dwFlags=flags, time=0, dwExtraInfo=0))
+    return Input(type=1, ki=KeyInput(wVk=vk, wScan=unit or scan, dwFlags=flags, time=0, dwExtraInfo=0))
+
+
+def _scan(vk: int) -> int:
+    """A virtual key's scan code (MapVirtualKeyW); 0 if Windows can't say."""
+    try:
+        import ctypes
+        return int(ctypes.WinDLL("user32", use_last_error=True).MapVirtualKeyW(vk, 0)) & 0xFF
+    except (AttributeError, OSError):
+        return 0
+
 
 
 KAIRU_PROGRAMS = ("python", "pythonw", "py", "pyw", "kairu")  # the bar and the workspace's server are Python programs
 
 
-def send(events, to: int) -> None:
+def send(events, to: int, letting_go: bool = False) -> None:
     """Send these key or mouse events, only if the window `to` belongs to the program in front, and that program is not
-    Kairu's own. Checked right before Windows is given the events: this is the only place Kairu makes key presses or clicks."""
+    Kairu's own. Checked right before Windows is given the events: this is the only place Kairu makes key presses or clicks.
+    letting_go: only key releases (paste_text's Ctrl), sent whatever is in front: letting go of a key Kairu pressed changes
+    nothing in any app, and a Ctrl left held down would join your own typing."""
     import ctypes
     if not events:
         return
     user32 = _user32()
     front = user32.GetForegroundWindow()
-    if not front or pid_of(front) != pid_of(to):
+    releases = letting_go and all(event.type == 1 and event.ki.dwFlags & 0x0002 and not event.ki.dwFlags & 0x0004
+                                  for event in events)
+    if not releases and (not front or pid_of(front) != pid_of(to)):
         raise PcProblem("another window came to the front, so Kairu stopped")
-    if _program_of(pid_of(front)) in KAIRU_PROGRAMS:
+    if not releases and _program_of(pid_of(front)) in KAIRU_PROGRAMS:
         raise PcProblem("Kairu never types or clicks in its own windows")
     Input = type(events[0])
     array = (Input * len(events))(*events)
@@ -97,6 +112,9 @@ def send(events, to: int) -> None:
 
 PASTE_FROM = 20  # letters: longer words are pasted (pc.Windows.type_text); typed letter by letter, Windows 11's Notepad
 # garbled them even at 35 ms a letter ("a short to-do list" came out as "a hhort sssssssst", laptop test, 16 Nov 2026)
+PASTE_HOLD = 0.08  # seconds Ctrl is held before and after V. Sent as one batch, Windows 11's Notepad read the V after Ctrl was
+# already up and typed "V" instead of pasting, and late, after the next Enter (laptop test, 23 Nov 2026)
+PASTE_READ = 0.5  # seconds the app gets to read the clipboard before yours is put back
 TEXT_FORMATS = {1, 7, 13, 16}  # CF_TEXT, CF_OEMTEXT, CF_UNICODETEXT, CF_LOCALE: what Windows makes from one piece of text
 
 
@@ -172,10 +190,19 @@ def paste_text(text: str, to: int) -> bool:
             return False
     finally:
         user32.CloseClipboard()
+    ctrl, v = VK["ctrl"], 0x56
     try:
-        events = [key(VK["ctrl"], False), key(0x56, False), key(0x56, True), key(VK["ctrl"], True)]  # Ctrl+V
-        send(events, to)
-        time.sleep(0.35)  # the app reads the clipboard
+        try:  # Ctrl+V, Ctrl held a moment on each side of the V, each key with its scan code
+            events = [key(ctrl, False, scan=_scan(ctrl))]
+            send(events, to)
+            time.sleep(PASTE_HOLD)
+            events = [key(v, False, scan=_scan(v)), key(v, True, scan=_scan(v))]
+            send(events, to)
+            time.sleep(PASTE_HOLD)
+        finally:
+            events = [key(ctrl, True, scan=_scan(ctrl))]
+            send(events, to, letting_go=True)
+        time.sleep(PASTE_READ)  # the app reads the clipboard
     finally:
         if _open_clipboard(user32):
             try:

@@ -621,7 +621,7 @@ class Windows:
         if len(text) >= hands.PASTE_FROM:
             if not hands.in_front(window.handle):
                 raise PcProblem("I stopped typing: another window came to the front")
-            if hands.paste_text(text, window.handle):
+            if hands.paste_text(text.replace("\r\n", "\n").replace("\n", "\r\n"), window.handle):  # several lines: one paste
                 time.sleep(0.15)
                 return
         units = text.encode("utf-16-le")

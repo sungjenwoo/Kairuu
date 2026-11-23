@@ -4,7 +4,8 @@
 it to the front, puts the cursor in its search bar and types. Each step is its own Guardian action, decided by policy.yaml:
 
     screen.read     Low, read-only   the names of the buttons, links and boxes in an app's window: shown, never an order
-    screen.type     Medium           type words where the cursor is, or into the app's search or address bar (and Enter there)
+    screen.type     Medium           type words where the cursor is, or into the app's search or address bar (and Enter there);
+                                     several lines only in Notepad, WordPad, Word, OneNote or Sticky Notes
     screen.press    Medium           keys that move, edit or navigate: Tab, arrows, Esc, Ctrl+T, Ctrl+C, Alt+Left, F5 ...
     screen.click    Medium           click a button, link, tab or menu item by the name you see on it
     screen.confirm  High             the same hands, after your "yes" and PIN, for a step that may send, submit or delete:
@@ -79,6 +80,7 @@ AGREE_WORDS = re.compile(r"\b(?:i agree|agree|accept|i accept|consent|terms|priv
 APP_WAIT = 10.0  # seconds to wait for a just-opened app's window
 SETTLE = 1.5  # seconds a just-opened app gets to come to the front by itself
 LONGEST_TEXT = 500
+MOST_LINES = 20  # several lines are typed only in a NEW_LINE_APPS app (Notepad ...), where Enter only makes a new line
 MOST_SHOWN = 30
 
 # --- which apps ---------------------------------------------------------------------------------------
@@ -236,10 +238,16 @@ def click_tier(target: str) -> str:
     return "high" if CAREFUL_WORDS.search(target or "") else "medium"
 
 
-def text_problem(text: str) -> str:
-    """Why these words can't be typed at all ("" if they can)."""
+def text_problem(text: str, lines: bool = False) -> str:
+    """Why these words can't be typed at all ("" if they can). lines: several lines may come (each line break typed as
+    Enter); _type allows that only in a NEW_LINE_APPS app (Notepad, WordPad, Word, OneNote, Sticky Notes)."""
     if not text or len(text) > LONGEST_TEXT:
         return f"I type 1 to {LONGEST_TEXT} characters."
+    if lines:
+        text = text.replace("\r\n", "\n")
+        if text.count("\n") >= MOST_LINES:
+            return f"I type at most {MOST_LINES} lines at once."
+        text = text.replace("\n", " ")
     if re.search(r"[\x00-\x1f\x7f]", text):
         return "I type one line of plain text."
     verdict = privacy.classify(text)
@@ -249,7 +257,10 @@ def text_problem(text: str) -> str:
 
 
 def text_is_personal(text: str) -> bool:
-    return privacy.classify(text).personal
+    """Personal words (an email, a phone number, a name ...) ask first. The lines are checked as one: the privacy filter's
+    "several lines (they may be pasted)" is about text leaving this PC, and typed words stay in the app (laptop test, 23 Nov
+    2026: Kairu's own to-do list for Notepad asked "Is this correct?" for that alone)."""
+    return privacy.classify(" ".join(text.splitlines())).personal
 
 
 def address_problem(text: str) -> str:
@@ -435,14 +446,26 @@ def _type(system, app: str, text: str, field: str, enter: str, confirmed: bool, 
     if field is None:
         raise Refusal("I type where the cursor is, or into a search or address bar.")
     pressing = (enter or "no").strip().lower() in ("yes", "true", "1", "enter")
-    problem = text_problem(text)
+    text = (text or "").replace("\r\n", "\n")
+    several = "\n" in text.strip("\n")
+    text = text.strip("\n") if several else text
+    problem = text_problem(text, lines=several)
     if problem:
         raise Refusal(problem)
+    if several and (field or program_of(app) not in NEW_LINE_APPS):
+        raise Refusal("I type several lines only where the cursor is in Notepad, WordPad, Word, OneNote or Sticky Notes, "
+                      "where Enter only makes a new line.")
     if not confirmed and text_is_personal(text):
         raise _needs_pin("those words look personal.")
-    if pressing and not field and not confirmed:
+    new_line = pressing and not field and program_of(app) in NEW_LINE_APPS  # Enter in Notepad ... only makes a new line
+    if pressing and not field and not confirmed and not new_line:
         raise _needs_pin("pressing Enter there may send or submit something.")
     target = _ready(system, app)
+    if new_line and not confirmed and target.app not in NEW_LINE_APPS:  # the window found decides, not the name asked for
+        raise _needs_pin("pressing Enter there may send or submit something.")
+    if several and target.app not in NEW_LINE_APPS:  # the window found, not the name asked for, decides
+        raise Refusal("I type several lines only where the cursor is in Notepad, WordPad, Word, OneNote or Sticky Notes, "
+                      "where Enter only makes a new line.")
     if not confirmed and target.app not in safe:
         raise _needs_pin(f"{_name(target)} isn't on Kairu's safe list yet.")
     if target.app in BROWSERS and field:
@@ -460,9 +483,12 @@ def _type(system, app: str, text: str, field: str, enter: str, confirmed: bool, 
     where = ""
     if field:
         where = system.focus_field(target.window, field, target.app in BROWSERS)
-    system.type_text(target.window, text)
+    system.type_text(target.window, text)  # several lines go in one piece: pasted, or typed with Enter for each line break
     if pressing:
         system.press(target.window, "enter")
+    if several:
+        return (f"Typed {len(text.split(chr(10)))} lines ({len(text)} characters) in {_name(target)}"
+                f"{' and pressed Enter' if pressing else ''}.")
     if folder and pressing:
         return f"Opened {Path(folder).name or folder} in {_name(target)}."
     said = f'Typed "{text}"' if len(text) <= 60 else f"Typed {len(text)} characters"
@@ -967,7 +993,7 @@ def needs_pin_now(action: str, details: dict) -> bool:
     turns out to be, the skill checks everything again and asks for screen.confirm itself when the app decides it."""
     if action == "screen.type":
         text = details.get("text", "")
-        return not text_problem(text) and text_is_personal(text)
+        return not text_problem(text, lines=True) and text_is_personal(text)
     if action == "screen.press":
         try:
             keys = keys_of(details.get("keys", ""))
