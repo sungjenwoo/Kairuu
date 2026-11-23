@@ -30,10 +30,11 @@ order, and Gemini is told so. Steps and Gemini's words are shown to you; Gemini'
 import json
 import re
 import time
+from pathlib import Path
 
 from kairu.brain import privacy
 from kairu.research import quarantine
-from kairu.tasks import details as my_details, eyes, screen
+from kairu.tasks import details as my_details, eyes, screen, web
 from kairu.tasks.core import NOT_FOR_A_PLAN, Step, label, tidy
 
 MOST_STEPS = 15
@@ -70,6 +71,11 @@ GEMINI_BUSY = re.compile(r"free limit|too many requests|\b429\b|rate.?limit|quot
 BUSY_WAIT = 20  # seconds to wait once when Gemini says "too many requests", unless it says how long (at most MOST_BUSY_WAIT)
 MOST_BUSY_WAIT = 60
 OWNERS_TURN = re.compile(r"sign ?in|log ?in|captcha|verif|otp|code|password|upload|résumé|resume|robot|human", re.IGNORECASE)
+# A captcha is always yours, its checkbox too: a click or tick on one becomes "Your turn" (laptop test, 23 Nov 2026: Gemini
+# clicked "I'm not a robot" itself, and only the picture puzzle after it was handed over).
+CAPTCHA = re.compile(r"captcha|not a robot|i'?m a human|i am human|verify (?:that )?you(?:'re| are) (?:a )?human|"
+                     r"prove you(?:'re| are) (?:a )?human|are you a robot", re.IGNORECASE)
+CAPTCHA_TURN = "Please solve the captcha yourself (its \"I'm not a robot\" box too), then say go on."
 
 
 class NoStep(Exception):
@@ -153,6 +159,8 @@ def next_step(next_: dict, app: str) -> tuple[str, Step | None, str]:
         return do, None, _said(next_.get("say"), LONGEST_SAY) or ("Done." if do == "done" else "I can't go on by myself.")
     if do == "handover":
         return do, None, _said(next_.get("say"), LONGEST_SAY) or "Please do the next part yourself."
+    if do in ("click", "tick") and isinstance(next_.get("target"), str) and CAPTCHA.search(next_["target"]):
+        return "handover", None, CAPTCHA_TURN
     why = _said(next_.get("why"), LONGEST_WHY)
     if do in IN_A_WINDOW and not app:
         raise NoStep("wants to click or type before any window is seen")
@@ -209,6 +217,67 @@ def next_step(next_: dict, app: str) -> tuple[str, Step | None, str]:
     if type(seconds) not in (int, float) or not 1 <= seconds <= 10:
         raise NoStep("waits a time Kairu doesn't take (1 to 10 seconds)")
     return "step", Step("task.wait", {"seconds": str(int(seconds))}), why
+
+
+KAIRU_PAGES = "kairu-pages.json"  # the sites Kairu's browser opened lately, so the next page reuses that tab
+PAGES_KEPT, PAGES_HOURS = 20, 12
+
+
+def kairu_sites(data_dir) -> set[str]:
+    """The sites Kairu's browser opened in the last PAGES_HOURS hours (a site only, never a whole address)."""
+    try:
+        pages = json.loads((Path(data_dir) / KAIRU_PAGES).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    if not isinstance(pages, list):
+        return set()
+    fresh = time.time() - PAGES_HOURS * 3600
+    return {page["site"] for page in pages
+            if isinstance(page, dict) and isinstance(page.get("site"), str) and isinstance(page.get("at"), (int, float))
+            and page["at"] >= fresh}
+
+
+def remember_site(data_dir, site: str) -> None:
+    if not site:
+        return
+    try:
+        path = Path(data_dir) / KAIRU_PAGES
+        try:
+            pages = json.loads(path.read_text(encoding="utf-8"))
+            pages = pages if isinstance(pages, list) else []
+        except (OSError, ValueError):
+            pages = []
+        pages = [page for page in pages if isinstance(page, dict) and page.get("site") != site]
+        pages.append({"site": site, "at": time.time()})
+        path.write_text(json.dumps(pages[-PAGES_KEPT:]), encoding="utf-8")
+    except OSError:
+        pass  # only a convenience: the next page opens in a new tab
+
+
+def address_of(step: Step) -> str:
+    """The checked address a web.open or web.search step goes to ("" when it isn't one Kairu can type)."""
+    try:
+        if step.action == "web.open":
+            return web.address(step.details["url"])
+        if step.action == "web.search":
+            return web.search_address(step.details["query"])
+    except (web.NotAnAddress, KeyError):
+        return ""
+    return ""
+
+
+def in_this_tab(step: Step, app: str, front_site: str, ours: bool, sites: set[str]) -> Step:
+    """A page goes into the browser tab in front, through its address bar, instead of a new tab, when that tab is Kairu's:
+    this run opened it, or it shows a site Kairu's browser opened lately. Any other tab is left as it is and the page opens in
+    a new one (laptop test, 23 Nov 2026: every visit and search opened one more tab)."""
+    if step.action not in ("web.open", "web.search") or screen.program_of(app) not in screen.BROWSERS:
+        return step
+    if not (ours or (front_site and front_site in sites)):
+        return step
+    url = address_of(step)
+    if not url:
+        return step
+    return Step("screen.type", {"app": screen.program_of(app), "text": url, "field": "address", "enter": "yes"})
 
 
 def app_after(step: Step, app: str) -> str:
@@ -339,6 +408,9 @@ class ScreenAgent:
         core, record, done_steps, labels, shown_steps = self.core, [], 0, [], []
         misses, last, again = 0, None, 0
         site, filled, times = "", [], []  # the site the run is locked to once a detail is filled; (box, detail); look seconds
+        ours = False  # this run put a page in the browser in front: the next page goes into that tab
+        reuse = True  # off for the rest of the run once typing a page into the address bar didn't work
+        data_dir = self.core.cfg.data_dir
         first_site = None  # the site open in front at the run's first look (ADR-054: your details go only there, or to one
         # you named in the goal)
         started = time.monotonic()
@@ -398,6 +470,10 @@ class ScreenAgent:
                 if step.action == "screen.fill" and not site:
                     site = now  # the first detail typed locks the run to this site
                 step = Step(step.action, {**step.details, "site": site or now})
+            page = address_of(step)
+            if reuse:
+                step = in_this_tab(step, seen_app, now, ours, kairu_sites(data_dir))
+            here = page and step.action == "screen.type"
             core.careful_extra = {"site": site, "filled": "; ".join(f"{box}: {detail}" for box, detail in filled)[:400]}
             same = (step.action, json.dumps(step.details, sort_keys=True))
             again = again + 1 if same == last else 0
@@ -415,6 +491,9 @@ class ScreenAgent:
             if ok:
                 done_steps, misses = done_steps + 1, 0
                 app = app_after(step, seen_app or app)
+                if page:  # a page Kairu opened, in a new tab or this one: its site is remembered, and its tab is this run's
+                    ours = True
+                    remember_site(data_dir, my_details.site_of(page))
                 if step.action == "screen.fill":
                     filled.append((step.details["box"], step.details["detail"]))
                 elif filled and text.startswith("Clicked") and screen.click_tier(text) == "high":
@@ -427,6 +506,8 @@ class ScreenAgent:
             else:
                 if text.startswith(ENDS_AT_ONCE):
                     return self._end(text, done_steps, labels)
+                if here:
+                    reuse = False  # the address bar didn't take it: pages open in a new tab again
                 misses += 1
                 if misses >= MOST_MISSES:
                     return self._end(f"I stopped: {MOST_MISSES} steps in a row didn't work (the last: {text})", done_steps,

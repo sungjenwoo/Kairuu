@@ -12,6 +12,13 @@
 3. Then the list itself asked "Is this correct?": the privacy filter reads any text of several lines as personal ("they may
    be pasted"), which is about text leaving the PC. Typed words stay in the app, so the lines are checked as one; real
    personal words (an email, a phone number) still ask.
+4. "take control and log in to my github": the "Is this correct?" card before Sign in took a yes with no PIN, as ADR-054
+   says, but Guardian's log wrote 'approved with "yes" and your PIN'. Now it says the yes came with no PIN.
+5. The reCAPTCHA demo page: Gemini clicked "I'm not a robot" itself, and handed over only the picture puzzle after it. A
+   captcha is always yours: a click or tick on one now becomes "Your turn", and Gemini is told never to click it.
+6. Every visit and search started the browser again, so each opened one more tab. Now a page goes into the tab in front,
+   through its address bar, when that tab is Kairu's: this run opened it, or it shows a site Kairu's browser opened in the
+   last 12 hours. Any other tab is left alone (new tab, as before). If the address bar doesn't take it, new tabs again.
 """
 
 from pathlib import Path
@@ -151,3 +158,98 @@ def test_personal_words_on_a_line_still_ask_first(desk):  # noqa: F811
     screen.type_text(desk.data_dir, JOB, "notepad", "notes\ncall me on +91 98765 43210", "", "no")
     reply = desk.said()
     assert not reply.ok and reply.text.startswith(screen.NEEDS_PIN) and desk.typed() == {}
+
+
+# --- 4. Guardian's log says no PIN when none was asked -------------------------------------------------------------------
+
+def test_the_log_says_no_pin_for_a_yes_inside_a_run(guardian, with_pin):
+    from kairu.guardian import Action, Verdict
+    from tests_kairu.helpers import PIN
+    careful = Action("screen.agent_confirm", {"verb": "click", "app": "chrome", "what": "Sign in", "field": "", "enter": "no",
+                                              "site": "github.com", "filled": "", "job": "a" * 16})
+    decision = guardian.check(careful)
+    assert decision.verdict is Verdict.NEEDS_APPROVAL and decision.pin is False
+    allowed = guardian.authorize(careful, guardian.approve(decision.request_id, "yes", ""))
+    assert allowed.allowed and "no PIN" in allowed.reason and "your PIN" not in allowed.reason
+    other = Action("files.delete", {"path": "Finance/2026/receipt.pdf"})
+    decision = guardian.check(other)
+    allowed = guardian.authorize(other, guardian.approve(decision.request_id, "yes", PIN))
+    assert allowed.reason == 'High tier: approved with "yes" and your PIN'
+
+
+# --- 5. a captcha's checkbox is the owner's turn -------------------------------------------------------------------------
+
+@pytest.mark.parametrize("proposal", [
+    {"do": "click", "target": "I'm not a robot"}, {"do": "click", "target": "reCAPTCHA"},
+    {"do": "tick", "target": "I'm not a robot", "on": True}, {"do": "click", "target": "Verify you are human"},
+    {"do": "click", "target": "hCaptcha checkbox"},
+])
+def test_a_click_on_a_captcha_becomes_your_turn(proposal):
+    kind, step, said = agent.next_step(proposal, "chrome")
+    assert kind == "handover" and step is None and said == agent.CAPTCHA_TURN
+
+
+@pytest.mark.parametrize("target", ["Submit", "Sign in", "Robotics club", "Human resources", "Verify email later"])
+def test_other_clicks_are_steps_as_before(target):
+    assert agent.next_step({"do": "click", "target": target}, "chrome")[0] == "step"
+
+
+def test_gemini_is_told_never_to_click_a_captcha_box():
+    from kairu.tasks import eyes
+    assert "its \"I'm not a robot\" box too: never click it" in eyes.NEXT
+
+
+# --- 6. the next page goes into Kairu's own tab ---------------------------------------------------------------------------
+
+OPEN = Step("web.open", {"url": "youtube.com"})
+SEARCH = Step("web.search", {"query": "lofi music"})
+
+
+def test_a_page_goes_into_the_tab_this_run_opened():
+    step = agent.in_this_tab(OPEN, "chrome", "google.com", True, set())
+    assert step == Step("screen.type", {"app": "chrome", "text": "https://youtube.com", "field": "address", "enter": "yes"})
+    step = agent.in_this_tab(SEARCH, "msedge", "", True, set())
+    assert step.details["text"] == "https://www.google.com/search?q=lofi+music" and step.details["field"] == "address"
+
+
+def test_a_tab_on_a_site_kairu_opened_lately_is_reused():
+    step = agent.in_this_tab(OPEN, "chrome", "tldr.tech", False, {"tldr.tech", "github.com"})
+    assert step.action == "screen.type"
+
+
+def test_your_own_tab_is_left_alone():
+    assert agent.in_this_tab(OPEN, "chrome", "mail.google.com", False, {"tldr.tech"}) == OPEN
+    assert agent.in_this_tab(OPEN, "chrome", "", False, {"tldr.tech"}) == OPEN
+
+
+def test_no_browser_in_front_opens_a_tab_as_before():
+    assert agent.in_this_tab(OPEN, "notepad", "", True, {"youtube.com"}) == OPEN
+    assert agent.in_this_tab(OPEN, "", "", True, set()) == OPEN
+
+
+def test_an_address_kairu_wont_type_stays_a_web_open_step():
+    bad = Step("web.open", {"url": "javascript:alert(1)"})
+    assert agent.in_this_tab(bad, "chrome", "", True, set()) == bad
+
+
+def test_other_steps_are_untouched():
+    click = Step("screen.click", {"app": "chrome", "target": "Sign in"})
+    assert agent.in_this_tab(click, "chrome", "github.com", True, {"github.com"}) == click
+
+
+def test_sites_are_remembered_for_12_hours_and_only_the_site(tmp_path):
+    agent.remember_site(tmp_path, "youtube.com")
+    agent.remember_site(tmp_path, "youtube.com")
+    agent.remember_site(tmp_path, "tldr.tech")
+    assert agent.kairu_sites(tmp_path) == {"youtube.com", "tldr.tech"}
+    import json as json_
+    saved = json_.loads((tmp_path / agent.KAIRU_PAGES).read_text())
+    assert len(saved) == 2 and all(set(page) == {"site", "at"} for page in saved)
+    saved[0]["at"] -= 13 * 3600
+    (tmp_path / agent.KAIRU_PAGES).write_text(json_.dumps(saved))
+    assert agent.kairu_sites(tmp_path) == {"tldr.tech"}
+
+
+def test_a_broken_pages_file_is_no_sites(tmp_path):
+    (tmp_path / agent.KAIRU_PAGES).write_text("{not json")
+    assert agent.kairu_sites(tmp_path) == set()

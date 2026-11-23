@@ -245,7 +245,8 @@ class Guardian:
             return self._deny(action, decision.tier, "this approval expired; ask again")
         if granted[0] != fingerprint(action):
             return self._deny(action, decision.tier, "this approval was for a different action or different details")
-        return Decision(Verdict.ALLOW, action, decision.tier, "High tier: approved with \"yes\" and your PIN", decision.description)
+        how = "with \"yes\" and your PIN" if decision.pin else "with your \"yes\" (no PIN: a take-control run you started, ADR-054)"
+        return Decision(Verdict.ALLOW, action, decision.tier, f"High tier: approved {how}", decision.description)
 
     # --- stop and Safe Mode -------------------------------------------------------------------
 
