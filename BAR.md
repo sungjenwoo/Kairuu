@@ -583,15 +583,22 @@ after 15 steps or 10 minutes. You get one line: what Gemini said, the steps done
 **Switch.** `tasks.eyes: true` in config.yaml (shipped on, the owner's GO); `false`, or no line, and no picture ever leaves.
 It also needs `brain.public_to_cloud: true` and Gemini's key.
 
-### Timings (laptop, to be measured)
+### Timings (laptop, 23 Nov 2026)
 
-Measured on the owner's laptop with the test below (Windows 11, Gemini's free tier). Filled in after the first real run:
+Measured on the owner's laptop (Windows 11, Gemini's free tier), from Guardian's own log: from your "yes" on the start card to
+Kairu's answer. Each look is the picture, UI Automation's names and Gemini's answer; each step is Guardian plus the hands.
 
 | | Seconds |
 | --- | --- |
-| One look (the picture, UI Automation, Gemini's answer) | to be measured |
-| One step (Guardian, the hands) | to be measured |
-| "take control and search lofi music on YouTube", whole run | to be measured |
+| One look (the picture, UI Automation, Gemini's answer) | 5 to 12, about 9 on average (7 looks) |
+| One step (Guardian, the hands) | 0.8 (open an app) to 7 (a click in Chrome); typing a list 3, a click 2.4 |
+| "take control and search lofi music on YouTube", whole run | 20.5 (1 step, 2 looks) |
+| "take control and open notepad and write a short to-do list for the hackathon", whole run | 34.4 (2 steps, 3 looks) |
+| "take control and open the Google Cloud Buildathon page and tell me the deadline", whole run | 26.8 (1 step, 2 looks; the answer was right: 13 Nov, extended to 15 Nov) |
+
+In these runs the YouTube and Google pages were already open in Kairu's browser, so Gemini clicked their tab instead of
+searching again. In the first runs that morning, from a fresh start, the looks averaged 9.5 s (YouTube and Notepad) and 15.4 s
+(the deadline). A step that asks "Is this correct?" adds the time you take to answer.
 
 ### The screen agent test (you, about 20 minutes, on your own laptop)
 
