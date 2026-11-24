@@ -39,6 +39,24 @@ def test_a_config_with_a_mistake_is_refused(tmp_path, text):
         config.load(path)
 
 
+def test_the_pill_is_on_and_its_glass_frosted_unless_config_yaml_says_otherwise(tmp_path):
+    cfg = config.load(tmp_path / "missing.yaml")
+    assert cfg.bar_pill is True and cfg.bar_glass == "frosted"
+    path = tmp_path / "config.yaml"
+    path.write_text("tasks:\n  bar_key: Q\n  pill: false\n  glass: clear\n")
+    cfg = config.load(path)
+    assert cfg.bar_pill is False and cfg.bar_glass == "clear" and cfg.bar_key == "Q"
+
+
+@pytest.mark.parametrize("text", ["tasks:\n  pill: 'off'\n", "tasks:\n  pill: 0\n", "tasks:\n  glass: blurry\n",
+                                  "tasks:\n  glass: true\n", "tasks:\n  frosted: true\n"])
+def test_a_pill_or_glass_setting_with_a_mistake_is_refused(tmp_path, text):
+    path = tmp_path / "config.yaml"
+    path.write_text(text)
+    with pytest.raises(config.ConfigError, match=r"tasks"):
+        config.load(path)
+
+
 def test_kairu_never_imports_the_spike_code():
     for path in (ROOT / "kairu").glob("*.py"):
         assert not re.search(r"^\s*(from|import)\s+spike\b", path.read_text(), re.MULTILINE), path.name

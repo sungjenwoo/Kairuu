@@ -15,6 +15,14 @@ button. An order is never shown as typed (only "Opening X…" or "Working…"), 
 shown as it is, without the tick or "Done". While the typing bar is open (Ctrl+Alt+Q) it sits where the pill is, and
 the pill draws only its light and embers round it.
 
+Frosted glass (tasks.glass: frosted, the default): Windows blurs what is behind the glass (kairu/bar/glass.py, Windows 10
+and 11), so the glass is drawn a little thinner and looks frosted, and the light glows through it.
+Windows' blur is always a rectangle (it ignores a window's round shape: found on the owner's laptop, 24 Nov 2026), so the
+frost is a stack of thin strips just under the glass, each as wide as the pill is at that height (frost_bands); where a
+strip stops short of the round end (a few pixels at most), the glass is the same strength, only not blurred. Windows draws the blur itself: nothing reads
+the screen. If Windows refuses it, the glass is clear, as before. tasks.pill: false switches the pill off: no window is
+ever made.
+
 Windows only, with ctypes and no new package: six small layered windows (two pools of light, three embers, the pill),
 each drawn once and then only moved and faded, so a frame costs a few calls and no drawing. Elsewhere, or if Windows
 refuses any of it, there is no pill and the bar carries on as before (bar.log says why).
@@ -39,6 +47,8 @@ DONE_SECONDS = 2.8
 NOTE_SECONDS = 4.0  # a problem the bar reports while it is hidden, such as "the mic can't be used"
 FRAME_MS, IDLE_MS = 33, 200
 FILL = (18, 18, 20, 0.66)
+FROSTED_FILL = {3: 0.62}  # the glass over Windows' plain blur: a little thinner, so the blur shows; it is the only tint
+FROST_STEP = 3  # a frost strip's end stops at most this many pixels (at 100%) short of the pill's round end
 # the ring round the pill: its colour and strength, and the colour of the light it throws (None: no light)
 RINGS = {"done": ((255, 255, 255), 0.26, None), "listening": ((120, 170, 255), 0.6, (77, 141, 255)),
          "working": ((255, 130, 95), 0.6, (255, 90, 60))}
@@ -115,7 +125,7 @@ def _bgra(pixel: tuple) -> bytes:
     return bytes((round(pixel[2] * 255), round(pixel[1] * 255), round(pixel[0] * 255), round(pixel[3] * 255)))
 
 
-def _pill_pixel(d: float, up: float, style: str) -> tuple:
+def _pill_pixel(d: float, up: float, style: str, fill: float = FILL[3]) -> tuple:
     """One pixel of the pill, `d` pixels outside its edge (negative: inside); `up` is 1 on its top edge, 0 on its sides."""
     ring, strength, light = RINGS[style]
     pixel = (0.0, 0.0, 0.0, 0.0)
@@ -123,7 +133,7 @@ def _pill_pixel(d: float, up: float, style: str) -> tuple:
         fall = _clamp(1 - (d - 4) / 18)
         pixel = _over(pixel, light, 0.35 * fall * fall * _clamp(d - 3.5))
     pixel = _over(pixel, ring, strength * _clamp(d - 2.0) * _clamp(4.5 - d))  # a hairline 4 px out
-    pixel = _over(pixel, FILL[:3], FILL[3] * _clamp(0.5 - d))
+    pixel = _over(pixel, FILL[:3], fill * _clamp(0.5 - d))
     edge = _clamp(d + 1.5) * _clamp(0.5 - d)  # the glass's own inner edge, brighter on top
     return _over(pixel, (255, 255, 255), edge * (0.07 + 0.14 * up))
 
@@ -131,9 +141,27 @@ def _pill_pixel(d: float, up: float, style: str) -> tuple:
 _CAPS: dict = {}
 
 
-def _caps(style: str) -> list:
+def frost_bands() -> tuple:
+    """The frosted glass's strips, top to bottom: (top, height, inset), in pixels from the pill's top and from each side.
+    Together they cover the pill a pixel inside its edge; a strip's ends stop at most FROST_STEP short of the round end."""
+    radius, inner = BAR_H / 2, BAR_H / 2 - max(1, round(SCALE))
+    step, bands = max(2, round(FROST_STEP * SCALE)), []
+    for y in range(BAR_H):
+        far = max(abs(y - radius), abs(y + 1 - radius))
+        if far >= inner:
+            continue  # the very top and bottom rows: no strip
+        inset = math.ceil(radius - math.sqrt(inner * inner - far * far))
+        if bands and bands[-1][0] + bands[-1][1] == y and max(bands[-1][2], inset) - min(bands[-1][3], inset) <= step:
+            top, height, most, least = bands[-1]
+            bands[-1] = (top, height + 1, max(most, inset), min(least, inset))
+        else:
+            bands.append((y, 1, inset, inset))
+    return tuple((top, height, most) for top, height, most, _ in bands)
+
+
+def _caps(style: str, fill: float = FILL[3]) -> list:
     """For each row of the pill's window: its left end, one pixel of its straight middle, and its right end."""
-    if style not in _CAPS:
+    if (style, fill) not in _CAPS:
         rows = []
         for y in range(PILL_H):
             down = y - MARGIN + 0.5 - BAR_H / 2
@@ -141,15 +169,15 @@ def _caps(style: str) -> list:
             for x in range(MARGIN + RADIUS):
                 across = x - MARGIN + 0.5 - RADIUS
                 far = math.hypot(across, down)
-                left.append(_bgra(_pill_pixel((far - RADIUS) / SCALE, _clamp(-down / far) if far else 0.0, style)))
-            middle = _bgra(_pill_pixel((abs(down) - RADIUS) / SCALE, 1.0 if down < 0 else 0.0, style))
+                left.append(_bgra(_pill_pixel((far - RADIUS) / SCALE, _clamp(-down / far) if far else 0.0, style, fill)))
+            middle = _bgra(_pill_pixel((abs(down) - RADIUS) / SCALE, 1.0 if down < 0 else 0.0, style, fill))
             rows.append((b"".join(left), middle, b"".join(reversed(left))))
-        _CAPS[style] = rows
-    return _CAPS[style]
+        _CAPS[style, fill] = rows
+    return _CAPS[style, fill]
 
 
-def _on_glass(colour: tuple, alpha: float) -> bytes:
-    return _bgra(_over(_over((0.0, 0.0, 0.0, 0.0), FILL[:3], FILL[3]), colour, alpha))
+def _on_glass(colour: tuple, alpha: float, fill: float = FILL[3]) -> bytes:
+    return _bgra(_over(_over((0.0, 0.0, 0.0, 0.0), FILL[:3], fill), colour, alpha))
 
 
 def _segment(x: float, y: float, a: tuple, b: tuple) -> float:
@@ -180,12 +208,12 @@ ICONS = {"tick": (_tick, 1), "mic": (_mic, 12), "spinner": (_spinner, 24)}  # ho
 _ICON_ROWS: dict = {}
 
 
-def icon_rows(kind: str, step: int = 0) -> list:
+def icon_rows(kind: str, step: int = 0, fill: float = FILL[3]) -> list:
     """The icon's rows on the pill's glass, ICON pixels square."""
     draw, steps = ICONS[kind]
-    key = (kind, step % steps)
+    key = (kind, step % steps, fill)
     if key not in _ICON_ROWS:
-        _ICON_ROWS[key] = [b"".join(_on_glass(*draw((x + 0.5) / SCALE, (y + 0.5) / SCALE, key[1])) for x in range(ICON))
+        _ICON_ROWS[key] = [b"".join(_on_glass(*draw((x + 0.5) / SCALE, (y + 0.5) / SCALE, key[1]), fill) for x in range(ICON))
                            for y in range(ICON)]
     return _ICON_ROWS[key]
 
@@ -193,11 +221,11 @@ def icon_rows(kind: str, step: int = 0) -> list:
 _INK: dict = {}
 
 
-def _ink(grey: bool) -> list:
+def _ink(grey: bool, fill: float = FILL[3]) -> list:
     """White text (or grey, for words still being said) on the glass, for each strength from 0 to 255."""
-    if grey not in _INK:
-        _INK[grey] = [_on_glass((255, 255, 255), (0.55 if grey else 1.0) * strength / 255) for strength in range(256)]
-    return _INK[grey]
+    if (grey, fill) not in _INK:
+        _INK[grey, fill] = [_on_glass((255, 255, 255), (0.55 if grey else 1.0) * strength / 255, fill) for strength in range(256)]
+    return _INK[grey, fill]
 
 
 def pill_width(text_width: int, icon: bool) -> int:
@@ -205,24 +233,25 @@ def pill_width(text_width: int, icon: bool) -> int:
 
 
 def pill_pixels(style: str, text: tuple, grey: bool = False, icon: list | None = None,
-                width: float | None = None) -> tuple[int, bytes]:
+                width: float | None = None, fill: float = FILL[3]) -> tuple[int, bytes]:
     """(the pill's width, its window's picture: PILL_H rows of STRIDE pixels, the pill in the middle).
 
     `text` is (width, height, rows): for each row, one byte for each pixel, how strongly the letters cover it. `width`,
-    while the pill grows or shrinks: words wider than that are cut at the pill's inner edge until it has grown.
+    while the pill grows or shrinks: words wider than that are cut at the pill's inner edge until it has grown. `fill`,
+    how solid the glass is: a little thinner over frosted glass (FROSTED_FILL). The icon must be drawn for the same fill.
     """
     text_width, text_height, cover = text
     beside = ICON + GAP if icon else 0
     text_width = min(text_width, MAX_W - 2 * PAD - beside)
     width = pill_width(text_width, bool(icon)) if width is None else max(MIN_W, min(MAX_W, round(width)))
     text_width = min(text_width, width - 2 * (RADIUS // 2) - beside)
-    rows = [bytearray(left + middle * (width - 2 * RADIUS) + right) for left, middle, right in _caps(style)]
+    rows = [bytearray(left + middle * (width - 2 * RADIUS) + right) for left, middle, right in _caps(style, fill)]
     x = MARGIN + (width - text_width - beside) // 2
     if icon:
         for number, row in enumerate(icon):
             rows[MARGIN + (BAR_H - ICON) // 2 + number][x * 4:(x + ICON) * 4] = row
         x += ICON + GAP
-    ink, top = _ink(grey), MARGIN + (BAR_H - text_height) // 2
+    ink, top = _ink(grey, fill), MARGIN + (BAR_H - text_height) // 2
     for number in range(text_height):
         rows[top + number][x * 4:(x + text_width) * 4] = b"".join(ink[strength] for strength in cover[number][:text_width])
     before = (STRIDE - width - 2 * MARGIN) // 2
@@ -271,11 +300,16 @@ def _toward(value: float, goal: float, step: float) -> float:
 # --- the pill -----------------------------------------------------------------------------------------------------------
 
 class Pill:
-    """`screen` draws: None means Windows' own (below), and where there is none, every call here does nothing."""
+    """`screen` draws: None means Windows' own (below), and where there is none, every call here does nothing.
 
-    def __init__(self, after, after_cancel, screen=None, clock=time.monotonic):
+    `on` is tasks.pill: False, and no window is ever made (every call does nothing). `frosted` is tasks.glass: frosted,
+    Windows' blur under the glass where the screen can make it (FROSTED_FILL); otherwise the glass is clear."""
+
+    def __init__(self, after, after_cancel, screen=None, clock=time.monotonic, on: bool = True, frosted: bool = True):
         self.after, self.after_cancel, self.clock = after, after_cancel, clock
-        self.screen = screen if screen is not None else _windows_screen()
+        self.on, self.frosted = on, frosted
+        self.screen = None if not on else screen if screen is not None else _windows_screen()
+        self._fill = FILL[3]  # how solid the glass is drawn: a little thinner over frosted glass
         self.state = "hidden"
         self._mode, self._session, self._order = None, False, None
         self._working, self._done, self._done_until = WORKING, (DONE, True), 0.0
@@ -417,6 +451,12 @@ class Pill:
     def _make_layers(self) -> None:
         screen = self.screen
         layers = {"blue": screen.layer(GLOW_W, GLOW_H), "red": screen.layer(GLOW_W, GLOW_H)}
+        if self.frosted and hasattr(screen, "frost"):  # under the embers and the glass, over the light: it blurs the light too
+            try:
+                layers["frost"] = screen.frost(frost_bands())
+                self._fill = layers["frost"].fill
+            except Exception as error:  # the glass is clear, as before; the pill carries on
+                print(f"kairu bar: clear glass ({type(error).__name__}: {error})", file=sys.stderr, flush=True)
         for number in range(len(EMBERS)):
             layers[f"ember{number}"] = screen.layer(SPARK, SPARK)
         layers["pill"] = screen.layer(STRIDE, PILL_H)
@@ -435,10 +475,11 @@ class Pill:
         if self._text is None or self._text[0] != text:
             self._text = (text, self._measured(text, bool(icon)))
         width = self._grown(pill_width(min(self._text[1][0], MAX_W - 2 * PAD - (ICON + GAP if icon else 0)), bool(icon)), now)
-        key = (face, text, grey, icon, width)
+        key = (face, text, grey, icon, width, self._fill)
         if key == self._painted:
             return
-        self._width, pixels = pill_pixels(face, self._text[1], grey, icon_rows(*icon) if icon else None, width)
+        self._width, pixels = pill_pixels(face, self._text[1], grey, icon_rows(*icon, self._fill) if icon else None, width,
+                                          self._fill)
         self._layers["pill"].put(pixels)
         self._painted = key
 
@@ -457,6 +498,16 @@ class Pill:
             self._resize = None
             return end
         return round(start + (end - start) * (1 - (1 - done) ** 3))
+
+    def _clear_glass(self, error: Exception) -> None:
+        """Windows stopped drawing the frosted glass: the glass is clear from now on, and the pill carries on."""
+        print(f"kairu bar: clear glass ({type(error).__name__}: {error})", file=sys.stderr, flush=True)
+        frost = self._layers.pop("frost", None)
+        self._fill, self._painted = FILL[3], None  # drawn again, solid
+        try:
+            frost.close()
+        except Exception:
+            pass
 
     def _pool(self, name: str, colour: str, breath: float) -> None:
         """The pool's picture for this breath: the nearest size drawn so far, and one more size drawn, if any is missing."""
@@ -489,9 +540,15 @@ class Pill:
         centre, pill_top = (left + right) // 2, bottom - FROM_BOTTOM - BAR_H
         self._paint(now)
         eased = 1 - (1 - self._shown) ** 3
+        slid, alpha = round((1 - eased) * SLIDE), 0 if self._covered else round(255 * self._shown)
         layers["pill"].update(centre - (self._width + 2 * MARGIN) // 2 - (STRIDE - self._width - 2 * MARGIN) // 2,
-                              pill_top - MARGIN + round((1 - eased) * SLIDE), STRIDE, PILL_H,
-                              0 if self._covered else round(255 * self._shown))
+                              pill_top - MARGIN + slid, STRIDE, PILL_H, alpha)
+        if "frost" in layers:  # exactly under the glass: its strips sit inside its edge
+            try:
+                layers["frost"].update(centre - (self._width + 2 * MARGIN) // 2 + MARGIN, pill_top + slid, self._width, BAR_H,
+                                       alpha)
+            except Exception as error:
+                self._clear_glass(error)
         swing = abs(((now / BREATH_SECONDS) % 2) - 1)
         breath = 0.6 + 0.4 * swing * swing * (3 - 2 * swing)
         glow_top = pill_top - GLOW_UP
@@ -657,6 +714,38 @@ class _Windows:
     def layer(self, width: int, height: int) -> "_Layer":
         return _Layer(self, width, height)
 
+    def frost(self, bands: tuple) -> "_Frost":
+        """The frosted glass under the pill: one window for each strip, each blurring what is behind it (glass.py)."""
+        from kairu.bar import glass
+        kind = glass.kind_for(glass.build())
+        if kind is None:
+            raise OSError("this Windows has no blur behind windows")
+        return _Frost(self, kind, glass.Accent(), bands)
+
+    def frost_class(self) -> str:
+        """A window class of Kairu's own for the frosted glass, painted black (black is where Windows shows its blur) by
+        Windows' own window code: no Python runs for its messages. Registered once."""
+        if getattr(self, "_frost_class", None):
+            return self._frost_class
+        ctypes, wintypes, handle = self.ctypes, self.wintypes, self.ctypes.c_void_p
+
+        class WindowClass(ctypes.Structure):  # WNDCLASSEXW
+            _fields_ = [("size", wintypes.UINT), ("style", wintypes.UINT), ("proc", handle), ("class_extra", ctypes.c_int),
+                        ("window_extra", ctypes.c_int), ("instance", handle), ("icon", handle), ("cursor", handle),
+                        ("background", handle), ("menu", wintypes.LPCWSTR), ("name", wintypes.LPCWSTR), ("small_icon", handle)]
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.GetModuleHandleW.restype, kernel32.GetModuleHandleW.argtypes = handle, (wintypes.LPCWSTR,)
+        self.gdi32.GetStockObject.restype, self.gdi32.GetStockObject.argtypes = handle, (ctypes.c_int,)
+        self.user32.RegisterClassExW.restype, self.user32.RegisterClassExW.argtypes = wintypes.ATOM, (handle,)
+        name = "KairuFrostedGlass"
+        found = WindowClass(ctypes.sizeof(WindowClass), 0, ctypes.cast(self.user32.DefWindowProcW, handle).value, 0, 0,
+                            kernel32.GetModuleHandleW(None), None, None, self.gdi32.GetStockObject(4), None, name, None)  # BLACK_BRUSH
+        self._frost_window_class = found  # kept: Windows reads the name while the class lives
+        if not self.user32.RegisterClassExW(ctypes.addressof(found)) and ctypes.get_last_error() != 1410:  # already there
+            raise OSError(f"Windows made no window class (error {ctypes.get_last_error()})")
+        self._frost_class = name
+        return name
+
 
 class _Layer:
     """One see-through window over every app. Clicks pass through it, it never takes the keyboard, and it has no
@@ -711,3 +800,100 @@ class _Layer:
         gdi32.DeleteDC(self.dc)
         with self.windows.aware():
             user32.DestroyWindow(self.hwnd)
+
+
+class _Frost:
+    """The frosted glass: a strip of see-through windows just under the pill's glass, each blurring what is behind it
+    (kairu/bar/glass.py). Like the pill's other windows, clicks pass through them, they never take
+    the keyboard, and they have no taskbar button, title or Alt+Tab entry. They draw nothing themselves."""
+
+    def __init__(self, windows: _Windows, kind: int, accent, bands: tuple):
+        self.kind, self.bands, self.fill, self.shown = kind, tuple(bands), FROSTED_FILL[kind], False
+        self.strips = []
+        try:
+            for _ in self.bands:
+                self.strips.append(_Strip(windows, kind, accent))
+        except Exception:
+            self.close()
+            raise
+
+    def put(self, pixels: bytes) -> None:
+        """It has no picture: Windows draws the blur."""
+
+    def update(self, x: int, y: int, width: int, height: int, alpha: int) -> None:
+        """Under the pill whose top left is here, this wide (and BAR_H high), at this strength from 0 to 255."""
+        for strip, (top, tall, inset) in zip(self.strips, self.bands):
+            strip.update(x + inset, y + top, max(1, width - 2 * inset), tall, alpha)
+
+    def raise_(self) -> None:
+        for strip in self.strips:
+            strip.raise_()
+        self.shown = True
+
+    def hide(self) -> None:
+        for strip in self.strips:
+            strip.hide()
+        self.shown = False
+
+    def close(self) -> None:
+        for strip in self.strips:
+            try:
+                strip.close()
+            except Exception:
+                pass
+        self.strips = []
+
+
+class _Strip:
+    """One strip of the frosted glass: a see-through window Windows blurs behind. Only what changed is sent to Windows."""
+
+    STYLE = _Layer.STYLE
+
+    def __init__(self, windows: _Windows, kind: int, accent):
+        self.windows, self.shown, self._at, self._alpha = windows, False, None, None
+        user32, ctypes = windows.user32, windows.ctypes
+        user32.SetLayeredWindowAttributes.restype = windows.wintypes.BOOL
+        user32.SetLayeredWindowAttributes.argtypes = (ctypes.c_void_p, windows.wintypes.DWORD, ctypes.c_ubyte, windows.wintypes.DWORD)
+        name = windows.frost_class()
+        with windows.aware():
+            self.hwnd = user32.CreateWindowExW(self.STYLE, name, None, 0x80000000, 0, 0, 1, 1, None, None, None, None)  # WS_POPUP
+        if not self.hwnd:
+            raise OSError(f"Windows made no window (error {ctypes.get_last_error()})")
+        try:
+            if not user32.SetLayeredWindowAttributes(self.hwnd, 0, 0, 2):  # LWA_ALPHA, unseen until shown
+                raise OSError(f"Windows did not fade the frosted glass (error {ctypes.get_last_error()})")
+            if not accent.blur(self.hwnd, kind):
+                raise OSError(f"Windows refused the blur (error {ctypes.get_last_error()})")
+        except Exception:
+            with windows.aware():
+                user32.DestroyWindow(self.hwnd)
+            raise
+
+    def update(self, x: int, y: int, width: int, height: int, alpha: int) -> None:
+        windows, alpha = self.windows, max(0, min(255, alpha))
+        user32 = windows.user32
+        with windows.aware():
+            if self._at != (x, y, width, height):
+                flags = 0x0004 | 0x0010 | (0x0001 if self._at and self._at[2:] == (width, height) else 0)  # NOZORDER, NOACTIVATE
+                if not user32.SetWindowPos(self.hwnd, None, x, y, width, height, flags):
+                    raise OSError(f"Windows did not move the frosted glass (error {windows.ctypes.get_last_error()})")
+                self._at = (x, y, width, height)
+            if alpha != self._alpha:
+                if not user32.SetLayeredWindowAttributes(windows.ctypes.c_void_p(self.hwnd), 0, alpha, 2):
+                    raise OSError(f"Windows did not fade the frosted glass (error {windows.ctypes.get_last_error()})")
+                self._alpha = alpha
+
+    def raise_(self) -> None:
+        with self.windows.aware():
+            self.windows.user32.SetWindowPos(self.hwnd, self.windows.ctypes.c_void_p(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0040)
+        self.shown = True
+
+    def hide(self) -> None:
+        if self.shown:
+            with self.windows.aware():
+                self.windows.user32.ShowWindow(self.hwnd, 0)
+            self.shown = False
+
+    def close(self) -> None:
+        with self.windows.aware():
+            self.windows.user32.DestroyWindow(self.hwnd)

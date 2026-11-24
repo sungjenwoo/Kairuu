@@ -3,6 +3,7 @@ appearing), working, done, hidden. It only shows: no order runs, Guardian is not
 
     .venv-guardian\\Scripts\\python tools\\show_pill.py
     .venv-guardian\\Scripts\\python tools\\show_pill.py --check
+    .venv-guardian\\Scripts\\python tools\\show_pill.py --clear      (without frosted glass, to compare)
 
 Use it to see the pill without speaking to Kairu, or to check that Windows draws it. If Windows refuses, it says why.
 With --check it also saves, in data\\pill-check, three pictures of the bottom middle of the screen (only the part round
@@ -78,20 +79,28 @@ def _shoot(pill, folder: Path, name: str, notes: list) -> None:
     (folder / f"{name}.bmp").write_bytes(b"BM" + struct.pack("<IHHI", 54 + len(pixels.raw), 0, 0, 54) + header + pixels.raw)
     notes.append(f"{name}: state {pill.state}, picture from ({x}, {y}), copied {bool(copied)}, rows {rows}")
     for layer_name, layer in (pill._layers or {}).items():
-        rect = wintypes.RECT()
-        user32.GetWindowRect(layer.hwnd, ctypes.byref(rect))
-        notes.append(f"    {layer_name:8} at ({rect.left}, {rect.top}) to ({rect.right}, {rect.bottom}), visible {bool(user32.IsWindowVisible(layer.hwnd))}")
+        for number, window in enumerate(getattr(layer, "strips", [layer])):  # the frosted glass is several strips
+            rect = wintypes.RECT()
+            user32.GetWindowRect(window.hwnd, ctypes.byref(rect))
+            name = f"{layer_name}{number}" if hasattr(layer, "strips") else layer_name
+            notes.append(f"    {name:8} at ({rect.left}, {rect.top}) to ({rect.right}, {rect.bottom}), visible {bool(user32.IsWindowVisible(window.hwnd))}")
 
 
 def main() -> int:
     check = "--check" in sys.argv[1:]
     root = tkinter.Tk()
     root.withdraw()
-    pill = Pill(root.after, root.after_cancel)
+    pill = Pill(root.after, root.after_cancel, frosted="--clear" not in sys.argv[1:])
     if not pill.works:
         print("No pill: Windows did not let it be drawn (the line above says why), or this is not Windows.")
         return 1
     print("Look at the bottom centre of the screen. The pill shows for about 25 seconds.")
+
+    def say_glass():
+        frost = (pill._layers or {}).get("frost")
+        kind = {4: "acrylic", 3: "plain blur"}.get(getattr(frost, "kind", None))
+        print(f"Frosted glass: on ({kind}, {len(frost.strips)} strips)." if frost else "Frosted glass: off (clear glass).", flush=True)
+    root.after(1500, say_glass)
     for number in range(2):
         for at, step in STEPS:
             root.after(int((number * ROUND + at) * 1000), lambda step=step: step(pill) if pill.works else None)
@@ -113,6 +122,7 @@ def main() -> int:
     root.after(int(2 * ROUND * 1000) + 800, root.quit)
     root.mainloop()
     worked = pill.works
+    notes.append(f"frosted glass: {'frost' in (pill._layers or {})}")
     pill.close()
     root.destroy()
     if check:

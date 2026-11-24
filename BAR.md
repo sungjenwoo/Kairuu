@@ -34,6 +34,29 @@ line. Windows only (kairu/bar/pill.py: ctypes, no new package), drawn per-monito
 (at 125% everything is a quarter bigger); if Windows refuses to draw it, the bar carries on without it and
 `data/bar.log` says why. `tools\show_pill.py` shows it for 25 seconds without Guardian. After updating: `kairu bar quit`, then `kairu bar`.
 
+**Frosted glass (24 Nov 2026).** The pill's glass is frosted: Windows blurs whatever is behind it (Windows 10 and 11), and
+the pill's own dark glass, drawn a little thinner over the blur, is the tint, so it looks like frosted glass and its light
+glows through it. Windows draws the blur itself (kairu/bar/glass.py): nothing reads the screen or takes a picture of it.
+
+Found on the laptop (Windows 11, 125%): Windows' blur always fills a whole rectangle (it ignores a window's round shape,
+however it is set), and acrylic drew a flat grey with no blur. So the frost is plain blur in about a dozen thin strips just
+under the glass, each as wide as the pill is at that height; a strip stops at most 3 pixels short of the round end, where
+the glass is the same strength, only not blurred. The typing bar stays plain dark glass: its Tk widgets are opaque, and the
+blur would show square corners at its round ends.
+
+If Windows refuses (or transparency effects are off in Windows' settings), the glass is the plain dark glass of before and
+everything else carries on; `data/bar.log` says "clear glass (...)". `tools\show_pill.py --clear` shows the pill without
+it, to compare.
+
+**Switching the pill off, or the frosted glass.** In config.yaml, under `tasks:`, then `kairu bar quit` and `kairu bar`:
+
+```
+tasks:
+  pill: false        # no pill at all (default true). Saying "Kairu" opens the bar again, and a problem said while
+                     # the bar is hidden opens the bar with it; a finished reply waits in the bar's line
+  glass: clear       # the plain dark glass (default frosted)
+```
+
 **Kairu Live (the owner's GO of 18 Nov 2026).** With `voice.live: true`, the bar's mic button and Ctrl+Alt+V start Kairu
 Live (LiveKit) instead of the offline voice: just talk, no "Kairu" needed. Its orders come to this bar and Guardian like typed
 ones, and the pill shows them. VOICE.md "Kairu Live" says how to switch it on.

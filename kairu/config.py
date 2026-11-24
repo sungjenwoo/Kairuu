@@ -26,6 +26,10 @@ It can never be K, Guardian's emergency stop.
 tasks.eyes (BAR.md "Kairu's eyes", ADR-051 proposed): true lets screen.look send a picture of ONE window to Google Gemini
 for the screen agent ("take control and ...", a window on the safe list) and "what's on my screen" (any window it may see);
 false, or no line at all, and no picture ever leaves this PC.
+tasks.pill (true/false, default true; BAR.md "The pill"): false switches the Ember Glow pill off: no pill window is made,
+saying "Kairu" opens the bar again, and a problem said while the bar is hidden opens the bar. Read when the bar starts.
+tasks.glass (frosted or clear, default frosted; BAR.md "Frosted glass"): frosted lets Windows blur what is behind the pill's
+glass (Windows 10 and 11); clear is the plain dark glass of before.
 
 voice (VOICE.md): enabled switches speech in and out on; voice.engine is how Kairu hears you: whisper-base.en (the default;
 plain "whisper" means it too), whisper-tiny.en (smaller, hears you less well) or vosk (the small Vosk model, kept as the
@@ -119,6 +123,8 @@ class Config:
     tasks_work_folder: Path | None = None  # None: Kairu-files in your user folder
     tasks_eyes: bool = False  # tasks.eyes: Kairu's eyes may send a picture of one window to Gemini (fails closed: off)
     bar_key: str = "Space"
+    bar_pill: bool = True  # tasks.pill: the Ember Glow pill is shown
+    bar_glass: str = "frosted"  # tasks.glass: frosted (Windows blurs behind the pill's glass) or clear
     voice_model: str = "small-en-us"
     voice_engine: str = "whisper-base.en"
     voice_key: str = "V"
@@ -227,6 +233,7 @@ def load(path: Path | None = None) -> Config:
         tasks_work_folder=_work_folder(path, raw.get("tasks")),
         bar_key=_bar_key(path, raw.get("tasks")),
         tasks_eyes=_eyes(path, raw.get("tasks")),
+        **_bar_look(path, raw.get("tasks")),
         **_voice(path, raw.get("voice"), _bar_key(path, raw.get("tasks"))),
         **brain,
     )
@@ -295,6 +302,17 @@ def _eyes(path, section) -> bool:
     return eyes
 
 
+def _bar_look(path, section) -> dict:
+    section = section if isinstance(section, dict) else {}
+    on = section.get("pill", True)
+    if not isinstance(on, bool):
+        raise ConfigError(f"{path}: tasks.pill must be true or false")
+    glass = section.get("glass", "frosted")
+    if glass not in ("frosted", "clear"):
+        raise ConfigError(f"{path}: tasks.glass must be frosted or clear")
+    return {"bar_pill": on, "bar_glass": glass}
+
+
 def _bar_key(path, section) -> str:
     key = (section or {}).get("bar_key", "Space")
     if key != "Space" and not (isinstance(key, str) and re.fullmatch(r"[A-JL-Za-jl-z]", key)):
@@ -304,8 +322,8 @@ def _bar_key(path, section) -> str:
 
 def _work_folder(path, section) -> Path | None:
     section = section or {}
-    if not isinstance(section, dict) or set(section) - {"work_folder", "bar_key", "eyes"}:
-        raise ConfigError(f"{path}: tasks takes only work_folder, bar_key and eyes")
+    if not isinstance(section, dict) or set(section) - {"work_folder", "bar_key", "eyes", "pill", "glass"}:
+        raise ConfigError(f"{path}: tasks takes only work_folder, bar_key, eyes, pill and glass")
     folder = section.get("work_folder")
     if folder is None:
         return None

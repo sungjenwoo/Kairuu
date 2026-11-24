@@ -102,6 +102,30 @@ def test_it_is_borderless_always_on_top_at_the_bottom_centre_where_the_pill_is_a
     assert bar.reply_line.winfo_ismapped() and abs(root.winfo_y() + root.winfo_height() - (bottom - FROM_BOTTOM)) <= 1  # grew upwards
 
 
+def test_with_the_pill_switched_off_saying_kairu_and_a_problem_open_the_bar(write_config):
+    """tasks.pill: false (BAR.md "The pill"): no pill window, so the bar shows the talk and a problem itself, as before."""
+    import yaml
+    from kairu import config as kairu_config
+    path = write_config()
+    settings = yaml.safe_load(path.read_text())
+    settings["tasks"] = {"pill": False, "glass": "clear"}
+    path.write_text(yaml.safe_dump(settings))
+    made = make_bar(kairu_config.load(path), core=StandInCore())
+    try:
+        assert not made.pill.works and made.pill.raises == 0
+        made.say("Done.")  # a finished reply while hidden: it waits in the bar's line; the bar does not pop up
+        assert not made.visible
+        made.say("The mic can't be used: Guardian refused voice.listen.")
+        made.root.update()
+        assert made.visible and made.reply_line.cget("text").startswith("The mic can't be used")
+        made.hide()
+        made._show_quietly()
+        made.root.update()
+        assert made.visible and made.root.state() == "normal"
+    finally:
+        made.close()
+
+
 def test_saying_kairu_does_not_pop_the_bar_up_and_a_problem_shows_on_the_pill(bar):
     noted = []
     bar.pill.note = noted.append

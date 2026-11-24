@@ -89,6 +89,9 @@ Kairu Live in the bar (LiveKit hears, Groq thinks, ElevenLabs speaks; the bar, t
   The Ember Glow pill (kairu/bar/pill.py, BAR.md "The pill") only shows what the bar knows: its windows let clicks through, never
   take the keyboard and have no box or button; it reaches no client, core or Guardian; an order is never shown as typed (only an
   app it opens), and only a finished task gets the tick and "Done". Windows only, ctypes; if Windows refuses, there is no pill.
+  Frosted glass (kairu/bar/glass.py, tasks.glass) is Windows' own blur under the pill's glass: it never reads or pictures the
+  screen, its strip windows let clicks through like the pill's, and if Windows refuses, the glass is clear. tasks.pill: false makes
+  no pill window at all.
 - The voice (kairu/voice/, kairu/bar/voice.py) holds no authority: every spoken order goes to the task core and Guardian like a
   typed one, and voice can never approve (High needs "yes" and the PIN typed in the bar's card; a spoken yes or PIN is never an
   order; the one exception, ADR-054: Kairu Live's words, only "yes"/"no" to "Is this correct?" or "go on"/"stop" to "Your

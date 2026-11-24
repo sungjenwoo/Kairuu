@@ -24,6 +24,9 @@ does, even while a task is running: the step that runs halts, and the rest of th
 
 The Ember Glow pill (kairu/bar/pill.py, the owner's design of 15 Nov 2026) shows what Kairu is doing at the bottom centre
 of the screen: blue while it listens, warm red while it works, "Done" when the order has ended. It only shows.
+tasks.pill: false switches it off; then saying "Kairu", or a problem said while the bar is hidden, opens the bar (as
+before the pill). tasks.glass: frosted (the default) gives the pill frosted glass (kairu/bar/glass.py); the bar itself
+stays plain dark glass.
 """
 
 import argparse
@@ -112,7 +115,7 @@ class Bar:
         self.reply_line = tk.Label(inner, text="", bg=BACKGROUND, fg=QUIET, font=small, anchor="w", justify="left",
                                    wraplength=WIDTH - 2 * INSET_X)  # shown above the line you type in, when it has words
         from kairu.bar.pill import Pill
-        self.pill = Pill(root.after, root.after_cancel)
+        self.pill = Pill(root.after, root.after_cancel, on=cfg.bar_pill, frosted=cfg.bar_glass == "frosted")
         self._pill_raises = 0
         self.card = self._build_card(font, small)
         self._answer = None
@@ -188,7 +191,10 @@ class Bar:
 
     def _show_quietly(self) -> None:
         """When you say "Kairu" or press the listen key: the Ember Glow pill shows the talk, so the bar stays hidden (the
-        owner's GO of 15 Nov 2026: no bar popping up). A problem the voice reports reaches the pill through say()."""
+        owner's GO of 15 Nov 2026: no bar popping up). A problem the voice reports reaches the pill through say().
+        With the pill switched off (tasks.pill: false) nothing else would show the talk, so the bar opens, as before."""
+        if not self.cfg.bar_pill and not self.visible:
+            self.show()
 
     def toggle(self) -> None:
         self.hide() if self.visible else self.show()
@@ -230,7 +236,15 @@ class Bar:
         elif not text and self.reply_line.winfo_manager():
             self.reply_line.pack_forget()
         if text and not self.visible:
-            self.pill.note(text)
+            if self.cfg.bar_pill:
+                self.pill.note(text)
+            else:  # no pill to show a problem on: the bar opens with it (a finished reply waits in its line)
+                from kairu.bar.pill import done_text
+                if not done_text(text)[1]:
+                    self.show()
+                    self.reply_line.configure(text=text)
+                    if not self.reply_line.winfo_manager():
+                        self.reply_line.pack(fill="x", pady=(0, 6))
         self._fit()
 
     def _say_from_worker(self, text: str) -> None:

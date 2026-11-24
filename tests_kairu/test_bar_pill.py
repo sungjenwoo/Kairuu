@@ -34,6 +34,21 @@ class Layer:
         self.closed = True
 
 
+class Frost(Layer):
+    """The frosted glass, pretended: Windows blurs behind it, so it has no picture, only a place, a size and a strength."""
+
+    fill = pill.FROSTED_FILL[3]
+
+    def __init__(self, bands):
+        super().__init__(0, 0)
+        self.fail, self.bands = False, bands
+
+    def update(self, x, y, width, height, alpha):
+        if self.fail:
+            raise OSError("Windows did not shape the frosted glass")
+        self.at = (x, y, width, height, alpha)
+
+
 class Screen:
     """Windows' part, pretended: a 1920 by 1032 screen above the taskbar, letters 8 pixels wide."""
 
@@ -50,6 +65,18 @@ class Screen:
     def text(self, text):
         self.texts.append(text)
         return 8 * len(text), 20, [bytes([255]) * 8 * len(text)] * 20
+
+
+class FrostedScreen(Screen):
+    """A screen where Windows can blur behind a window (Windows 10 and 11)."""
+
+    def __init__(self):
+        super().__init__()
+        self.frosts, self.raised = [], []
+
+    def frost(self, bands):
+        self.frosts.append(Frost(bands))
+        return self.frosts[-1]
 
 
 class Clock:
@@ -359,6 +386,154 @@ def test_the_pill_only_shows_read_from_the_code():
                                                                     "step"}  # ADR-054: "Step 3", never the step's words
 
 
+# --- frosted glass and the on/off switch (tasks.glass, tasks.pill) --------------------------------------------------------
+
+@pytest.fixture
+def frosted():
+    clock, screen = Clock(), FrostedScreen()
+    return pill.Pill(lambda ms, call: 1, lambda job: None, screen, clock), screen, clock
+
+
+def test_frosted_glass_sits_exactly_under_the_glass_and_fades_and_hides_with_it(frosted):
+    the_pill, screen, clock = frosted
+    the_pill.show("listen", True)
+    run(the_pill, clock, 1.0)
+    (frost,) = screen.frosts
+    glass = screen.layers[-1]
+    x, y, width, height, alpha = frost.at
+    pill_left = glass.at[0] + (pill.STRIDE - the_pill._width - 2 * pill.MARGIN) // 2 + pill.MARGIN
+    assert (x, y, width, height) == (pill_left, 1032 - pill.FROM_BOTTOM - pill.BAR_H, the_pill._width, pill.BAR_H)
+    assert alpha == glass.at[4] == 255 and frost.shown and frost.bands == pill.frost_bands()
+    the_pill.cover(True)  # the typing bar is open where the pill is: no frosted glass under it either
+    run(the_pill, clock, 0.1)
+    assert frost.at[4] == 0 and glass.at[4] == 0
+    the_pill.cover(False)
+    the_pill.heard("open the downloads folder and show me the newest file")  # it grows: the frost grows with it
+    run(the_pill, clock, pill.RESIZE_SECONDS + 0.1)
+    assert frost.at[2] == the_pill._width and frost.at[0] == glass.at[0] + (pill.STRIDE - the_pill._width - 2 * pill.MARGIN) // 2 + pill.MARGIN
+    the_pill.show(None)
+    run(the_pill, clock, 2)
+    assert not frost.shown
+    the_pill.close()
+    assert frost.closed
+
+
+@pytest.mark.parametrize("scale", [1.0, 1.25, 1.5, 2.0])
+def test_the_frost_strips_cover_the_pill_inside_its_edge_and_never_poke_out(scale):
+    """Windows' blur is a rectangle, so the frost is strips: each inside the pill's round ends, and stopping at most
+    FROST_STEP short of them."""
+    pill.set_scale(scale)
+    bands, radius = pill.frost_bands(), pill.BAR_H / 2
+    assert 6 <= len(bands) <= 16  # a handful of windows, not one a row
+    rows = [row for top, height, _ in bands for row in range(top, top + height)]
+    assert rows == list(range(rows[0], rows[-1] + 1)) and rows[0] <= 3 * scale and pill.BAR_H - 1 - rows[-1] <= 3 * scale
+    for top, height, inset in bands:
+        for row in range(top, top + height):
+            far = max(abs(row - radius), abs(row + 1 - radius))
+            edge = radius - (radius ** 2 - far ** 2) ** 0.5  # how far in the pill's edge is on this row
+            inner = radius - max(1, round(scale))
+            within = radius - (inner ** 2 - far ** 2) ** 0.5  # ... and a pixel inside it, where the strips follow
+            assert inset >= within > edge  # never outside the glass
+            assert inset - within <= max(2, round(pill.FROST_STEP * scale)) + 1  # never far inside it
+
+
+def test_frosted_glass_is_raised_over_the_light_and_under_the_embers_and_the_glass(frosted):
+    the_pill, screen, clock = frosted
+    the_pill.show("work", True)
+    the_pill.order("open chrome")
+    run(the_pill, clock, 0.2)
+    assert list(the_pill._layers) == ["blue", "red", "frost", "ember0", "ember1", "ember2", "pill"]  # raised in this order
+
+
+def test_over_frosted_glass_the_glass_is_drawn_thinner_and_its_words_stay_white(frosted, made):
+    the_pill, screen, clock = frosted
+    the_pill.show("listen", True)
+    run(the_pill, clock, 0.3)
+    glass = screen.layers[-1]
+    middle = (pill.MARGIN + pill.BAR_H // 2 - 14) * pill.STRIDE * 4 + (pill.STRIDE // 2) * 4
+    assert glass.pixels[middle + 3] == round(255 * pill.FROSTED_FILL[3])  # thinner: the blur under it does the rest
+    clear, clear_screen, clear_clock = made
+    clear.show("listen", True)
+    run(clear, clear_clock, 0.3)
+    assert clear_screen.layers[-1].pixels[middle + 3] == round(255 * pill.FILL[3]) and clear._layers.keys().isdisjoint({"frost"})
+    width, pixels = pill.pill_pixels("done", (16, 20, [bytes([255]) * 16] * 20), fill=pill.FROSTED_FILL[3])
+    assert all(max(pixels[i:i + 3]) <= pixels[i + 3] for i in range(0, len(pixels), 4))  # still premultiplied
+    assert max(pixels) == 255  # white letters
+
+
+def test_if_windows_refuses_the_blur_the_glass_is_clear_and_the_pill_carries_on(frosted, capsys):
+    the_pill, screen, clock = frosted
+
+    def refuse(bands):
+        raise OSError("Windows refused the blur")
+    screen.frost = refuse
+    the_pill.show("listen", True)
+    run(the_pill, clock, 0.3)
+    assert the_pill.works and the_pill.state == "listening" and "frost" not in the_pill._layers
+    assert the_pill._fill == pill.FILL[3]
+    assert "clear glass (OSError: Windows refused the blur)" in capsys.readouterr().err
+
+
+def test_if_windows_stops_drawing_the_blur_the_glass_turns_clear_and_solid_again(frosted, capsys):
+    the_pill, screen, clock = frosted
+    the_pill.show("listen", True)
+    run(the_pill, clock, 0.3)
+    (frost,) = screen.frosts
+    frost.fail = True
+    run(the_pill, clock, 0.3)
+    glass = screen.layers[-1]
+    middle = (pill.MARGIN + pill.BAR_H // 2 - 14) * pill.STRIDE * 4 + (pill.STRIDE // 2) * 4
+    assert the_pill.works and frost.closed and "frost" not in the_pill._layers and "clear glass" in capsys.readouterr().err
+    assert glass.pixels[middle + 3] == round(255 * pill.FILL[3]) and glass.at[4] == 255
+
+
+def test_clear_glass_asks_for_no_blur(frosted):
+    _, screen, clock = frosted
+    the_pill = pill.Pill(lambda ms, call: 1, lambda job: None, screen, clock, frosted=False)
+    the_pill.show("listen", True)
+    run(the_pill, clock, 0.3)
+    assert screen.frosts == [] and the_pill._fill == pill.FILL[3] and len(screen.layers) == 6
+
+
+def test_the_pill_switched_off_makes_no_window_and_every_call_does_nothing(monkeypatch):
+    monkeypatch.setattr(pill, "_windows_screen", lambda: pytest.fail("no screen is asked for with the pill off"))
+    screen = FrostedScreen()
+    the_pill = pill.Pill(lambda ms, call: pytest.fail("no timer"), lambda job: None, screen, on=False)
+    assert not the_pill.works and not the_pill.on
+    the_pill = pill.Pill(lambda ms, call: pytest.fail("no timer"), lambda job: None, on=False)
+    the_pill.show("listen", True)
+    the_pill.order("open chrome")
+    the_pill.step(2)
+    the_pill.done("Chrome is open.")
+    the_pill.note("The mic can't be used.")
+    the_pill.heard("hello", True)
+    the_pill.cover(True)
+    the_pill.close()
+    assert not the_pill.works and screen.layers == [] and screen.frosts == [] and the_pill.raises == 0
+
+
+def test_which_windows_gets_which_blur():
+    from kairu.bar import glass
+    assert glass.kind_for(26100) == glass.kind_for(22000) == glass.kind_for(19045) == glass.BLUR  # Windows 11 and 10
+    assert glass.kind_for(0) is None  # not Windows
+    assert set(pill.FROSTED_FILL) == {glass.BLUR} and glass.GLASSES == ("frosted", "clear")
+    assert pill.FILL[3] - 0.1 < pill.FROSTED_FILL[glass.BLUR] < pill.FILL[3]  # only a little thinner: still readable on white
+    if sys.platform != "win32":
+        assert glass.build() == 0
+
+
+def test_frosted_glass_only_changes_the_look_read_from_the_code():
+    """Windows draws the blur: nothing takes a picture of the screen or reads what is under the glass, and the frosted
+    glass window lets clicks through and never takes the keyboard, like the pill's other windows."""
+    glass_source = (ROOT / "kairu" / "bar" / "glass.py").read_text(encoding="utf-8")
+    for source in (glass_source, SOURCE):
+        assert not re.search(r"\b(?:BitBlt|PrintWindow|GetDC|GetPixel|ImageGrab|mss|CopyFromScreen|screen\.look)\b", source)
+    assert not re.search(r"\b(?:client|core|guardian|Guardian|channel|store|Entry|Button|bind|focus|SetForegroundWindow)\b",
+                         glass_source.split('"""', 2)[2])
+    assert pill._Strip.STYLE == pill._Layer.STYLE  # LAYERED, TRANSPARENT, TOPMOST, TOOLWINDOW, NOACTIVATE
+    assert "DefWindowProcW" in SOURCE and "WINFUNCTYPE" not in SOURCE  # Windows' own window code: no Python runs for it
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows draws it")
 def test_where_it_cannot_be_drawn_there_is_no_pill_and_every_call_does_nothing():
     the_pill = pill.Pill(lambda ms, call: 1, lambda job: None)
@@ -387,6 +562,26 @@ def test_windows_draws_the_words(windows):
     assert 100 < width < 260 and 14 < height <= windows.TEXT_H and len(rows) == height
     assert all(len(row) == width for row in rows) and max(max(row) for row in rows) > 200  # white letters
     assert windows.text("Done")[0] < width
+
+
+def test_windows_makes_the_frosted_glass_or_says_why_not(windows, capsys):
+    from kairu.bar import glass
+    clock = Clock()
+    the_pill = pill.Pill(lambda ms, call: 1, lambda job: None, windows, clock)
+    try:
+        the_pill.show("listen", True)
+        run(the_pill, clock, 0.6)
+        err = capsys.readouterr().err
+        assert the_pill.works and the_pill.state == "listening", err
+        if glass.kind_for(glass.build()) is not None:
+            assert "frost" in the_pill._layers, err  # Windows 10 and 11 can blur behind a window
+            frost = the_pill._layers["frost"]
+            assert frost.shown and len(frost.strips) == len(pill.frost_bands())
+            top, height, inset = frost.bands[len(frost.bands) // 2]
+            assert frost.strips[len(frost.strips) // 2]._at[2:] == (the_pill._width - 2 * inset, height)
+            assert the_pill._fill == pill.FROSTED_FILL[frost.kind]
+    finally:
+        the_pill.close()
 
 
 def test_windows_shows_every_state_and_lets_the_windows_go(windows, capsys):
