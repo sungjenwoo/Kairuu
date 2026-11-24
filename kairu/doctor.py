@@ -16,9 +16,24 @@ LOW_FREE_PERCENT = 15
 MB = 1024 * 1024
 
 
-def kairu_processes() -> list[tuple[int, str, float]]:
-    """(pid, name, MB in use) for each of Kairu's programs."""
-    return _windows() if sys.platform == "win32" else _linux()
+def kairu_processes(also: tuple[int, ...] = ()) -> list[tuple[int, str, float]]:
+    """(pid, name, MB in use) for each of Kairu's programs. `also`: process numbers known to be Kairu's (Guardian's own, from
+    its status), counted with everything they started."""
+    return _windows(also) if sys.platform == "win32" else _linux()
+
+
+def runs_kairu(command: str) -> bool:
+    """A Python program's command line that runs Kairu: `-m kairu ...`, or a script or folder inside Kairu's folder. Laptop,
+    24 Nov 2026: Guardian and the bar started with `py -3.12 -m kairu ...` run on the Python installed for everyone, outside
+    Kairu's folder, so doctor counted "0 MB in 0 programs" while Guardian ran."""
+    words = command.replace('"', " ").split()
+    if any(word == "-m" and nxt.split(".")[0].lower() == "kairu" for word, nxt in zip(words, words[1:])):
+        return True
+    folder = str(KAIRU_FOLDER).lower()
+    return any(word.lower().startswith(folder) for word in words)
+
+
+PYTHONS = ("python", "pythonw", "py", "pyw")
 
 
 def _ours(path: str) -> bool:
@@ -46,10 +61,11 @@ def _linux() -> list[tuple[int, str, float]]:
     return found
 
 
-def _windows() -> list[tuple[int, str, float]]:
+def _windows(also: tuple[int, ...] = ()) -> list[tuple[int, str, float]]:
     """Kairu's programs on Windows: those started from Kairu's folder, and every program they started (a venv's pythonw.exe
     is a small launcher that starts the real Python from where Python is installed; Piper, Kokoro and each action are its
-    children too)."""
+    children too). Also a Python program whose command line runs Kairu (runs_kairu), and `also`. Never this doctor itself or
+    the py launcher that started it."""
     from ctypes import wintypes
     psapi, kernel32 = ctypes.WinDLL("psapi"), ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
@@ -105,14 +121,44 @@ def _windows() -> list[tuple[int, str, float]]:
         finally:
             kernel32.CloseHandle(handle)
 
-    ours = {pid for pid in parents if pid and pid != os.getpid() and _ours(image(pid))}
+    def command_line(pid: int) -> str:
+        """Another program's command line (NtQueryInformationProcess, ProcessCommandLineInformation, Windows 8.1 and later),
+        or "" if it can't be read. Only read, never kept or shown."""
+        handle = kernel32.OpenProcess(0x1000, False, pid)
+        if not handle:
+            return ""
+        try:
+            ntdll = ctypes.WinDLL("ntdll")
+            ntdll.NtQueryInformationProcess.restype = ctypes.c_long
+            size, buffer = wintypes.ULONG(0), ctypes.create_string_buffer(8192)
+            if ntdll.NtQueryInformationProcess(handle, 60, buffer, len(buffer), ctypes.byref(size)) != 0:
+                return ""
+
+            class Text(ctypes.Structure):
+                _fields_ = [("Length", wintypes.USHORT), ("MaximumLength", wintypes.USHORT), ("Buffer", ctypes.c_void_p)]
+            text = Text.from_buffer(buffer)
+            return ctypes.wstring_at(text.Buffer, text.Length // 2) if text.Buffer and text.Length else ""
+        except (OSError, ValueError):
+            return ""
+        finally:
+            kernel32.CloseHandle(handle)
+
+    mine, up = {os.getpid()}, parents.get(os.getpid(), 0)
+    while up and up not in mine and Path(names.get(up, "")).stem.lower() in ("py", "pyw"):  # the py launcher that started
+        mine.add(up)  # this doctor; never Guardian, even when doctor runs from one of its actions
+        up = parents.get(up, 0)
+
+    def kairu_python(pid: int) -> bool:
+        return Path(names.get(pid, "")).stem.lower() in PYTHONS and runs_kairu(command_line(pid))
+
+    ours = {pid for pid in parents if pid and pid not in mine and (pid in also or _ours(image(pid)) or kairu_python(pid))}
     begun = {pid: started(pid) for pid in ours}
     grown = True
     while grown:  # and every program they started, and theirs. Windows reuses numbers: a program whose parent number is one
         # of ours but which started before it had another parent long gone, so it is never counted (laptop, 16 Nov 2026)
         found = {}
         for pid, parent in parents.items():
-            if parent in ours and pid not in ours and pid != os.getpid():
+            if parent in ours and pid not in ours and pid not in mine:
                 when = started(pid)
                 if when and begun.get(parent) and when >= begun[parent]:
                     found[pid] = when
@@ -167,7 +213,7 @@ def report(cfg, status=None) -> list[str]:
     else:
         mode = "Safe Mode" if status.get("mode") == "safe" else "normal"
         lines.append(f"Guardian: running, {mode}.")
-    processes = kairu_processes()
+    processes = kairu_processes(tuple(pid for pid in (status.get("pid"),) if isinstance(pid, int) and pid > 0))
     total = sum(mb for _, _, mb in processes)
     for pid, name, mb in sorted(processes, key=lambda item: -item[2]):
         lines.append(f"  {name:<28} pid {pid:<7} {mb:7.0f} MB")

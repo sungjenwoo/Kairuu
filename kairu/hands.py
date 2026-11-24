@@ -30,6 +30,7 @@ from kairu.tasks.pc import PcProblem, Window, _program_of, _user32
 
 TYPE_GAP = 0.035  # seconds between two letters, each its own SendInput (pc.Windows.type_text). 0.012 was too fast for
 # Windows 11's Notepad with spell check and several tabs: "a short to-do list" came out as "a tttttt eeee" (16 Nov 2026)
+NEW_LINE_GAP = 0.15  # seconds after Enter, before the next letter (laptop test, 23 Nov 2026: see SHIFT_HOLD)
 UIA_SECONDS = 15
 OCR_SECONDS = 25
 MOST_PIXELS = 40_000_000  # a picture larger than this (about 6300 x 6300) is not taken
@@ -81,6 +82,79 @@ def _scan(vk: int) -> int:
     except (AttributeError, OSError):
         return 0
 
+
+
+def layout_key(unit: int, to: int) -> tuple[int, bool] | None:
+    """The real key (virtual key, with Shift or not) that types this one letter on window `to`'s keyboard layout, or None:
+    then the letter is typed as itself (KEYEVENTF_UNICODE, a "packet").
+
+    Why: Windows keeps only the LAST packet letter for a program. When Windows 11's Notepad (spell check, several tabs) is a
+    little behind, every packet it hadn't read yet comes out as the newest one: "1. Qubani" came out as "QQQQubani", and
+    "milk is white" as "milk    eeeee" (laptop tests, 16 and 17 Nov 2026). A real key press carries its own key in each
+    message, so a busy app still reads every letter in order, as when you type. Only a letter that this layout makes with no
+    key or with Shift alone, and that Windows confirms (ToUnicodeEx, Caps Lock as it is now, nothing changed) makes exactly
+    this letter; AltGr letters, dead keys, Tab and the like stay packets. None anywhere but Windows, or when `to` is no
+    window."""
+    if unit < 0x20 or unit == 0x7F or 0xD800 <= unit <= 0xDFFF:
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+    except (AttributeError, OSError):
+        return None
+    user32.IsWindow.argtypes = (wintypes.HWND,)
+    user32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+    user32.GetKeyboardLayout.argtypes, user32.GetKeyboardLayout.restype = (wintypes.DWORD,), ctypes.c_void_p
+    user32.VkKeyScanExW.argtypes, user32.VkKeyScanExW.restype = (wintypes.WCHAR, ctypes.c_void_p), ctypes.c_short
+    user32.MapVirtualKeyExW.argtypes = (wintypes.UINT, wintypes.UINT, ctypes.c_void_p)
+    user32.ToUnicodeEx.argtypes = (wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_ubyte), wintypes.LPWSTR,
+                                   ctypes.c_int, wintypes.UINT, ctypes.c_void_p)
+    if not to or not user32.IsWindow(to):
+        return None
+    layout = user32.GetKeyboardLayout(user32.GetWindowThreadProcessId(to, None))
+    found = user32.VkKeyScanExW(chr(unit), layout)
+    if found == -1:
+        return None
+    vk, modifiers = found & 0xFF, (found >> 8) & 0xFF
+    if modifiers & ~0x01:  # Ctrl, Alt (AltGr) or more: a packet, so no shortcut can ever be pressed
+        return None
+    caps = bool(user32.GetKeyState(0x14) & 1)
+    scan = user32.MapVirtualKeyExW(vk, 0, layout)
+    for shift in (bool(modifiers & 0x01), not modifiers & 0x01):  # Caps Lock may turn Shift around for letters
+        state = (ctypes.c_ubyte * 256)()
+        if shift:
+            state[0x10] = state[0xA0] = 0x80
+        if caps:
+            state[0x14] = 0x01
+        out = ctypes.create_unicode_buffer(8)
+        if user32.ToUnicodeEx(vk, scan, state, out, 8, 0x4, layout) == 1 and out.value == chr(unit):
+            return vk, shift
+    return None
+
+
+SHIFT_HOLD = 0.06  # seconds Shift is held before and after a capital's key. Sent as one batch, Windows 11's Notepad, still busy
+# with the Enter before it, read the letter after Shift was already up: "Bread" on a new line came out as "bread" (laptop
+# test, 23 Nov 2026), as it read paste_text's V after Ctrl was up
+
+
+def press_letter(vk: int, shift: bool, to: int) -> None:
+    """One letter as its real key (pc.Windows.type_text, after layout_key). A capital: Shift down, a moment, the key, a
+    moment, Shift up; Shift is always let go, whatever happens. Every key goes through the one sender above and its checks."""
+    events = [key(vk, False, scan=_scan(vk)), key(vk, True, scan=_scan(vk))]
+    if not shift:
+        send(events, to)
+        return
+    try:
+        events = [key(VK["shift"], False, scan=_scan(VK["shift"]))]
+        send(events, to)
+        time.sleep(SHIFT_HOLD)
+        events = [key(vk, False, scan=_scan(vk)), key(vk, True, scan=_scan(vk))]
+        send(events, to)
+        time.sleep(SHIFT_HOLD)
+    finally:
+        events = [key(VK["shift"], True, scan=_scan(VK["shift"]))]
+        send(events, to, letting_go=True)
 
 
 KAIRU_PROGRAMS = ("python", "pythonw", "py", "pyw", "kairu")  # the bar and the workspace's server are Python programs

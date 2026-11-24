@@ -658,7 +658,8 @@ class Windows:
 
     def type_text(self, window: Window, text: str) -> None:
         """Type, a few letters at a time, only while this window's program is in front: if another window comes to the front,
-        typing stops there."""
+        typing stops there. Each letter goes as its real key when the keyboard layout has one (hands.layout_key), else as
+        itself."""
         from kairu import hands
         hands.keys_released()
         if len(text) >= hands.PASTE_FROM:
@@ -681,6 +682,12 @@ class Windows:
                 if letters[at] == 13 and at + 1 < len(letters) and letters[at + 1] == 10:
                     at += 1
                 hands.send([hands.key(0x0D, False), hands.key(0x0D, True)], window.handle)
+                at += 1
+                time.sleep(hands.NEW_LINE_GAP)  # a new line keeps a busy app longer than a letter
+                continue
+            real = hands.layout_key(letters[at], window.handle) if size == 1 else None
+            if real:  # the letter's own key (Shift held around a capital): a busy Notepad can't mix it up (hands.layout_key)
+                hands.press_letter(real[0], real[1], window.handle)
                 at += 1
                 time.sleep(hands.TYPE_GAP)
                 continue

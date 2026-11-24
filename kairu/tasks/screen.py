@@ -256,6 +256,23 @@ def text_problem(text: str, lines: bool = False) -> str:
     return ""
 
 
+WRITTEN_BREAK = re.compile(r"\\r\\n|\\n")
+PATH_WORD = re.compile(r"(?<![\w\\])(?:[A-Za-z]:\\|\\\\|\.{1,2}\\|%[A-Za-z_]+%\\)\S*")
+
+
+def written_breaks(text: str) -> str:
+    """A line break written out as a backslash and n ("milk\\nbread", how an AI's plan or a Clone's order often carries
+    one) becomes a real line break. A path keeps its backslashes ("C:\\notes" stays). Laptop test, 17 Nov 2026: a Clone's
+    note came out in Notepad with "\\n" in it instead of new lines. _type uses this only in a NEW_LINE_APPS app."""
+    if "\\n" not in (text or ""):
+        return text
+    out, last = [], 0
+    for path in PATH_WORD.finditer(text):
+        out += [WRITTEN_BREAK.sub("\n", text[last:path.start()]), path.group()]
+        last = path.end()
+    return "".join(out) + WRITTEN_BREAK.sub("\n", text[last:])
+
+
 def text_is_personal(text: str) -> bool:
     """Personal words (an email, a phone number, a name ...) ask first. The lines are checked as one: the privacy filter's
     "several lines (they may be pasted)" is about text leaving this PC, and typed words stay in the app (laptop test, 23 Nov
@@ -466,6 +483,8 @@ def _type(system, app: str, text: str, field: str, enter: str, confirmed: bool, 
         raise Refusal("I type where the cursor is, or into a search or address bar.")
     pressing = (enter or "no").strip().lower() in ("yes", "true", "1", "enter")
     text = (text or "").replace("\r\n", "\n")
+    if not field and program_of(app) in NEW_LINE_APPS:
+        text = written_breaks(text)
     several = "\n" in text.strip("\n")
     text = text.strip("\n") if several else text
     problem = text_problem(text, lines=several)

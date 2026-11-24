@@ -195,6 +195,15 @@ words (a password, PIN, OTP, key, card or ID number); and any address but http o
   forbids them there). Only kairu/tasks/pc.py imports it. Every send names its window, and is refused right before Windows
   gets it unless that window's program is in front and is not Kairu's own. Typing goes a few letters at a time and stops the
   moment another window comes to the front. Kairu waits until you have let go of Ctrl, Alt, Shift and the Windows key.
+- How the letters go (laptop tests, 17 and 23 Nov 2026). Each letter goes as its own key on your keyboard layout, Shift
+  held a moment around a capital (`hands.layout_key`, `hands.press_letter`), like your own typing. Before, every letter
+  went as a Unicode "packet", and Windows keeps only the newest packet letter for a program, so a busy Windows 11 Notepad
+  typed "1. Qubani" as "QQQQubani". A letter with no plain key on your layout (an emoji, an AltGr or dead-key letter) still
+  goes as a packet. Words of 20 letters or more are pasted in one piece, as before. In Notepad, WordPad, Word, OneNote and
+  Sticky Notes a line break written out as a backslash and n (`milk\nbread`, as an AI plan or a Clone's order may carry
+  it) becomes a real new line; a path keeps its backslashes, and anywhere else nothing changes.
+  Laptop check, 24 Nov 2026 (`tools\typing_check.py`, hands off): 26 short lines typed into Notepad, the old way 11 wrong
+  ("Bread" as "rread", "Dosa" as "sssa"), the new way none.
 - Windows are found by their program's name, never their title. A title is only ever used to refuse (a bank page).
 - Controls are found with Windows' own UI Automation, through a fixed PowerShell script; the window and the name you said
   go in as environment variables, never into the script. A click uses the control's own Invoke; the real mouse is the last
@@ -301,8 +310,11 @@ Restart Guardian and the bar first (`kairu guardian quit`, `kairu guardian run`,
 8. Open an app not on the safe list (WhatsApp, Slack ...). `type hi in WhatsApp`: the card. Then `mark WhatsApp safe`: the card,
    with your PIN. `type hi in WhatsApp`: no card now. `press enter in WhatsApp`: the card still asks. `unmark WhatsApp`.
 9. `mark VS Code safe` (with VS Code open): refused. `which apps are safe`: the list.
-10. The picture: open an app whose buttons UI Automation doesn't show (an old game launcher, or a Java app), and
-    `read <its name>`: words "read from a picture of the window". If your Windows has no OCR language, Kairu says so.
+10. The picture: open an app whose buttons UI Automation doesn't show (an old game launcher, or a Java app: `tools\ocr_window.bat`
+    opens one), and `what does <its program> say` ("what does javaw say"; `read <name>` works only for app names Kairu knows,
+    so "read the news" stays a question): words "Read from a picture of the window". If your Windows has no OCR language,
+    Kairu says so; a minimised window is "nothing to see". Passed on the laptop, 24 Nov 2026: every word of the test window,
+    also with Notepad on top of it.
 
 Then `kairu audit show -n 40`: `screen.read_text`, `screen.numbers`, `hands.mark_safe` (with WhatsApp's name: not private),
 `hands.unmark_safe`, and none of your words.
@@ -362,6 +374,10 @@ together), the PC's free memory, and whether a cut-off plan is waiting.
    "Your last plan was cut off after 1 of 3 steps …"; "go on with the plan" → only the rest is shown; "yes" → done.
 4. Same, then "forget the plan" → "go on with the plan" says there's no plan waiting.
 5. `kairu doctor` → Guardian running, each Kairu program's MB, the PC's free memory.
+   Passed on the laptop, 24 Nov 2026: the plan in step 3 ("turn the volume down to 20, wait ten seconds, then set it to 50
+   and open notepad") stopped in the wait ("Volume 20. task.wait was stopped. So I did not do the other 2"); doctor then said
+   Safe Mode and "A cut-off plan is waiting". Doctor now also counts Guardian and the bar started with `py -3.12 -m kairu`
+   (it said "0 MB in 0 programs" before).
 
 ## The Part 1 gate test (PC7: every row again, about 40 minutes)
 

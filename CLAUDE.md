@@ -176,6 +176,9 @@ Kairu Live in the bar (LiveKit hears, Groq thinks, ElevenLabs speaks; the bar, t
   Words of PASTE_FROM letters or more are pasted (kairu/hands.py paste_text: Ctrl+V through send() and its checks, only when
   the clipboard holds nothing or plain text, which is put back right after; a picture or copied files are never touched, and
   then the words are typed). The words pass the same checks first (never a secret).
+  A letter goes as its real key when the target window's layout has one with no modifier or Shift alone (hands.layout_key,
+  checked with ToUnicodeEx; Shift is held SHIFT_HOLD around it and always let go); anything else stays a KEYEVENTF_UNICODE
+  packet. A written-out `\n` becomes a line break only in NEW_LINE_APPS with no field (screen.written_breaks).
 - Clones (kairu/team/, TEAM.md, ADR-043 proposed): towards a Clone, Main Kairu is a paired device like the phone, so every
   order is a D4 mission (task.order) that the Clone's own Guardian decides; High waits for "yes" and the PIN typed on that
   laptop, and Main Kairu never sends or holds an approval for a Clone. A Clone's reports are data: kept in data/team.db for the
@@ -202,7 +205,7 @@ Kairu Live in the bar (LiveKit hears, Groq thinks, ElevenLabs speaks; the bar, t
   High step); terminal.run in a plan keeps the command's own tier. data/plan-journal.json (kairu/tasks/journal.py) only records
   a plan's steps and how many are done, on this PC only; "go on with the plan" runs the rest only as a new plan, shown and
   decided again; a journal step that is not a skill plans may use is forgotten, never run. `kairu doctor` is an owner command,
-  read only.
+  read only: it reads other programs' command lines only to find Kairu's own (doctor.runs_kairu), never keeps or shows them.
 - The Builder (kairu/build/, BUILDER.md, ADR-050 proposed) holds no authority: the AI only writes drafts (build.draft,
   forge.draft, paths.draft, Low), kept in data/builder.db; every step that changes anything is a Guardian action decided by
   its own tier, made, tried or kept only with the sha256 of exactly what you were shown. build.write (Medium) makes a NEW
