@@ -799,7 +799,26 @@ Kairu Live reads only these lines of its `.env`: `DEEPGRAM_API_KEY`, `GROQ_API_K
 `GEMINI_API_KEY`), `ELEVEN_API_KEY`, `GROQ_MODEL`, `GROQ_FALLBACK_MODEL`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`,
 `ELEVEN_VOICE_ID`, `ELEVEN_FALLBACK_VOICE_ID`, `ELEVEN_MODEL`, `DEEPGRAM_VOICE` and `MASTER_NAME`. Deepgram is needed, and
 Groq or Gemini (Groq first); without ElevenLabs, Deepgram's Aura voice speaks. If
-ElevenLabs refuses Sia on the free plan, Kairu uses Sarah and says so once, as Kairu Live did.
+ElevenLabs refuses Ashley on the free plan, Kairu uses Jessica (then Sarah) and says so once in the bar.
+
+### Ashley's voice and LiveKit-style talk (24 Nov 2026)
+
+The owner: "use LiveKit (the way it responds, researches and is funny) as inspiration, and ElevenLabs' Ashley for the
+voice; from now on I'll use Kairu every day."
+
+- **Voice:** ElevenLabs "Ashley" (`bxiObU1YDrf7lrFAyV99`, young and energetic), a little livelier than ElevenLabs'
+  default (stability 0.38, similarity 0.80, style 0.35, speed 1.05, speaker boost). An `.env` that names no voice, or
+  still names Sia, gets Ashley; any other `ELEVEN_VOICE_ID` is kept. Ashley is a **Voice Library voice: ElevenLabs lets
+  the API use her only on a paid plan** (Starter or above). On the free plan ElevenLabs answers 402
+  `paid_plan_required` (seen for Sia in the 18 Nov log), so Kairu speaks as Jessica (a built-in voice, young and
+  playful), then Sarah, and the bar says why once. Deepgram Aura is still the backup if ElevenLabs fails mid-talk.
+- **Hello:** one of three for the time of day (morning 5-12, day 12-17, evening 17-22, night 22-5), with your name.
+- **How it talks:** quick, warm and lightly funny, at most one joke a turn and none when it's serious; contractions and
+  quick reactions; never "Great question"; honest when it doesn't know.
+- **How it researches:** anything that might have changed is looked up first, never answered from memory; the answer in
+  one or two sentences with the key fact, at most one fun detail, the source in a few words when it matters; says so
+  when results disagree; after a deep research, the main findings and "the full report is in the Kairu bar".
+- Guardian's rules in the instructions are unchanged.
 
 ### It talks like your phone Kairu (18 Nov 2026)
 
@@ -810,8 +829,8 @@ ElevenLabs refuses Sia on the free plan, Kairu uses Sarah and says so once, as K
   your turn ends; LiveKit's own endpointing and interruption defaults (no extra limit: it waits for your whole sentence).
 - **Brain:** `GEMINI_MODEL`, then `GEMINI_FALLBACK_MODEL`, each with Gemini's own defaults (no temperature), and each given
   **20 seconds** to answer (`attempt_timeout=20`), as on the phone. Preemptive replies off.
-- **Voice:** ElevenLabs `ELEVEN_VOICE_ID` (Sia) if a 2-letter test answers 200, else `ELEVEN_FALLBACK_VOICE_ID` (Sarah);
-  Deepgram Aura as the backup voice.
+- **Voice:** ElevenLabs `ELEVEN_VOICE_ID` (Ashley since 24 Nov; Sia before) if a 2-letter test answers 200, else
+  `ELEVEN_FALLBACK_VOICE_ID` (Jessica since 24 Nov; Sarah before), else Sarah; Deepgram Aura as the backup voice.
 - **Retries:** the same connection options (STT 10 retries and a 20 s liveness limit, LLM 4, TTS 5, 30 errors before it
   gives up); up to 6 tool steps in one turn; emoji and markdown never spoken.
 - **Words:** the phone's instructions and greeting, with the bar's tools and the bar's Guardian rules. No memory line is

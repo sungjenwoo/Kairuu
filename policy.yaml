@@ -516,6 +516,14 @@ actions:
     tier: Low
     private: true
     description: Five Paths - ask the free cloud AI for five plans of Kairu's known skills for one public task, and a judge's score for each; nothing runs until you pick one
+  forge.share:
+    tier: Medium
+    private: true
+    description: Send a skill you kept with Forge to your Clones (or one of them) through Kairu Link; each laptop reads it strictly, runs its own five dry runs and keeps it only with "yes" and THAT laptop's PIN
+  forge.offered:
+    tier: Low
+    private: true
+    description: Keep a skill Main Kairu shared with this laptop, to show you (never run); it becomes a skill here only after its five dry runs on this laptop and your "yes" and PIN
 
   # PC5 (BAR.md "Commands and installs"): commands as a list of words, no shell, in the work folder or Kairu's own folder
   terminal.run:

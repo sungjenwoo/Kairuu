@@ -456,8 +456,10 @@ class Bar:
             return False
         return True
 
-    def _ask(self, heading: str, text: str, with_pin: bool, kind: str = "", seconds: float = CARD_SECONDS) -> dict | None:
-        """From the worker: open the card and wait for you. What you typed, or None if the time ran out."""
+    def _ask(self, heading: str, text: str, with_pin: bool, kind: str = "", seconds: float | None = None) -> dict | None:
+        """From the worker: open the card and wait for you. What you typed, or None if the time ran out. CARD_SECONDS is
+        read here, at each card (not once when this file loads), so a change to it is always the card's own limit."""
+        seconds = CARD_SECONDS if seconds is None else seconds
         answer = {"done": threading.Event(), "yes": "", "pin": "", "go_on": False}
         self._ui.put(lambda: self._open_card(heading, text, with_pin, answer, kind))
         if answer["done"].wait(seconds):

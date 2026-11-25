@@ -14,6 +14,11 @@ nothing about how the order is decided.
 Main Kairu's note (TEAM.md "Talk and sync"): an order from Main Kairu may end with a line "NOTE ..." (a welcome, a
 hand-off, a heads-up). It is taken off before the task core sees the order and kept in this laptop's team inbox with
 team.note (Low); it is only words to show you, never part of the order.
+
+A shared skill (BUILDER.md "Sharing a skill"): a mission whose words start "[Kskill] " is a skill Main Kairu kept with Forge.
+It never reaches the task core: it goes to forge.offered (Low), which reads it strictly, takes it only from the paired device
+called "Main Kairu", and keeps it to show you. It becomes a skill here only when you say "learn the shared skill ..." at this
+PC: this laptop's Guardian, five dry runs here, and "yes" with this laptop's PIN.
 """
 
 import re
@@ -50,6 +55,13 @@ def split_note(order: str) -> tuple[str, str]:
 def main(data_dir: str, order: str, device: str) -> None:
     cfg = kairu_config.load()
     client = GuardianClient(cfg)
+    from kairu.build.share import TAG as SKILL
+    if (order or "").startswith(SKILL):  # a shared skill: kept to show you, never an order (forge.offered)
+        try:
+            client.run(Action("forge.offered", {"text": order[len(SKILL):][:2000], "device": device}))
+        except Refused:
+            pass  # an older policy without forge.offered, or not from Main Kairu: nothing is kept, nothing runs
+        return
     label, order = split_tag(order)
     if label:
         order, note = split_note(order)

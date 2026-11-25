@@ -244,6 +244,81 @@ def test_kairu_talks_in_the_phone_s_words_and_greets_as_the_phone_does():
     assert talk.OWNER == "Saitej"
 
 
+# --- 24 Nov 2026: Ashley's voice, LiveKit-style talk ---------------------------------------------------------------------
+
+def test_kairu_greets_by_the_time_of_day_with_the_owner_s_name():
+    import datetime
+    talk = load_talk()
+    at = lambda hour: (lambda: datetime.datetime(2026, 11, 24, hour, 5))  # noqa: E731
+    first = lambda options: options[0]  # noqa: E731
+    assert talk.greeting("Saitej", at(8), first) == "Morning, Saitej! Kairu's up. What are we doing first?"
+    assert talk.greeting("Saitej", at(14), first) == "Hey Saitej! Kairu here. What shall we do?"
+    assert talk.greeting("Saitej", at(19), first) == "Evening, Saitej! What's left on the list?"
+    assert talk.greeting("Saitej", at(23), first).startswith("Still up, Saitej?")
+    assert talk.greeting("Saitej", at(3), first).startswith("Still up, Saitej?")
+    for part, options in talk.GREETINGS.items():
+        assert len(options) >= 3, part
+        for option in options:
+            said = option.format(owner="Saitej")
+            assert "Saitej" in said and "{" not in said and len(said) < 70, said
+
+
+def test_kairu_is_quick_funny_and_honest_and_researches_before_answering():
+    text = load_talk().instructions("Saitej")
+    assert "Quick, warm and funny" in text and "at most one a turn" in text
+    assert "Skip the jokes when it's serious" in text and "a joke never replaces the facts" in text
+    assert 'never open with "Great question"' in text
+    assert "HOW YOU RESEARCH" in text and "Never guess or answer from memory" in text
+    assert "If the results disagree or look old, say so plainly" in text
+    assert "the full report with its sources is in the Kairu bar" in text
+    # Guardian's rules are untouched
+    assert "you can never approve anything" in text and "Never handle money" in text
+
+
+@pytest.mark.parametrize("env, expected", [
+    ({}, ("bxiObU1YDrf7lrFAyV99", "cgSgspJ2msm6clMCkdW9")),  # nothing named: Ashley, then Jessica
+    ({"ELEVEN_VOICE_ID": "oO7sLA3dWfQXsKeSAjpA", "ELEVEN_FALLBACK_VOICE_ID": "EXAVITQu4vr4xnSDxMaL"},
+     ("bxiObU1YDrf7lrFAyV99", "cgSgspJ2msm6clMCkdW9")),  # the old defaults (Sia, Sarah): Ashley, then Jessica
+    ({"ELEVEN_VOICE_ID": "myOwnVoice1", "ELEVEN_FALLBACK_VOICE_ID": "myBackup2"}, ("myOwnVoice1", "myBackup2")),
+])
+def test_ashley_is_kairu_s_voice_unless_the_env_names_another(monkeypatch, env, expected):
+    talk = load_talk()
+    for name in ("ELEVEN_VOICE_ID", "ELEVEN_FALLBACK_VOICE_ID"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    assert talk.chosen_voices() == expected
+
+
+def test_a_free_elevenlabs_plan_gets_jessica_then_sarah_and_the_bar_is_told_why(monkeypatch):
+    talk = load_talk()
+    monkeypatch.delenv("ELEVEN_VOICE_ID", raising=False)
+    monkeypatch.delenv("ELEVEN_FALLBACK_VOICE_ID", raising=False)
+    tried = []
+
+    def free_plan(allowed):
+        def works(key, voice, model):
+            tried.append(voice)
+            return voice in allowed
+        return works
+    assert talk.pick_voice("k", "eleven_flash_v2_5", free_plan({talk.ASHLEY, talk.JESSICA, talk.SARAH})) == (talk.ASHLEY, "")
+    assert tried == [talk.ASHLEY]
+    voice, problem = talk.pick_voice("k", "eleven_flash_v2_5", free_plan({talk.JESSICA, talk.SARAH}))
+    assert voice == talk.JESSICA and "Ashley" in problem and "paid ElevenLabs plan" in problem and "Jessica" in problem
+    voice, problem = talk.pick_voice("k", "eleven_flash_v2_5", free_plan({talk.SARAH}))
+    assert voice == talk.SARAH and problem.endswith("Kairu uses Sarah.")
+    voice, problem = talk.pick_voice("k", "eleven_flash_v2_5", free_plan(set()))
+    assert voice == talk.SARAH and problem.endswith("Kairu tries Sarah.")
+    assert "k" not in problem.split()  # never the key
+
+
+def test_ashley_speaks_a_little_livelier_within_elevenlabs_ranges():
+    lively = load_talk().LIVELY
+    assert set(lively) == {"stability", "similarity_boost", "style", "speed", "use_speaker_boost"}
+    assert 0 <= lively["stability"] < 0.5 <= lively["similarity_boost"] <= 1 and 0 <= lively["style"] <= 1
+    assert 1.0 <= lively["speed"] <= 1.2
+
+
 # --- the listener's side: the talking program's lines, the folder, "Kairu, stop" -----------------------------------------
 
 def test_lines_from_the_talking_program_are_read_strictly():

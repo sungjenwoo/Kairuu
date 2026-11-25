@@ -7,6 +7,12 @@
     skills    the recipes you kept with "yes" and your PIN (forge.save): a name, the orders it answers, its steps.
     paths     Five Paths: the task, its "done when", the five plans and the judge's scores; the newest is what "run path 2" picks.
     builds    the folders build.write made, with the sha256 of each file as made: build.test runs only those, unchanged.
+    lessons   Five Paths' lessons: for each task, every path's style, the judge's score and reason, and why a path was dropped.
+              Words for the next forge.draft of that task (Forge reads them as advice), never a permission. LESSONS kept.
+    shared    Main Kairu: which kept skill was sent to which Clone (forge.share), and when. For the Builder page only.
+    offered   a Clone: the skills Main Kairu shared with this laptop (forge.offered), each read strictly as a recipe. Only words
+              to show you: one is kept as a skill of this laptop only after its own Guardian, its five dry runs here and
+              "yes" with THIS laptop's PIN (forge.save), like any recipe Forge wrote.
 
 Nothing in it is a permission: Guardian never reads it to decide anything, and every step a recipe or a path holds is decided
 by policy.yaml when it runs. Your briefs stay here and never go into the audit log (policy.yaml: private). On Linux the file is
@@ -16,6 +22,7 @@ readable by you only.
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import sys
 import time
@@ -26,6 +33,8 @@ DB_NAME = "builder.db"
 DRAFT_MINUTES = 60
 PATHS_MINUTES = 30  # "run path 2" picks from Five Paths at most this old
 MOST_SKILLS = 50
+LESSONS = 20  # Five Paths' lessons kept, newest first
+MOST_OFFERED = 20  # skills shared with this laptop and not kept yet
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS drafts (
@@ -68,7 +77,35 @@ CREATE TABLE IF NOT EXISTS paths (
     paths  TEXT NOT NULL,      -- JSON: [{"style", "steps": [[action, details], ...] or null, "why_not", "score", "why"}]
     ranked TEXT NOT NULL DEFAULT '[]'  -- JSON: after the rule checks, the numbers you can pick, best first
 );
+CREATE TABLE IF NOT EXISTS lessons (
+    id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    at     REAL NOT NULL,
+    task   TEXT NOT NULL,
+    lines  TEXT NOT NULL       -- JSON: ["Careful 9/10: looks first, then moves", "Creative dropped: 2 PIN steps", ...]
+);
+CREATE TABLE IF NOT EXISTS shared (
+    name   TEXT NOT NULL,
+    clone  TEXT NOT NULL,
+    at     REAL NOT NULL,
+    PRIMARY KEY (name, clone)
+);
+CREATE TABLE IF NOT EXISTS offered (
+    id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    at     REAL NOT NULL,
+    name   TEXT NOT NULL UNIQUE,
+    recipe TEXT NOT NULL,      -- JSON, as kairu/build/forge.py read it
+    sha256 TEXT NOT NULL,
+    device TEXT NOT NULL       -- the paired Main Kairu it came from
+);
 """
+
+WORD = re.compile(r"[a-z0-9]+")
+
+
+def task_words(task: str) -> set[str]:
+    """The words of a task that tell it apart (for matching lessons): lower case, without the small ones."""
+    small = {"a", "an", "the", "to", "my", "of", "in", "on", "for", "and", "all", "into", "one", "it", "me", "with"}
+    return {word for word in WORD.findall(task.lower()) if word not in small}
 
 
 def exists(data_dir) -> bool:
@@ -209,3 +246,70 @@ class BuilderStore:
     def rank(self, number: int, ranked: list[int]) -> None:
         with self.connect() as db:
             db.execute("UPDATE paths SET ranked = ? WHERE id = ?", (json.dumps(ranked), number))
+
+    # --- Five Paths' lessons, for Forge ------------------------------------------------------------------------
+
+    def add_lessons(self, task: str, lines: list[str]) -> None:
+        with self.connect() as db:
+            db.execute("INSERT INTO lessons (at, task, lines) VALUES (?, ?, ?)", (time.time(), task, json.dumps(lines)))
+            db.execute("DELETE FROM lessons WHERE id NOT IN (SELECT id FROM lessons ORDER BY id DESC LIMIT ?)", (LESSONS,))
+
+    def lessons_for(self, task: str, overlap: float = 0.6) -> list[str]:
+        """The newest Five Paths' lessons of this task, or of one with mostly the same words; [] if none."""
+        wanted = task_words(task)
+        if not wanted:
+            return []
+        with self.connect() as db:
+            rows = db.execute("SELECT task, lines FROM lessons ORDER BY id DESC").fetchall()
+        for said, lines in rows:
+            words = task_words(said)
+            if words and len(words & wanted) / len(words | wanted) >= overlap:
+                try:
+                    found = json.loads(lines)
+                except ValueError:
+                    continue
+                return [str(line) for line in found if isinstance(line, str)]
+        return []
+
+    # --- sharing a kept skill with the Clones -----------------------------------------------------------------
+
+    def skill(self, name: str) -> dict | None:
+        """The kept skill with this name (any capitals), unchanged since it was kept; None otherwise."""
+        wanted = " ".join(name.lower().split())
+        return next((recipe for recipe in self.skills() if recipe["name"] == wanted), None)
+
+    def was_shared(self, name: str, clone: str) -> None:
+        with self.connect() as db:
+            db.execute("INSERT OR REPLACE INTO shared (name, clone, at) VALUES (?, ?, ?)", (name, clone, time.time()))
+
+    def shares(self) -> list[dict]:
+        with self.connect() as db:
+            rows = db.execute("SELECT name, clone, at FROM shared ORDER BY at DESC").fetchall()
+        return [{"name": name, "clone": clone, "at": at} for name, clone, at in rows]
+
+    def offer_skill(self, recipe: dict, device: str) -> int:
+        """A skill Main Kairu shared with this laptop (forge.offered): kept to show you, never run. The same name replaces."""
+        with self.connect() as db:
+            db.execute("DELETE FROM offered WHERE name = ?", (recipe["name"],))
+            number = db.execute("INSERT INTO offered (at, name, recipe, sha256, device) VALUES (?, ?, ?, ?, ?)",
+                                (time.time(), recipe["name"], json.dumps(recipe), digest(recipe), device)).lastrowid
+            db.execute("DELETE FROM offered WHERE id NOT IN (SELECT id FROM offered ORDER BY id DESC LIMIT ?)", (MOST_OFFERED,))
+        return number
+
+    def offered(self) -> list[dict]:
+        """The shared skills waiting on this laptop, oldest first, each unchanged since it came (else left out)."""
+        with self.connect() as db:
+            rows = db.execute("SELECT id, at, recipe, sha256, device FROM offered ORDER BY id").fetchall()
+        waiting = []
+        for number, at, recipe, sha, device in rows:
+            try:
+                data = json.loads(recipe)
+            except ValueError:
+                continue
+            if digest(data) == sha:
+                waiting.append({"id": number, "at": at, "recipe": data, "device": device})
+        return waiting
+
+    def drop_offered(self, name: str) -> None:
+        with self.connect() as db:
+            db.execute("DELETE FROM offered WHERE name = ?", (name,))

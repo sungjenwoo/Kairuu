@@ -145,6 +145,17 @@ class Workspace:
             print(f"kairu workspace: team: {type(error).__name__}", file=sys.stderr, flush=True)
             return {"clones": [], "projects": [], "project": None}
 
+    def builder(self) -> dict:
+        """The Builder page (BUILDER.md): kept skills, skills shared with this laptop, the newest Five Paths and builds, from
+        data/builder.db. Read only: building, forging, sharing and picking a path are orders, so this window holds no
+        authority here either."""
+        try:
+            from kairu.build.view import view
+            return view(self.cfg.data_dir)
+        except Exception as error:
+            print(f"kairu workspace: builder: {type(error).__name__}", file=sys.stderr, flush=True)
+            return {"skills": [], "offered": [], "paths": None, "builds": [], "lessons": 0}
+
     # --- an order ----------------------------------------------------------------------------------
 
     def order(self, mission: int | None, text: str, project: int | None = None) -> dict:
@@ -537,6 +548,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/team":
                 number = query.get("project", "")
                 return self._json(HTTPStatus.OK, workspace.team(int(number) if number.isdigit() else None))
+            if path == "/api/builder":
+                return self._json(HTTPStatus.OK, workspace.builder())
             if path == "/api/search":
                 from urllib.parse import unquote_plus
                 return self._json(HTTPStatus.OK, {"missions": workspace.store.search(unquote_plus(query.get("q", "")))})

@@ -41,6 +41,7 @@ from kairu.tasks.store import TaskStore
 
 STEP_SECONDS = 30
 BUILDER_SECONDS = {"build.test": 150, "forge.test": 180,  # the Builder's longer steps (BUILDER.md); the rest take STEP_SECONDS
+                   "forge.share": 90,  # one Kairu Link message per Clone
                    "screen.look": 100}  # Kairu's eyes (BAR.md "Kairu's eyes"): a picture, UI Automation and Gemini
 ANSWER_SECONDS = 150  # a question: the search, the reads and the AI, providers switching included
 POLL_SECONDS = 0.05

@@ -307,6 +307,7 @@ textarea.field { min-height: 90px; resize: vertical; }
       <button class="nav-item" data-page="projects"><svg class="icon" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Projects<span class="count" id="project-count"></span></button>
       <button class="nav-item" data-page="guardian"><svg class="icon" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 8.2 7 10 4-1.8 7-5.5 7-10V6z"/></svg>Guardian<span class="count" id="alert-count"></span></button>
       <button class="nav-item" data-page="clones"><svg class="icon" viewBox="0 0 24 24"><circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M3 19c.6-2.8 2.6-4.5 5-4.5s4.4 1.7 5 4.5M11 19c.6-2.8 2.6-4.5 5-4.5s4.4 1.7 5 4.5"/></svg>Clones</button>
+      <button class="nav-item" data-page="builder"><svg class="icon" viewBox="0 0 24 24"><path d="M14.5 4.5l5 5-9.5 9.5H5v-5z"/><path d="M12.5 6.5l5 5"/></svg>Builder</button>
       <button class="nav-item" data-page="shadows"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.6 3.6-6 7-6s6.2 2.4 7 6"/><path d="M17 4.5c1.4.6 2.4 2 2.4 3.6"/></svg>Shadows</button>
       <button class="nav-item" data-page="devices"><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="13" height="10" rx="2"/><rect x="15" y="9" width="6" height="11" rx="1.5"/><path d="M7 18h6"/></svg>Devices</button>
     </nav>
@@ -521,6 +522,7 @@ textarea.field { min-height: 90px; resize: vertical; }
     if (v === "new-project") return renderNewProject();
     if (v === "guardian") return renderGuardianPage();
     if (v === "clones") return renderClones();
+    if (v === "builder") return renderBuilder();
     if (v === "shadows") return renderShadows();
     if (v === "devices") return renderDevices();
     if (v === "settings") return renderSettings();
@@ -937,6 +939,66 @@ textarea.field { min-height: 90px; resize: vertical; }
   }
   function clock(t) { const d = new Date(t * 1000); return d.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); }
   function teamTimer() { clearTimeout(teamTimer.t); teamTimer.t = setTimeout(() => { if (state.view.name === "clones") renderClones(); }, 3000); }
+
+  async function renderBuilder() {  // BUILDER.md: read only, text only; every change is an order you say or type
+    setCrumb([{ text: "Builder" }]);
+    showComposer(false); showPanel(false);
+    const view = $("view");
+    let data;
+    try { data = await api("/api/builder"); } catch (error) { view.replaceChildren(el("p", "error", error.message)); return; }
+    if (state.view.name !== "builder") return;
+    view.replaceChildren();
+    view.append(el("h1", "page-title", "Builder"), el("p", "page-sub", "Skills Forge learned, Five Paths, and what the Builder made. The AI only writes drafts; Guardian decides every step."));
+    view.append(el("div", "section-h", "Skills Forge learned"));
+    if (!data.skills.length) view.append(el("div", "note", "None yet. Say: learn to, then an order Kairu couldn't do. Or after Five Paths: keep path 2 as a skill."));
+    else {
+      const list = el("div", "list");
+      for (const k of data.skills) {
+        const row = el("div", "item"); const mid = el("div", "team-mid");
+        mid.append(el("div", "t", k.name), el("div", "muted", "Say: " + k.says.join(" / ")), el("div", "last", k.steps.map((t, i) => (i + 1) + ") " + t).join("  ")));
+        mid.append(el("div", "muted", k.shared_with.length ? "Shared with " + k.shared_with.join(", ") : "Not shared. Say: share the skill " + k.name + " with the clones"));
+        row.append(mid); list.append(row);
+      }
+      view.append(list);
+    }
+    if (data.offered.length) {  // a Clone's laptop: skills Main Kairu shared, waiting
+      view.append(el("div", "section-h", "Shared with this laptop"));
+      const list = el("div", "list");
+      for (const k of data.offered) {
+        const row = el("div", "item"); const mid = el("div", "team-mid");
+        mid.append(el("div", "t", k.name), el("div", "muted", "From Main Kairu, " + clock(k.at) + ". Say: " + k.says.join(" / ")),
+                   el("div", "last", k.steps.map((t, i) => (i + 1) + ") " + t).join("  ")),
+                   el("div", "muted", "Nothing runs yet. Say: learn the shared skill " + k.name + " (this laptop's dry runs, then your PIN)"));
+        row.append(mid); list.append(row);
+      }
+      view.append(list);
+    }
+    const p = data.paths;
+    view.append(el("div", "section-h", "Five Paths"));
+    if (!p) view.append(el("div", "note", "None yet. Say: try five ways to, then the task (add: done when ...)."));
+    else {
+      view.append(el("p", "muted", p.task + (p.done ? " · done when: " + p.done : "") + " · " + clock(p.at) + (p.open ? "" : " (older than 30 minutes: say try five ways again to pick)")));
+      const list = el("div", "list");
+      for (const r of p.ranked) {
+        const row = el("div", "item team-task"); const left = el("div", "team-left");
+        left.append(el("span", "chip " + (r.best ? "done" : "waiting"), (r.best ? "BEST " : "") + r.score + "/10"));
+        const mid = el("div", "team-mid");
+        mid.append(el("div", "t", "Path " + r.number + " · " + r.style), el("div", "muted", r.why), el("div", "last", r.steps.map((t, i) => (i + 1) + ") " + t).join("  ")));
+        if (p.open) mid.append(el("div", "muted", "Say: run path " + r.number + "  ·  keep path " + r.number + " as a skill"));
+        row.append(left, mid); list.append(row);
+      }
+      for (const d of p.dropped) { const row = el("div", "item"); row.append(el("span", "muted", "Path " + d.number + " · " + d.style + " dropped: " + d.why)); list.append(row); }
+      view.append(list);
+    }
+    if (data.lessons) view.append(el("p", "muted", data.lessons + " Five Paths lesson" + (data.lessons === 1 ? "" : "s") + " kept: Forge reads them when it learns the same task."));
+    view.append(el("div", "section-h", "Made by the Builder"));
+    if (!data.builds.length) view.append(el("div", "note", "Nothing yet. Say: build a website for ..., make slides about ..., or build a python app that ..."));
+    else {
+      const list = el("div", "list");
+      for (const b of data.builds) { const row = el("div", "item"); row.append(el("span", "when", clock(b.at)), el("span", "", " " + b.folder + " · " + b.kind + " · " + b.files + " file" + (b.files === 1 ? "" : "s"))); list.append(row); }
+      view.append(list);
+    }
+  }
 
   function renderShadows() {
     setCrumb([{ text: "Shadows" }]);

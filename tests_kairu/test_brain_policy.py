@@ -41,6 +41,7 @@ def test_your_words_are_kept_as_a_hash_wherever_they_are_details():
                                                                        "build.draft", "build.write", "build.test",  # the Builder
                                                                        "forge.draft", "forge.test", "forge.save", "forge.forget",
                                                                        "paths.draft",
+                                                                       "forge.share", "forge.offered",  # sharing a skill
                                                                        "screen.look",  # Kairu's eyes (ADR-051)
                                                                        "live.talk",  # Kairu Live (ADR-052)
                                                                        # the screen agent, finished (ADR-054)

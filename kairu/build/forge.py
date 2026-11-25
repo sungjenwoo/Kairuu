@@ -14,6 +14,12 @@
 Before the dry runs, the task core asks Guardian about every step of the recipe (kairu/build/conduct.py): a step Guardian
 refuses (Critical, or not in policy.yaml) means there is no skill, and so does a recipe with more than one High step.
 
+A seed (BUILDER.md "Five Paths to Forge"): "keep path 2 as a skill" hands forge.draft the plan you picked, as Kairu describes
+its steps, and Five Paths' lessons for that task (each path's score and the judge's reason, and why a path was dropped); a
+plain "learn to ..." brings the lessons of a Five Paths run on the same task, if there was one. A seed is only advice in the
+instructions: it passes the privacy filter first (a secret or personal words: not sent), the recipe that comes back is read
+exactly as strictly, and everything after it is the same.
+
 A kept skill is a known order from then on, and still nothing more: when you say it, its steps are filled in with your words,
 read strictly again (kairu/tasks/plan.py), shown to you, and run only after your "yes"; Guardian decides every step by
 policy.yaml, so a recipe can never raise a tier. Built-in skills always come first: a recipe whose order a built-in skill
@@ -47,6 +53,8 @@ SLOT = re.compile(r"[a-z]{1,12}")
 PLACE = re.compile(r"\{([^{}]*)\}")
 SAY_WORDS = re.compile(r"[A-Za-z0-9 ,'-]+")
 LONGEST_VALUE = 60
+LONGEST_SEED = 1500
+TRIES = 2  # a recipe the strict reading refuses is asked for once more, with Kairu's reason
 STAND_IN_APPS = ("notepad", "chrome", "msedge", "firefox", "explorer", "calc", "mspaint", "winword", "excel", "powerpnt",
                  "spotify", "vlc", "outlook", "teams")
 
@@ -55,7 +63,9 @@ class NoRecipe(Exception):
     """The AI's answer (or a kept recipe) is not a recipe Kairu keeps. Its text says why, shortly."""
 
 
-def instructions() -> str:
+def instructions(seed: str = "") -> str:
+    start = ("\nStart from this (Kairu's own words about a plan you may keep, and lessons from trying the task five ways). Keep "
+             "the steps of a plan that worked, putting {slot}s where words change, and follow the lessons:\n" + seed) if seed else ""
     return (
         "You are Forge, the part of Kairu that teaches Kairu a new skill for an order it does not know yet. Write a RECIPE "
         "that does the order with ONLY the skills below, so the same order with other words in it works next time.\n"
@@ -67,6 +77,9 @@ def instructions() -> str:
         "- Use as few slots as the order needs (often one), every slot in at least one step, and write says as a person "
         "would say them (\"make a study folder for {subject}\", not \"make a {folder} folder for {subject}\"). Make the "
         "steps do the whole order well (a note file with useful words, not an empty one).\n"
+        "- Each say is plain words only: letters, digits, spaces, commas, apostrophes and hyphens, plus its {slot}s; no "
+        "file patterns, dots, slashes, stars or quotes (\"put my pdf files in one folder\", never \"put *.pdf in one "
+        "folder\"). Every say uses every slot exactly once.\n"
         "- A folder: files.write cannot make one, but files.move of a file into a new folder's name makes it. So write the "
         "real file first, move it into the folder, and end with files.open of the folder's name, which opens the folder in "
         "File Explorer so the person sees it. Never make an empty placeholder file.\n"
@@ -74,7 +87,7 @@ def instructions() -> str:
         f"most {MOST_STEPS} steps, exactly {RUNS} examples with a short value for every slot.\n"
         "- Use only these skills and exactly their detail names. File and folder names are inside the work folder.\n"
         "- Never a sign-in, payment, purchase, install or command.\n"
-        "Skills:\n" + planner.catalogue(FORGEABLE))
+        "Skills:\n" + planner.catalogue(FORGEABLE) + start)
 
 
 def _json(text: str) -> dict:
@@ -115,6 +128,30 @@ def fill(steps: list[dict], values: dict) -> list[tuple[str, dict]]:
     return plan
 
 
+def _tidy_say(said: str) -> str:
+    """Only what can't change a say's meaning: a full stop or question mark at the end, and curly apostrophes."""
+    return said.strip().rstrip(".!?").strip().replace("\u2019", "'").replace("\u2018", "'")
+
+
+def _say_problem(said, slots) -> str:
+    """Why this can't be an order the recipe answers ("" if it can), naming the order and what is wrong, so Kairu's one
+    retry can tell the AI exactly what to fix."""
+    if not isinstance(said, str) or not 5 <= len(said) <= 120 or len(said.split()) < 2:
+        return "an order the recipe answers is 2 or more words, at most 120 characters"
+    shown = said[:60]
+    used = PLACE.findall(said)
+    twice = sorted({slot for slot in used if used.count(slot) > 1})
+    missing = sorted(set(slots) - set(used))
+    unknown = sorted(set(used) - set(slots))
+    odd = sorted({c for c in PLACE.sub("x", said) if not SAY_WORDS.fullmatch(c)})
+    if twice or missing or unknown or odd:
+        what = ("{" + twice[0] + "} twice" if twice else "no {" + missing[0] + "}" if missing else
+                "{" + unknown[0] + "}, which isn't a slot" if unknown else
+                "the character " + repr(odd[0]) + ", which isn't a plain word")
+        return f'an order the recipe answers must use every slot once, and plain words ("{shown}" has {what})'
+    return ""
+
+
 def say_pattern(said: str, slots) -> re.Pattern:
     parts, at = [], 0
     for found in PLACE.finditer(said):
@@ -140,12 +177,17 @@ def read(data: dict) -> dict:
     says = data["says"]
     if not isinstance(says, list) or not 1 <= len(says) <= MOST_SAYS:
         raise NoRecipe(f"a recipe answers 1 to {MOST_SAYS} orders")
-    for said in says:
-        if not isinstance(said, str) or not 5 <= len(said) <= 120 or len(said.split()) < 2:
-            raise NoRecipe("an order the recipe answers is 2 or more words, at most 120 characters")
-        used = PLACE.findall(said)
-        if sorted(used) != sorted(slots) or not SAY_WORDS.fullmatch(PLACE.sub("x", said)):
-            raise NoRecipe("an order the recipe answers must use every slot once, and plain words")
+    says = [_tidy_say(said) if isinstance(said, str) else said for said in says]
+    good, problem = [], ""
+    for said in says:  # an order that isn't plain words is left out; a recipe with no good order left is no recipe
+        why = _say_problem(said, slots)
+        if why:
+            problem = problem or why
+        else:
+            good.append(said)
+    if not good:
+        raise NoRecipe(problem)
+    says = good
     steps = data["steps"]
     if not isinstance(steps, list) or not 1 <= len(steps) <= MOST_STEPS:
         raise NoRecipe(f"a recipe has 1 to {MOST_STEPS} steps")
@@ -205,18 +247,52 @@ def describe(recipe: dict) -> str:
 
 # --- forge.draft ---------------------------------------------------------------------------------------------
 
-def draft(data_dir: str, task: str, ask: str, source: str, brain: dict | None = None) -> None:
+def seed_problem(seed: str) -> str:
+    """Why this seed can't go to the cloud AI with the order, or "". It is Kairu's own words about AI-written plans, so the
+    filter reads it as an answer (only what is certain counts), and it is never sent with a secret or personal words."""
+    from kairu.brain import privacy
+    if len(seed) > LONGEST_SEED or re.search(r"[\x00-\x09\x0b-\x1f]", seed):
+        return f"the plan and lessons are at most {LONGEST_SEED} plain characters"
+    verdict = privacy.classify(seed, answer=True)
+    if verdict.secret or verdict.personal:
+        return f"the plan and lessons have {verdict.why()}, so they weren't sent"
+    return ""
+
+
+def backstop_safe(seed: str) -> str:
+    """The seed, or as much of it as the backstop lets leave with the instructions: advice is never worth a refused order.
+    Lessons go first (the plan alone), then the whole seed. The backstop itself still reads every word that leaves."""
+    from kairu.brain import privacy
+    for kept in (seed, seed.split(" Lessons", 1)[0]):
+        if kept and not privacy.secrets_in(instructions(kept)):
+            return kept
+    return ""
+
+
+def draft(data_dir: str, task: str, ask: str, source: str, brain: dict | None = None, seed: str = "") -> None:
     from kairu.brain.ask import _check, _keep
     from kairu.brain.gateway import ANSWERED, NOT_SENT, Gateway, Result
     _check(ask, source)
-    result = Gateway(data_dir, brain).build(task, source, instructions(), longest=8000, tokens=3000, lead="Order to learn")
-    if result.status != ANSWERED:
-        return _keep(data_dir, ask, source, result)
-    try:
-        recipe = parse(result.text)
-    except NoRecipe as why:
-        return _keep(data_dir, ask, source, Result(NOT_SENT, "L3", f"Forge couldn't make a skill for that ({why}).",
-                                                   result.provider))
+    seed = seed.strip()
+    problem = seed_problem(seed) if seed else ""
+    if problem:
+        return _keep(data_dir, ask, source, Result(NOT_SENT, "L3", f"Forge didn't ask: {problem}."))
+    seed = backstop_safe(seed)
+    gateway = Gateway(data_dir, brain)
+    told = instructions(seed)
+    for attempt in range(TRIES):
+        result = gateway.build(task, source, told, longest=8000, tokens=3000, lead="Order to learn")
+        if result.status != ANSWERED:
+            return _keep(data_dir, ask, source, result)
+        try:
+            recipe = parse(result.text)
+            break
+        except NoRecipe as why:
+            if attempt + 1 == TRIES:
+                return _keep(data_dir, ask, source, Result(NOT_SENT, "L3", f"Forge couldn't make a skill for that ({why}).",
+                                                           result.provider))
+            # once more, told only Kairu's own reason (never the AI's words back): the answer is read just as strictly
+            told = instructions(seed) + f"\nYour last recipe was refused because {why}. Write it again, fixing that."
     BuilderStore(data_dir).add_recipe(ask, recipe)
     _keep(data_dir, ask, source, Result(ANSWERED, "L3", describe(recipe), result.provider, seconds=result.seconds))
 

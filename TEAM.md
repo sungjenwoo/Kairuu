@@ -188,3 +188,11 @@ as "Not done" and the task is blocked.
 - An offer and a record entry reach a Clone only with an order; an answer to an offer is read while a project runs.
 - `kairu team say` is read only while a project runs; a heads-up can't reach a Clone on its last order (the board still shows it).
 - Plans (free-form orders) don't run on a Clone, as above.
+
+## Sharing a skill Forge learned (25 Nov 2026)
+
+`share the skill <name> with the clones` (or `with Ravi`) at Main Kairu sends a skill you kept with Forge to your Clones
+(forge.share, Medium). It travels like an order (a sealed D4 mission, "[Kskill] ..."), but on the Clone it never reaches the
+task core: forge.offered (Low) keeps it to show, only from the paired "Main Kairu", and `kairu team inbox` says it came.
+The Clone's person says `what skills were shared`, then `learn the shared skill <name>`: that laptop's Guardian, five dry
+runs there, and "yes" with THAT laptop's PIN. Main Kairu can't keep a skill on a Clone. Details: BUILDER.md "Sharing a skill".

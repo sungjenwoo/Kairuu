@@ -219,6 +219,14 @@ Kairu Live in the bar (LiveKit hears, Groq thinks, ElevenLabs speaks; the bar, t
   (High) keeps it only after 5 of 5 pass; a kept skill comes after the built-in skills and runs as a plan, shown first. Five
   Paths drops any plan Guardian refuses a step of, and runs only the one you pick, as a plan. Briefs go to brain.build_providers
   (Gemini first) through the same privacy filter as brain.plan; the Builder's orders work at Main Kairu's own PC only.
+  Five Paths to Forge and sharing (BUILDER.md, 25 Nov 2026): "keep path N as a skill" is forge.draft with a seed (the picked
+  plan as Kairu describes it, and Five Paths' lessons): advice only, through the privacy filter as an answer (at most 1,500
+  characters; a lesson's "PIN" is written "approval"; what the backstop would refuse is left out), then the same rule checks,
+  dry runs and forge.save. forge.share (Medium) sends only a kept, unchanged skill with no secret, packed (at most 1,800
+  characters, never cut) as a sealed D4 mission "[Kskill] ..."; on a Clone kairu/tasks/remote.py never hands it to the task
+  core: forge.offered (Low) reads it strictly, only from the paired device named "Main Kairu", and keeps it to show. It
+  becomes a skill there only by "learn the shared skill ..." at that PC: that laptop's Guardian decides every step, its own
+  forge.test, and forge.save with that laptop's PIN. The workspace's Builder page (/api/builder) is read only, text only.
 - Kairu's eyes (kairu/tasks/eyes.py, kairu/tasks/agent.py, BAR.md "Kairu's eyes", ADR-051 proposed, the owner's GO of
   18 Nov 2026): screen.look (Medium, private) is the one action that sends a picture: ONE window (on the safe list to take
   control; "what's on my screen", mode describe, may see any other window, "what's on my wallpaper" the wallpaper's picture, and "what's on my
@@ -263,4 +271,6 @@ Kairu Live in the bar (LiveKit hears, Groq thinks, ElevenLabs speaks; the bar, t
   only (never on disk or in the audit log, never a line with a secret, none with brain.talk_history: false; "forget our
   talks" ends it) and hands them to the next session; nothing else is added. "Kairu, stop" is the emergency stop. It does not start with voice.only_my_voice or voice.camera on.
   Its tests use a stand-in talking program, never LiveKit, a microphone or the network.
+  Its voice is ElevenLabs' Ashley (the owner, 24 Nov 2026; a paid-plan voice: Jessica, then Sarah, on the free plan),
+  and its instructions are quick, lightly funny and research-first (VOICE.md "Ashley's voice and LiveKit-style talk").
 - Run the checks before pushing: `python tools/check_guardian.py` (Windows: `py -3.12 tools\check_guardian.py`).

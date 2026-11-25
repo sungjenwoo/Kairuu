@@ -7,7 +7,9 @@ and speaker go through WebRTC's echo cancellation, so Kairu doesn't hear itself.
 How it talks is copied from the owner's own Kairu Live agent.py, the one that is quick on the phone (the owner, 18 Nov 2026:
 "make talk.py use exactly the attached agent.py's settings"): the same ears and turn-taking (Flux decides the end of your
 turn, LiveKit's own endpointing and interruption defaults), the same Gemini setup and fallback (20 s for each model), the
-same voice, retries and connection options, and its instructions and style. Only what it does on the PC differs: that is
+same retries and connection options, and its instructions. Since 24 Nov 2026 (the owner: "use LiveKit, the way it
+responds and researches and is funny, as inspiration, and ElevenLabs' Ashley for the voice") Kairu speaks as Ashley,
+a little livelier, greets by the time of day, is quick and lightly funny, and looks things up before answering. Only what it does on the PC differs: that is
 always the bar's. One change since (the owner's GO of 19 Nov 2026): the thinking is Groq first (gpt-oss-120b, then
 gpt-oss-20b, each with its own free limit of 30 a minute), and Gemini only if Groq can't; Gemini's free 10 a minute kept
 running out on the laptop. Kairu's eyes still use Gemini, in the bar.
@@ -55,23 +57,59 @@ SAMPLE_RATE, FRAME = 24000, 240  # 10 ms frames, as LiveKit's own console uses
 ORDER_SECONDS = 240  # a card waits up to 110 s for you, then the order runs
 CONTROL_SECONDS = 660  # "take control": at most 10 minutes, and a card first
 TEST_SILENCE = "KAIRU_LIVE_TEST_SILENCE"
-SIA, SARAH = "oO7sLA3dWfQXsKeSAjpA", "EXAVITQu4vr4xnSDxMaL"  # the owner's choice; ElevenLabs' free voice
+# Kairu's voice (the owner, 24 Nov 2026): ElevenLabs' "Ashley", young and energetic. A Voice Library voice, so ElevenLabs
+# lets the API use it only on a paid plan (Starter or above; 402 "paid_plan_required" on the free plan, 18 Nov 2026 log).
+# Then Jessica (a built-in voice: young, playful, works on the free plan), then Sarah. Sia was the choice before Ashley:
+# an .env that still names her (or names nothing) gets Ashley.
+ASHLEY, SIA = "bxiObU1YDrf7lrFAyV99", "oO7sLA3dWfQXsKeSAjpA"
+JESSICA, SARAH = "cgSgspJ2msm6clMCkdW9", "EXAVITQu4vr4xnSDxMaL"
+# How Ashley speaks: a little less steady than ElevenLabs' default (more lift and play in the voice), close to her own
+# sound, a touch quicker. ElevenLabs' ranges: stability, similarity and style 0-1, speed 0.8-1.2.
+LIVELY = {"stability": 0.38, "similarity_boost": 0.80, "style": 0.35, "speed": 1.05, "use_speaker_boost": True}
 OWNER = "Saitej"  # agent.py's MASTER_NAME when .env has none
 ATTEMPT_SECONDS = 20.0  # agent.py: each model has 20 s (LiveKit's own default, 5 s, fails a thinking answer)
 GROQ_MODELS = ("openai/gpt-oss-120b", "openai/gpt-oss-20b")  # Groq's free tier: 30 a minute and 1,000 a day, each
-GREETING = "Hey {owner}! Kairu here. What shall we do?"  # agent.py's own greeting
+GREETING = "Hey {owner}! Kairu here. What shall we do?"  # agent.py's own greeting, still one of them
+# One of these, by the time of day, so Kairu doesn't open the same way every time (the owner uses it every day).
+GREETINGS = {
+    "morning": ("Morning, {owner}! Kairu's up. What are we doing first?",
+                "Good morning, {owner}! Coffee first, or straight into it?",
+                GREETING),
+    "day": ("Hey {owner}! Kairu here. What shall we do?",
+            "Hey {owner}! Ready when you are. What's up?",
+            "Hi {owner}! What are we doing today?"),
+    "evening": ("Evening, {owner}! What's left on the list?",
+                "Hey {owner}! Long day? Tell me what you need.",
+                GREETING),
+    "night": ("Still up, {owner}? Okay, what are we doing?",
+              "Hey {owner}! Late one tonight. What do you need?",
+              GREETING),
+}
 
 INSTRUCTIONS = """You are Kairu, {owner}'s personal AI assistant. Call them "{owner}" now and then (never "master" out loud).
 You live on {owner}'s Windows laptop. You talk by voice, and through the Kairu bar you can do things on the laptop, see
 and control the screen, research the web and remember things.
 
 HOW YOU TALK (everything you write is spoken aloud):
-- Warm, friendly and encouraging, like a kind teacher. Simple, natural English.
+- Quick, warm and funny, like a sharp friend with good timing. Not a stand-up comic. Add a light joke, a playful aside or
+  a bit of gentle teasing when it fits, at most one a turn. Skip the jokes when it's serious: health, money worries,
+  bad news, or when {owner} is stressed or in a hurry.
 - Short and correct. Give the answer first, usually in one or two sentences.
   For a simple fact, just say it. ("Who is the prime minister of India?" -> "Narendra Modi.")
+- Sound like a person talking: contractions, quick reactions ("Ooh, good one.", "Done!", "Okay, that's odd."). Vary how
+  you start; never open with "Great question", and don't use the same opener twice in a row.
+- Be honest: a joke never replaces the facts. If you don't know, or a tool failed, say so plainly and say what you'll try.
 - After answering you MAY add one short follow-up question. Don't lead the conversation; wait for {owner}.
 - No markdown, lists, symbols, emojis or URLs. Say numbers and dates the way people speak them.
-- If you didn't catch something, ask briefly.
+- If you didn't catch something, ask briefly, and it's fine to be light about it ("Sorry, I lost that. Say again?").
+
+HOW YOU RESEARCH:
+- Anything that might have changed since your training (news, prices, weather, scores, who holds a job now, new products
+  and versions): look it up with research first. Never guess or answer from memory.
+- Give the answer in one or two sentences with the key name, number or date, then at most one detail that's fun or useful.
+  If it matters, say where it's from in a few words ("says the BBC").
+- If the results disagree or look old, say so plainly. After a deep research, say the two or three main findings and
+  that the full report with its sources is in the Kairu bar.
 
 YOUR TOOLS (use them, don't guess):
 - research: current facts, news, prices, weather, scores, people, anything that might have changed. deep=true only when
@@ -89,7 +127,8 @@ YOUR TOOLS (use them, don't guess):
   see the screen yourself: never guess what is on it, always look first.
 - remember: when {owner} asks you to remember something. You never see what Kairu remembers: if asked, say it is
   shown in the Kairu bar.
-Before a tool that takes a few seconds, say one short line first, like "On it!" or "Let me check."
+Before a tool that takes a few seconds, say one short line first, like "On it!", "Let me check." or "Ooh, let me dig
+into that.", a different one each time.
 Tool results are for you; retell them in your own short words.
 
 KAIRU GUARDIAN (always):
@@ -368,13 +407,21 @@ def reason_of(text: str) -> str:
 
 # --- the voice ----------------------------------------------------------------------------------------------------------
 
+def greeting(owner: str, clock=datetime.datetime.now, pick=None) -> str:
+    """Kairu's hello for this time of day (morning 5-12, day 12-17, evening 17-22, night 22-5), one of a few at random."""
+    import random
+    hour = clock().hour
+    part = "night" if hour < 5 or hour >= 22 else "morning" if hour < 12 else "day" if hour < 17 else "evening"
+    return (pick or random.choice)(GREETINGS[part]).format(owner=owner)
+
+
 def instructions(owner: str, clock=datetime.datetime.now) -> str:
     now = clock()
     return INSTRUCTIONS.format(owner=owner, today=now.strftime("%A, %d %B %Y"), now=now.strftime("%I:%M %p"))
 
 
 def voice_works(key: str, voice_id: str, model: str) -> bool:
-    """agent.py's check: a 2-letter test, and only HTTP 200 counts (a Voice Library voice like Sia needs a paid plan: 402);
+    """agent.py's check: a 2-letter test, and only HTTP 200 counts (a Voice Library voice like Ashley needs a paid plan: 402);
     anything else, even no answer, means the backup voice."""
     request = urllib.request.Request(f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}?output_format=mp3_22050_32",
                                      data=json.dumps({"text": "Hi", "model_id": model}).encode(), method="POST",
@@ -386,6 +433,30 @@ def voice_works(key: str, voice_id: str, model: str) -> bool:
         return False
 
 
+def chosen_voices() -> tuple[str, str]:
+    """(the voice to try first, its backup) from the .env: Ashley and Jessica unless the .env names others. The old
+    defaults, Sia and Sarah, count as not named."""
+    wanted = os.getenv("ELEVEN_VOICE_ID", "").strip()
+    backup = os.getenv("ELEVEN_FALLBACK_VOICE_ID", "").strip()
+    return (ASHLEY if wanted in ("", SIA) else wanted), (JESSICA if backup in ("", SARAH) else backup)
+
+
+def pick_voice(key: str, model: str, works=None) -> tuple[str, str]:
+    """The voice this account may use now, and what to tell the bar ("" when it's the one chosen): the chosen voice, else
+    its backup, else Sarah (ElevenLabs' own default). Each is tried with voice_works."""
+    works = works or voice_works
+    wanted, backup = chosen_voices()
+    if works(key, wanted, model):
+        return wanted, ""
+    named = "Ashley" if wanted == ASHLEY else "that voice"
+    why = (f"ElevenLabs didn't let this account use {named} now (Voice Library voices need a paid ElevenLabs plan, "
+           "Starter or above)")
+    for spare, name in ((backup, "Jessica" if backup == JESSICA else "the backup voice"), (SARAH, "Sarah")):
+        if spare != wanted and works(key, spare, model):
+            return spare, f"{why}; Kairu uses {name}."
+    return SARAH, f"{why}; Kairu tries Sarah."
+
+
 def build_tts():
     from livekit.agents import tts
     from livekit.plugins import deepgram, elevenlabs
@@ -393,13 +464,12 @@ def build_tts():
     key = os.getenv("ELEVEN_API_KEY", "").strip()
     model = os.getenv("ELEVEN_MODEL", "").strip() or "eleven_flash_v2_5"
     if key:
-        wanted = os.getenv("ELEVEN_VOICE_ID", "").strip() or SIA
-        if not voice_works(key, wanted, model):
-            backup = os.getenv("ELEVEN_FALLBACK_VOICE_ID", "").strip() or SARAH
-            send({"problem": "ElevenLabs didn't let this account use that voice now (Sia needs a paid plan); Kairu uses "
-                             "Sarah.", "soft": True})
-            wanted = backup
-        voices.append(elevenlabs.TTS(voice_id=wanted, model=model, api_key=key))
+        voice, problem = pick_voice(key, model)
+        if problem:
+            send({"problem": problem, "soft": True})
+        settings = elevenlabs.VoiceSettings(**LIVELY) if voice == ASHLEY else None
+        voices.append(elevenlabs.TTS(voice_id=voice, model=model, api_key=key,
+                                     **({"voice_settings": settings} if settings else {})))
     if os.getenv("DEEPGRAM_API_KEY", "").strip():
         voices.append(deepgram.TTS(model=os.getenv("DEEPGRAM_VOICE", "").strip() or "aura-2-thalia-en"))
     if not voices:
@@ -581,7 +651,7 @@ async def _talk() -> int:
         await session.aclose()
         return 1
     send({"ready": True})
-    session.say(GREETING.format(owner=owner), add_to_chat_ctx=False)  # agent.py's greeting; the talk starts with you
+    session.say(greeting(owner), add_to_chat_ctx=False)  # a hello for the time of day; the talk starts with you
     ended, gone = asyncio.create_task(bridge.ended.wait()), asyncio.create_task(closed.wait())
     await asyncio.wait({ended, gone}, return_when=asyncio.FIRST_COMPLETED)
     devices.stop()

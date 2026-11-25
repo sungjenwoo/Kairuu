@@ -99,6 +99,14 @@ class Peer:
                           separators=(",", ":"))
         self.phone.send("mission", body, "Low")
 
+    def send_skill(self, packed: str) -> None:
+        """A skill Forge kept here, packed (kairu/build/share.py), as a D4 mission of its own after "[Kskill] ". On the Clone,
+        kairu/tasks/remote.py hands it to forge.offered before the task core could see it: it is kept to show that laptop's
+        person, read strictly, and becomes a skill there only with their own dry runs, "yes" and PIN."""
+        from kairu.build.share import TAG
+        body = json.dumps({"action": ORDER, "details": {"order": f"{TAG}{packed}"}}, separators=(",", ":"))
+        self.phone.send("mission", body, "Low")
+
     def news(self, since: int) -> tuple[list[dict], int]:
         """What the Clone said since `since` (a Gate time), read once, and the time to read from next."""
         state = self.phone.state

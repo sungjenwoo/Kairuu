@@ -10,6 +10,12 @@
     "what skills have you learned", "forget the skill <name>"     the kept skills (read here), forge.forget (Medium)
     "try five ways to <task>[, done when <...>]"                  paths.draft, the rule checks, the five paths best first
     "run path 2", "run the best path"                             that one plan, shown and run like any plan
+    "keep path 2 as a skill", "learn the best path"              Forge, seeded with that plan and Five Paths' lessons (then
+                                                                  the same rule checks, dry runs and "yes" with your PIN)
+    "share the skill <name> with the clones" / "... with Ravi"    forge.share (Medium): the kept skill goes to the Clones
+    On a Clone: "what skills were shared", "learn the shared skill <name>"
+                                                                  the shared skills waiting here; one is kept only after this
+                                                                  laptop's Guardian, five dry runs here and its own PIN
 
 A kept skill is used from TaskCore.handle, after the built-in skills: kept_skill() fills its steps with your words and hands
 them to the core's own _run_plan, which shows them and runs them only after your "yes" (and PIN for a High step).
@@ -57,8 +63,27 @@ FORGET_SKILL = re.compile(KAIRU + r"(?:forget|remove|delete|unlearn) (?:the |you
                           r"[\"'“]?(?P<name>[^\"”]{3,40}?)[\"'”]?", re.I)
 PATHS = re.compile(KAIRU + r"(?:try (?:it |this )?(?:five|5) (?:ways|paths)|five paths|5 paths|(?:use|run) five paths)"
                    r"(?: (?:to|for|on|at))?\s*[:,-]?\s*(?P<task>\S.{2,900}?)(?:[,.;]? done when (?P<done>\S.{2,200}))?", re.I)
+PATH_REF = r"(?:the )?(?:path (?:number )?(?P<number>[1-5]|one|two|three|four|five)|(?P<best>best) path)"
+KEEP_PATH = re.compile(KAIRU + r"(?P<verb>keep|save|make|turn|remember|learn|forge)(?: a skill (?:from|for|of))? " + PATH_REF +
+                       r"(?P<skill> (?:as |into |in to )?(?:a |my |one )?(?:new )?skill)?", re.I)
+NEEDS_SKILL_WORD = ("keep", "save", "make", "turn", "remember")  # "keep path 2" alone isn't clear; "learn path 2" is
+SHARE_SKILL = re.compile(KAIRU + r"(?:share|send|give)(?: the| my| your)? (?:forged |learned |learnt |new |kept )?skill (?:called |named )?"
+                         r"[\"'“]?(?P<name>[^\"”]{3,40}?)[\"'”]?(?: (?:with|to) (?:(?P<all>(?:all )?(?:of )?(?:the |my )?(?:clones|team|"
+                         r"teammates|everyone|everybody|other laptops))|(?P<clone>[A-Za-z][\w .'-]{0,39}?)))?", re.I)
+SHARED_LIST = re.compile(KAIRU + r"(?:(?:what|which|any) (?:new )?skills? (?:were|was|has|have|did)(?: main kairu| been)? "
+                         r"(?:shared|sent|share|send)(?: with| to)?(?: me| this laptop| here)?|(?:show|list)(?: me)?(?: the)? shared "
+                         r"skills|shared skills)", re.I)
+ADOPT = re.compile(KAIRU + r"(?:learn|keep|take|accept|add|try)(?: the)? shared skill(?: number)? (?:called |named )?"
+                   r"[\"'“]?(?P<name>[^\"”]{1,40}?)[\"'”]?", re.I)
 PICK = re.compile(KAIRU + r"(?:run|pick|choose|take|go with|use|do) (?:the )?(?:path (?:number )?(?P<number>[1-5]|one|two|three|four|five)"
                   r"|(?P<best>best) path)", re.I)
+
+
+def lesson(text: str) -> str:
+    """One Five Paths lesson in plain words for Forge: "needs your PIN" becomes "needs approval", so advice about a High step
+    never reads like a PIN to the backstop (which still reads every word that leaves)."""
+    text = re.sub(r"\b(?:your |the |a |its )?PIN\b", "approval", text, flags=re.I)
+    return " ".join(re.sub(r"\bpasswords?\b", "sign-in", text, flags=re.I).split())[:200]
 
 
 def kind_of(what: str) -> str:
@@ -83,7 +108,8 @@ class Builder:
 
     def handle(self, text: str) -> str | None:
         """The Builder's answer to this order, or None when it isn't a Builder order."""
-        orders = ((PICK, self._pick), (PATHS, self._paths), (LIST_SKILLS, self._list), (FORGET_SKILL, self._forget),
+        orders = ((SHARE_SKILL, self._share), (SHARED_LIST, self._shared), (ADOPT, self._adopt), (KEEP_PATH, self._forge_path),
+                  (PICK, self._pick), (PATHS, self._paths), (LIST_SKILLS, self._list), (FORGET_SKILL, self._forget),
                   (FORGE_IT, self._forge_it), (FORGE, self._forge), (LEARN_TO, self._forge), (TEST_BUILD, self._test),
                   (BUILD, self._build), (BUILD_NO_BRIEF, self._no_brief))
         for pattern, answer in orders:
@@ -92,6 +118,8 @@ class Builder:
                 continue
             if pattern is TEST_BUILD and self._tests_build(found["folder"]) is None:
                 return None  # not a Python program the Builder made: "run the tests in X" is PC5's, as before
+            if pattern is KEEP_PATH and found["verb"].lower() in NEEDS_SKILL_WORD and not found["skill"]:
+                continue
             if self.core.source != "pc":
                 return "The Builder works at Main Kairu's own PC."
             return answer(found)
@@ -191,22 +219,39 @@ class Builder:
     def _forge(self, found) -> str:
         return self._forge_task(found["task"])
 
-    def _forge_task(self, task: str) -> str:
-        from kairu.tasks.core import Step
-        answer, ask = self._draft("forge.draft", {"task": task.strip(" .")})
+    def _forge_task(self, task: str, seed: str = "") -> str:
+        task = task.strip(" .")
+        if not seed:  # a Five Paths run on the same task taught something: Forge reads it as advice
+            lessons = self.store.lessons_for(task) if exists(self.core.cfg.data_dir) else []
+            if lessons:
+                seed = "Lessons from trying this task five ways: " + "; ".join(lessons)
+        details = {"task": task}
+        if seed:
+            details["seed"] = seed[:forge.LONGEST_SEED]
+        answer, ask = self._draft("forge.draft", details)
         if answer is None:
             return ask
         row = self.store.recipe(ask=ask)
         if row is None:
             return "No recipe came back; Guardian's log says why."
+        return self._try_and_keep(row)
+
+    def _try_and_keep(self, row: dict, shared: bool = False) -> str:
+        """A recipe in data/builder.db, from Forge here or shared by Main Kairu: Guardian decides each step's tier (a refused
+        or Critical step, or two High steps: no skill), forge.test runs it five times on the stand-in laptop, then forge.save
+        with "yes" and the PIN of THIS PC. shared: the words say so, and the waiting shared skill goes once it is kept."""
+        from kairu.tasks.core import Step
+        nothing = "Nothing was kept."
         try:
             recipe = forge.read(row["recipe"])
             steps, tiers, why_not = self._checked(forge.fill(recipe["steps"], recipe["examples"][0]))
         except forge.NoRecipe as why:
-            return f"Forge couldn't make a skill for that ({why}). Nothing was kept."
+            if shared:
+                return f"The shared skill can't be a skill here ({why}). {nothing}"
+            return f"Forge couldn't make a skill for that ({why}). {nothing}"
         if why_not:
-            return f"Forge dropped it: {why_not}. Nothing was kept."
-        told = (f'Forge wrote "{recipe["name"]}" for "{recipe["says"][0]}": ' + "; ".join(
+            return f"{'This laptop dropped the shared skill' if shared else 'Forge dropped it'}: {why_not}. {nothing}"
+        told = (f'{"Main Kairu shared" if shared else "Forge wrote"} "{recipe["name"]}" for "{recipe["says"][0]}": ' + "; ".join(
             f"{number}) {planner.describe(step['action'], step['details'])} ({tier})"
             for number, (step, tier) in enumerate(zip(recipe["steps"], tiers), 1)) + ".")
         tried, said = self.core._run_step(Step("forge.test", {"recipe": float(row["id"]), "sha": row["sha256"]}))
@@ -218,15 +263,84 @@ class Builder:
         if decision.verdict is Verdict.DENY:
             return f"{told} {said} Guardian refused to keep it: {decision.reason.rstrip('.')}."
         granted = None
+        replaces = (" It replaces your skill with the same name." if shared and self.store.skill(recipe["name"]) else "")
         if decision.verdict is Verdict.NEEDS_APPROVAL:
             try:
-                granted = self.core.plan_approver(decision, f"{told} {said} Keep this skill?")
+                granted = self.core.plan_approver(decision, f"{told} {said}{replaces} Keep this skill?")
             except Refused as refusal:
                 return f"{told} {said} Not kept: {str(refusal).rstrip('.')}."
             if granted is None:
                 return f"{told} {said} Not kept: you refused it."
         kept, saved = self.core._run_step(Step("forge.save", details), job, granted)
+        if kept and shared:
+            self.store.drop_offered(recipe["name"])
         return f"{told} {said} {saved}"
+
+    # --- Five Paths to Forge, and sharing a skill with the Clones ------------------------------------------------
+
+    def _forge_path(self, found) -> str:
+        """"keep path 2 as a skill": Forge writes a recipe seeded with that plan (as Kairu describes its steps) and the
+        lessons of the five paths; then the same rule checks, five dry runs and "yes" with your PIN."""
+        row = self.store.paths()
+        if row is None:
+            return "There are no Five Paths waiting (they last 30 minutes). Say: try five ways to, then the task."
+        if found["best"]:
+            if not row["ranked"]:
+                return "No path passed the rule checks, so there is nothing to keep."
+            number = row["ranked"][0]
+        else:
+            number = WORDS.get(found["number"].lower()) or int(found["number"])
+        if number not in row["ranked"]:
+            return (f"Path {number} didn't pass the rule checks, so it can't be a skill. "
+                    f"Pick one of {', '.join(map(str, row['ranked'])) or 'none'}.")
+        path = row["paths"][number - 1]
+        steps = "; ".join(planner.describe(action, details) for action, details in path["steps"])
+        lessons = [line for line in self.store.lessons_for(row["task"], overlap=1.0) if not line.startswith(f"{path['style']} ")]
+        seed = f"A plan that worked (path {number}, {path['style']}, {path['score']}/10): {steps}."
+        if lessons:
+            seed += " Lessons from the other paths: " + "; ".join(lessons) + "."
+        return f"From path {number}: " + self._forge_task(row["task"], seed)
+
+    def _share(self, found) -> str:
+        from kairu.tasks.core import Step
+        name, clone = found["name"].strip(" ."), (found["clone"] or "").strip(" .")
+        if clone and exists(self.core.cfg.data_dir) and not self.store.skill(name):
+            for joint in (" with ", " to "):  # "with" or "to" was part of the skill's own name
+                if self.store.skill(f"{name}{joint}{clone}"):
+                    name, clone = f"{name}{joint}{clone}", ""
+                    break
+        return self.core._run_step(Step("forge.share", {"name": name, "clone": clone}))[1]
+
+    def _shared(self, found) -> str:
+        waiting = self.store.offered() if exists(self.core.cfg.data_dir) else []
+        if not waiting:
+            return "No skills were shared with this laptop. Main Kairu shares one with: share the skill, then its name."
+        listed = "; ".join(f'{number}) {item["recipe"]["name"]} ("{item["recipe"]["says"][0]}"): ' + ", ".join(
+            planner.describe(step["action"], step["details"]) for step in item["recipe"]["steps"])
+            for number, item in enumerate(waiting, 1))
+        return (f"Shared with this laptop ({len(waiting)}): {listed}. Nothing runs yet. Say \"learn the shared skill "
+                f"{waiting[0]['recipe']['name']}\" to try it here: this laptop's Guardian, five dry runs, then your PIN.")
+
+    def _adopt(self, found) -> str:
+        waiting = self.store.offered() if exists(self.core.cfg.data_dir) else []
+        wanted = found["name"].strip(" .").lower()
+        pick = None
+        if wanted.isdigit() and 1 <= int(wanted) <= len(waiting):
+            pick = waiting[int(wanted) - 1]
+        else:
+            pick = next((item for item in waiting if item["recipe"]["name"] == " ".join(wanted.split())), None)
+        if pick is None:
+            names = ", ".join(item["recipe"]["name"] for item in waiting) or "none"
+            return f'There is no shared skill called "{found["name"][:40]}" here. Shared: {names}.'
+        try:
+            recipe = forge.read(pick["recipe"])
+        except forge.NoRecipe as why:
+            return f"The shared skill can't be a skill here ({why}). Nothing was kept."
+        number, _ = self.store.add_recipe(f"shared-{secrets.token_hex(8)}", recipe)
+        row = self.store.recipe(number)
+        if row is None:
+            return "The shared skill couldn't be read back; nothing was kept."
+        return self._try_and_keep(row, shared=True)
 
     def _list(self, found) -> str:
         kept = self.store.skills()
@@ -283,6 +397,10 @@ class Builder:
             path["shown"] = "; ".join(f"{planner.describe(step.action, step.details)} ({tier})" for step, tier in zip(steps, tiers))
         ranked.sort(key=lambda number: (-row["paths"][number - 1]["score"], len(row["paths"][number - 1]["steps"])))
         self.store.rank(row["id"], ranked)
+        self.store.add_lessons(row["task"], [lesson(f"{row['paths'][number - 1]['style']} {row['paths'][number - 1]['score']}/10: "
+                                                    f"{row['paths'][number - 1]['why']}") for number in ranked] +
+                               [lesson(f"{why.split(' (', 1)[0]} dropped: {why.split(' (', 1)[1][:-1]}" if " (" in why else why)
+                                for why in dropped])
         if not ranked:
             return f"Five Paths: no path passed the rule checks. Dropped: {'; '.join(dropped)}. Nothing ran."
         lines.append(f"Five Paths for: {task}." + (f" Done when: {row['done']}." if row["done"] else ""))
@@ -293,6 +411,7 @@ class Builder:
         if dropped:
             lines.append(f"Not shown: {'; '.join(dropped)}.")
         lines.append(f'Say "run path {ranked[0]}" for the best one, or another number. Only the one you pick runs.')
+        lines.append(f'Say "keep path {ranked[0]} as a skill" to make it a skill Forge learns.')
         return "\n".join(lines)
 
     def _pick(self, found) -> str:

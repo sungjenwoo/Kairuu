@@ -191,10 +191,14 @@ EXECUTORS: Mapping[str, Executor] = MappingProxyType({
     "build.write": Executor("kairu.build.make:write", _takes(job=str, draft=float, sha=str), ("data_dir", "work_folder"),
                             single=True),
     "build.test": Executor("kairu.build.make:test", _takes(job=str, folder=str), ("data_dir", "work_folder"), single=True),
-    "forge.draft": Executor("kairu.build.forge:draft", _takes(task=str, ask=str, source=str), ("data_dir", "brain")),
+    "forge.draft": Executor("kairu.build.forge:draft", _takes(task=str, ask=str, source=str, seed=str), ("data_dir", "brain")),
     "forge.test": Executor("kairu.build.forge:test", _takes(job=str, recipe=float, sha=str), ("data_dir",), single=True),
     "forge.save": Executor("kairu.build.forge:save", _takes(job=str, recipe=float, sha=str), ("data_dir",), single=True),
     "forge.forget": Executor("kairu.build.forge:forget", _takes(job=str, name=str), ("data_dir",)),
+    # Sharing a kept skill with the Clones (BUILDER.md "Sharing a skill"): the relay comes from Guardian's config.yaml; on a
+    # Clone, forge.offered only keeps what came, to show you. Keeping it there is forge.test and forge.save, on that laptop
+    "forge.share": Executor("kairu.build.share:share", _takes(job=str, name=str, clone=str), ("data_dir", "relay")),
+    "forge.offered": Executor("kairu.build.share:offered", _takes(text=str, device=str), ("data_dir",)),
     "paths.draft": Executor("kairu.build.paths:draft", _takes(task=str, done=str, ask=str, source=str), ("data_dir", "brain")),
     # PC5 (BAR.md "Commands and installs"): a command as a list of words, no shell, in the work folder or Kairu's own folder
     "terminal.run": Executor("kairu.tasks.terminal:run", _takes(job=str, command=str, folder=str), ("data_dir", "work_folder")),
